@@ -9843,7 +9843,7 @@ static void wm_ulog_name(uint16_t b, char *o, size_t n)
 static int in_fight;                                      /* a big 3D scene. With the pointer camera on it is a menu in front of it (PostDuelScreen: "you lost"), not a fight */
 static double fight_s[2];                                 /* for the report: seconds in such scenes with the camera off, on */
 /* TFU2's developer menus (pause: Tweak, Cheats; main menu: Start Level, Load Level) are shown when
-   word 0x408 of the game object at r13-0x47E4 (r13 = 0x8070AEE0, so 0x806A66FC) is not 0. The retail game never sets it.
+   word 0x408 of the game object at r13-0x47E4 (r13 = 0x8070AEE0, so 0x807066FC) is not 0. The retail game never sets it.
    "off" as the first word of DATA/native_debug.txt leaves it alone. */
 static int dbg_menus = -1;
 static void dbg_menus_poke(void)
@@ -9860,7 +9860,7 @@ static void dbg_menus_poke(void)
         dbg_menus = !((word[0] == 'o' || word[0] == 'O') && (word[1] == 'f' || word[1] == 'F'));
     }
     if (!dbg_menus) return;
-    const uint32_t g = MEM_READ32(0x806A66FCu);
+    const uint32_t g = MEM_READ32(0x807066FCu);
     if (((g >= 0x80000000u && g < 0x81800000u - 0x40Cu) || (g >= 0x90000000u && g < 0x94000000u - 0x40Cu)) && !(g & 3) && MEM_READ32(g + 0x408) != 1)
     {
         static int told;
@@ -10699,6 +10699,17 @@ static int map_step(uint64_t now, int npt, int ntries)
    Outside a fight a bot presses A now and then (to join and to pick its fighter); in a fight it
    moves, attacks in bursts and uses its Force powers the way a Wii player would: Nunchuk shake =
    push, B + Nunchuk shake = lightning, the remote on its side = block, C = jump. */
+/* The character a bot picks: its portrait on the select screen (0 = the "?", random). */
+static int bot_pick[WM_DEVS];
+static int bot_char_slot(const char *w)
+{
+    static const char *const names[9][2] = {{"random", "?"}, {"apprentice", "starkiller"}, {"vader", "darth"}, {"ventress", "asajj"},
+                                             {"maris", "brood"}, {"kota", "rahm"}, {"proxy", "droid"}, {"trooper", "terror"}, {"boba", "fett"}};
+    if (w[0] >= '0' && w[0] <= '8' && !w[1]) return w[0] - '0';
+    for (int k = 0; k < 9; k++)
+        for (int j = 0; j < 2; j++) if (strstr(w, names[k][j])) return k;
+    return 0;
+}
 static int bots_want(void)
 {
     if (bots_n >= 0) return bots_n;
@@ -10707,10 +10718,34 @@ static int bots_want(void)
     snprintf(path, sizeof path, "%s/../native_bots.txt", nand_root);
     int n = 1;
     FILE *f = fopen(path, "rb");
-    if (f) { char w = 0; if (fread(&w, 1, 1, f) == 1 && w >= '0' && w <= '3') n = w - '0'; fclose(f); }
-    else if ((f = fopen(path, "wb"))) {
-        fputs("1\n\nThe first number: how many duel bots join multiplayer (0 to 3). They are Wii Remotes 2, 3 and 4.\n"
-              "0 = no bots. Change it while the game is closed.\n", f);
+    if (f) {
+        char t[4096];
+        const size_t len = fread(t, 1, sizeof t - 1, f);
+        fclose(f);
+        t[len] = 0;
+        if (t[0] >= '0' && t[0] <= '3') n = t[0] - '0';
+        const char *c = strstr(t, "\ncharacter:");             /* character: vader, random, kota */
+        if (c) {
+            c += 11;
+            for (int b = 1; b < WM_DEVS && *c && *c != '\n'; b++) {
+                while (*c == ' ' || *c == '\t' || *c == ',') c++;
+                char w[24];
+                int k = 0;
+                while (*c && *c != ',' && *c != '\n' && *c != '\r' && k < 23) { const char ch = *c++; w[k++] = (char)(ch >= 'A' && ch <= 'Z' ? ch + 32 : ch); }
+                while (k && w[k - 1] == ' ') k--;
+                w[k] = 0;
+                bot_pick[b] = bot_char_slot(w);
+                for (int r = b + 1; r < WM_DEVS; r++) bot_pick[r] = bot_pick[b];   /* one name: for all of them */
+                while (*c && *c != ',' && *c != '\n') c++;
+            }
+        }
+    } else if ((f = fopen(path, "wb"))) {
+        fputs("1\ncharacter: random\n\n"
+              "The first number: how many duel bots join multiplayer (0 to 3). They are Wii Remotes 2, 3 and 4.\n"
+              "0 = no bots. Change it while the game is closed.\n"
+              "character: who the bots play - one name for all, or one per bot with commas (vader, random, kota).\n"
+              "  random, apprentice, vader, ventress, maris, kota, proxy, trooper, boba\n"
+              "  (the last four only once you have unlocked them in the game)\n", f);
         fclose(f);
     }
     return bots_n = n;
@@ -10721,6 +10756,7 @@ typedef struct {
        out in the world. Two guesses: turned by an angle (world = stick + r), or turned and mirrored
        (world = q - stick); the one whose samples agree more wins. */
     float rx, ry, qx, qy, refx, refz, said; uint64_t ref_t, say_t; int ref_sx, ref_sy, foe;
+    float ax, ay; uint64_t aim_t, press_t; int picked;     /* the pointer on the character select */
 } BotMind;
 static BotMind bot_m[WM_DEVS];
 static unsigned long long bot_reports, bot_acts[6], bot_chase;
@@ -10755,19 +10791,66 @@ static int bot_foe(int me, const float at[3], float *dx, float *dz)
     }
     return best;
 }
+/* Each player's multiplayer character: the game's object at *(807066FC), +FA1C + 4 * player
+   (script GetMultiplayerCharacter). -1: not readable. */
+static int mp_char(int pl)
+{
+    const uint32_t g = MEM_READ32(0x807066FCu);
+    if (!ram_ok(g, 0x10000) || !ram_ok(g + 0xFA1Cu, 16)) return -1;
+    return (int)MEM_READ32(g + 0xFA1Cu + 4u * (uint32_t)pl);
+}
+static void mp_char_watch(void)                          /* into the window when one changes (to learn the select screen) */
+{
+    static int was[4] = {-2, -2, -2, -2};
+    int now[4], diff = 0;
+    for (int k = 0; k < 4; k++) { now[k] = mp_char(k); diff |= now[k] != was[k]; }
+    if (!diff) return;
+    memcpy(was, now, sizeof was);
+    printf("MP characters: %d %d %d %d  (t %.1f s)\n", now[0], now[1], now[2], now[3], (double)host_us() / 1e6);
+    fflush(stdout);
+}
 static void bot_think(int i, uint64_t now)
 {
     const uint64_t T = 60750000u;
+    if (i == 1) mp_char_watch();
     BotMind *m = &bot_m[i];
     if (!m->rng) m->rng = 0x9E3779B9u * (uint32_t)(i + 1) ^ (uint32_t)now;
     uint16_t b = 0;
     uint8_t cz = 0;
-    if (!in_fight) {                                      /* menus: A now and then, 0.15 s long */
+    if (!in_fight && wm_ir_on) {                          /* the game wants this Remote's pointer: the character select */
+        /* point at the chosen portrait, rest there a moment, press A once; then wait for the fight */
+        static const float px[9] = {50, 127, 193, 258, 325, 392, 457, 522, 587};
+        const int slot = bot_pick[i] >= 0 && bot_pick[i] < 9 ? bot_pick[i] : 0;
+        const float tx = px[slot] / 320.0f - 1.0f, ty = 117.0f / 240.0f - 1.0f;
+        if (!m->aim_t) { m->aim_t = now; m->ax = 0; m->ay = 0.2f; }
+        const float k = 0.06f;                            /* glide there, like a hand */
+        m->ax += (tx - m->ax) * k; m->ay += (ty - m->ay) * k;
+        wm_ptr_vis = 1; wm_ptr_x = m->ax; wm_ptr_y = m->ay;
+        const int there = fabsf(tx - m->ax) < 0.01f && fabsf(ty - m->ay) < 0.01f;
+        if (there && !m->picked && now - m->aim_t > T * 3 / 2) {
+            if (!m->press_t) m->press_t = now;
+            if (now - m->press_t < T * 3 / 20) b |= WB_A;
+            else {
+                m->picked = 1;
+                printf("Duel bot %d: picked portrait %d (%s)\n", i, slot, slot ? "as set in native_bots.txt" : "random");
+                fflush(stdout);
+            }
+        }
+        if (m->picked && now - m->press_t > 10 * T) {   /* the game didn't take it: try again */
+            m->picked = 0; m->press_t = 0; m->aim_t = now;
+        }
+        m->sx = m->sy = 0;
+        wm_pose_rest = 0;
+    } else if (!in_fight) {                               /* other menus: A now and then, 0.15 s long */
+        wm_ptr_vis = 0;
+        m->aim_t = 0; m->press_t = 0;
         if (now >= m->next_a) m->next_a = now + T * 5 / 2 + bot_rand(m) % (T / 2);
         if (m->next_a - now > T * 5 / 2 - T * 3 / 20) b |= WB_A;
         m->sx = m->sy = 0;
         wm_pose_rest = 0;
     } else {
+        wm_ptr_vis = 0;
+        m->aim_t = 0; m->press_t = 0; m->picked = 0;
         float me[3], fx = 0, fz = 0;
         const int seen = hero_pos(i, me);
         const int foe = seen ? bot_foe(i, me, &fx, &fz) : -1;
