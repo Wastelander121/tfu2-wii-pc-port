@@ -24,9 +24,10 @@ The first release.
 
 **Multiplayer: duel bots**
 - Wii Remotes 2 to 4 can be played by the PC (native_bots.txt: how many, and which character each plays).
-- A bot joins, picks its character by pointing at the portrait, and fights: it walks to the nearest fighter, learns how
-  the camera turns its stick, attacks, blocks, pushes and uses Lightning. The window says what each bot sees every
-  20 s of a fight.
+- A bot joins as the next player and fights: it walks to the nearest fighter, learns how the camera turns its stick,
+  attacks, blocks, pushes and uses Lightning. The window says what each bot sees every 20 s of a fight.
+- Experimental: choosing the bots' characters (the character: line). The bot recognises the character select, but the
+  game doesn't read its pointer there yet, so for now it takes the character it is given.
 
 **Fixes**
 - The developer menus' switch wrote to the wrong place in the game's memory (806A66FC instead of 807066FC), which hung
