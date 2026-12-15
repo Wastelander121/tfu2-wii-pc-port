@@ -7,6 +7,7 @@ Put it next to the extracted disc (sys/main.dol) and double-click it, or:
   --play     build if needed, play, keep learning (the default)
   --build    only build
   --clean    build everything again from scratch
+  (--native and --auto, the old launcher's switches the start menu uses, mean --play)
 """
 import concurrent.futures as cf
 import hashlib
@@ -299,7 +300,7 @@ def main(argv):
             return 0 if build() else 1
         if "--clean" in argv:
             return 0 if build(clean=True) else 1
-        return play([a for a in argv if a != "--play"])
+        return play([a for a in argv if a not in ("--play", "--native", "--auto")])   # (--native, --auto: the old launcher's names)
     except SystemExit as e:
         say(str(e))
         if not argv:
