@@ -24,7 +24,7 @@ version. A newer TFU2PC.exe puts its newer translator in by itself the next time
 CONTROLS: keyboard and mouse, or a controller. F1 shows and hides the help bar with your buttons, and the console
 window lists all keys when the game starts. With a PlayStation controller the game's prompts show PlayStation buttons. Force powers are laid out like The Force Unleashed on PS2: one button per power.
 
-DUEL BOTS: in multiplayer, Wii Remotes 2 to 4 can be played by the PC. native_bots.txt (made the first time) sets how
+DUEL BOTS (experimental): in multiplayer, Wii Remotes 2 to 4 can be played by the PC. native_bots.txt (made the first time) sets how
 many bots join (0 to 3). The character: line (random, or vader, kota ... one per bot) is experimental: the bots don't
 pick their characters on the select screen yet.
 

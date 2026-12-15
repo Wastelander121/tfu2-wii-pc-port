@@ -22,10 +22,11 @@ The first release.
   R1 Grip, R2 saber throw, L2 Repulse (hold and let go), L1 block, R3 saber special, right stick camera.
 - The help bar (F1) shows controller buttons as round icons and names what each one does.
 
-**Multiplayer: duel bots**
+**Multiplayer: duel bots (experimental)**
 - Wii Remotes 2 to 4 can be played by the PC (native_bots.txt: how many, and which character each plays).
 - A bot joins as the next player and fights: it walks to the nearest fighter, learns how the camera turns its stick,
-  attacks, blocks, pushes and uses Lightning. The window says what each bot sees every 20 s of a fight.
+  attacks, blocks, pushes and uses Lightning. The window says what each bot sees every 20 s of a fight. Joining is
+  tested; the fighting hasn't been seen in a real duel yet, so tell us how it goes.
 - Experimental: choosing the bots' characters (the character: line). The bot recognises the character select, but the
   game doesn't read its pointer there yet, so for now it takes the character it is given.
 
