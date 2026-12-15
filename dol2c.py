@@ -7137,33 +7137,94 @@ static void bt_status_is(uint16_t op, uint8_t status)              /* "Command S
 static void bt_status(uint16_t op) { bt_status_is(op, 0); }
 
 /* ---- the virtual Wii Remote */
-#define WM_HANDLE 0x0100
-static const uint8_t wm_bd[6] = {0x79, 0x19, 0x02, 0x5B, 0x1D, 0x00};   /* its address, as HCI sends it */
+#define WM_HANDLE (0x0100 + wm_cur)
+static const uint8_t wm_bds[4][6] = {{0x79, 0x19, 0x02, 0x5B, 0x1D, 0x00}, {0x7A, 0x19, 0x02, 0x5B, 0x1D, 0x00},
+                                           {0x7B, 0x19, 0x02, 0x5B, 0x1D, 0x00}, {0x7C, 0x19, 0x02, 0x5B, 0x1D, 0x00}};   /* addresses, as HCI sends them */
+#define wm_bd (wm_bds[wm_cur])
 static const uint8_t wm_key[16] = {0x4C, 0x53, 0x44, 0x50, 0x43, 0x2D, 0x77, 0x69,   /* pairing key */
                                    0x69, 0x6D, 0x6F, 0x74, 0x65, 0x2D, 0x30, 0x31};
-static int wm_scan, wm_state;                     /* host listens for remotes / 0 none, 1 asked, 2 connected */
-static uint64_t wm_when, wm_link_at;
-static uint64_t wm_ask_at, wm_hang_at;                   /* when we asked to open a channel; the last hang-up */
+/* ---- four virtual Wii Remotes: player 1 (you) and up to 3 duel bots (native_bots.txt).
+   Everything one remote has of its own is in WmDev; wm_cur says which one the code works on.
+   It is per thread: every other thread (drawing, sound) always sees player 1. */
+#define WM_DEVS 4
+typedef struct {
+    int wm_state, wm_hang_reason, wm_asking[2], wm_link_fails, wm_reopens, wm_silent_relinks, wm_cfg_in[2], wm_cfg_out[2];
+    int wm_cont, wm_reporting, wm_ir_clock, wm_ir_on, wm_speaker, wm_rumble, wm_spk_mute, wm_ptr_vis, wm_ext;
+    int ext_nonzero_key, ext_tabs, wm_swing_kind, wm_swing_dir, wm_pose_rest, wm_pose_now, wm_ask_rtx;
+    uint64_t wm_when, wm_link_at, wm_ask_at, wm_hang_at, wm_retry_at, wm_ask_conn_at, wm_cfg_at[2], wm_next_report, wm_conn_at;
+    uint64_t nc_swing_t0, wm_swing_t0, wm_open_at;
+    unsigned long long wm_out_reports, wm_out0;
+    uint16_t wm_host_cid[2], wm_cid[2], wm_sent_buttons, wm_buttons;
+    uint8_t wm_sig_id, wm_mode, wm_leds, wm_ir_reg[0x40], wm_spk_reg[16], ext_reg[256], nc_x, nc_y, nc_cz, ext_ft[8], ext_sb[8], wm_ask_id;
+    float wm_ptr_x, wm_ptr_y;
+} WmDev;
+static WmDev wm_dev[WM_DEVS] = {[0 ... WM_DEVS - 1] = {.wm_cid = {0x0040, 0x0041}, .wm_sig_id = 1, .wm_mode = 0x30,
+                                                       .wm_sent_buttons = 0xFFFF, .wm_ext = 1, .nc_x = 0x80, .nc_y = 0x80}};
+static _Thread_local int wm_cur;                          /* 0 = player 1 */
+static int bots_n = -1;                                   /* duel bots wanted (native_bots.txt); -1 = not read yet */
+#define wm_state (wm_dev[wm_cur].wm_state)
+#define wm_hang_reason (wm_dev[wm_cur].wm_hang_reason)
+#define wm_asking (wm_dev[wm_cur].wm_asking)
+#define wm_link_fails (wm_dev[wm_cur].wm_link_fails)
+#define wm_reopens (wm_dev[wm_cur].wm_reopens)
+#define wm_silent_relinks (wm_dev[wm_cur].wm_silent_relinks)
+#define wm_cfg_in (wm_dev[wm_cur].wm_cfg_in)
+#define wm_cfg_out (wm_dev[wm_cur].wm_cfg_out)
+#define wm_cont (wm_dev[wm_cur].wm_cont)
+#define wm_reporting (wm_dev[wm_cur].wm_reporting)
+#define wm_ir_clock (wm_dev[wm_cur].wm_ir_clock)
+#define wm_ir_on (wm_dev[wm_cur].wm_ir_on)
+#define wm_speaker (wm_dev[wm_cur].wm_speaker)
+#define wm_rumble (wm_dev[wm_cur].wm_rumble)
+#define wm_spk_mute (wm_dev[wm_cur].wm_spk_mute)
+#define wm_ptr_vis (wm_dev[wm_cur].wm_ptr_vis)
+#define wm_ext (wm_dev[wm_cur].wm_ext)
+#define ext_nonzero_key (wm_dev[wm_cur].ext_nonzero_key)
+#define ext_tabs (wm_dev[wm_cur].ext_tabs)
+#define wm_swing_kind (wm_dev[wm_cur].wm_swing_kind)
+#define wm_swing_dir (wm_dev[wm_cur].wm_swing_dir)
+#define wm_pose_rest (wm_dev[wm_cur].wm_pose_rest)
+#define wm_pose_now (wm_dev[wm_cur].wm_pose_now)
+#define wm_ask_rtx (wm_dev[wm_cur].wm_ask_rtx)
+#define wm_when (wm_dev[wm_cur].wm_when)
+#define wm_link_at (wm_dev[wm_cur].wm_link_at)
+#define wm_ask_at (wm_dev[wm_cur].wm_ask_at)
+#define wm_hang_at (wm_dev[wm_cur].wm_hang_at)
+#define wm_retry_at (wm_dev[wm_cur].wm_retry_at)
+#define wm_ask_conn_at (wm_dev[wm_cur].wm_ask_conn_at)
+#define wm_cfg_at (wm_dev[wm_cur].wm_cfg_at)
+#define wm_next_report (wm_dev[wm_cur].wm_next_report)
+#define wm_conn_at (wm_dev[wm_cur].wm_conn_at)
+#define nc_swing_t0 (wm_dev[wm_cur].nc_swing_t0)
+#define wm_swing_t0 (wm_dev[wm_cur].wm_swing_t0)
+#define wm_open_at (wm_dev[wm_cur].wm_open_at)
+#define wm_out_reports (wm_dev[wm_cur].wm_out_reports)
+#define wm_out0 (wm_dev[wm_cur].wm_out0)
+#define wm_host_cid (wm_dev[wm_cur].wm_host_cid)
+#define wm_cid (wm_dev[wm_cur].wm_cid)
+#define wm_sent_buttons (wm_dev[wm_cur].wm_sent_buttons)
+#define wm_buttons (wm_dev[wm_cur].wm_buttons)
+#define wm_sig_id (wm_dev[wm_cur].wm_sig_id)
+#define wm_mode (wm_dev[wm_cur].wm_mode)
+#define wm_leds (wm_dev[wm_cur].wm_leds)
+#define wm_ir_reg (wm_dev[wm_cur].wm_ir_reg)
+#define wm_spk_reg (wm_dev[wm_cur].wm_spk_reg)
+#define ext_reg (wm_dev[wm_cur].ext_reg)
+#define nc_x (wm_dev[wm_cur].nc_x)
+#define nc_y (wm_dev[wm_cur].nc_y)
+#define nc_cz (wm_dev[wm_cur].nc_cz)
+#define ext_ft (wm_dev[wm_cur].ext_ft)
+#define ext_sb (wm_dev[wm_cur].ext_sb)
+#define wm_ask_id (wm_dev[wm_cur].wm_ask_id)
+#define wm_ptr_x (wm_dev[wm_cur].wm_ptr_x)
+#define wm_ptr_y (wm_dev[wm_cur].wm_ptr_y)
+static int wm_scan;                     /* host listens for remotes / 0 none, 1 asked, 2 connected */
 static uint64_t wm_pre_until;                             /* replaying a saved step's tries before its last one: until then */
 static unsigned long long wm_hangups, wm_closes;
-static int wm_hang_reason;
-static int wm_asking[2];                          /* waiting for the game's answer to "open channel" */
-static uint64_t wm_retry_at;
 static unsigned long long wm_refused;
-static int wm_link_fails;                                 /* channel openings refused on this connection (after a hang-up) */
-static uint64_t wm_ask_conn_at;                           /* when the remote last asked to connect */
 static unsigned long long wm_conn_asks;                   /* times the remote asked to connect */
-static int wm_reopens;                                    /* data channel refused: control channel closed and reopened */
-static int wm_silent_relinks;                             /* starts-over because the game never talked to it */
 static unsigned long long wm_relinks;                     /* times the remote gave up and connected again from scratch */
-static uint16_t wm_host_cid[2], wm_cid[2] = {0x0040, 0x0041};   /* [0] control (PSM 11), [1] data (PSM 13) */
-static int wm_cfg_in[2], wm_cfg_out[2];
-static uint64_t wm_cfg_at[2];                             /* when we sent our settings for each channel */
-static uint8_t wm_sig_id = 1, wm_mode = 0x30, wm_leds;
-static int wm_cont, wm_reporting;
-static uint64_t wm_next_report;
-static uint16_t wm_sent_buttons = 0xFFFF;
-static unsigned long long wm_reports, wm_user_presses, wm_auto_presses, wm_out_reports;
+static unsigned long long wm_reports, wm_user_presses, wm_auto_presses;
 static char wm_auto_worked[640];
 /* The same list, but each step also with the tries that didn't work just before it ("down > B > A"):
    those may still have moved a menu cursor, so a replay makes them too, in the same order. */
@@ -7206,7 +7267,6 @@ typedef struct { uint8_t from_game, b[6]; uint64_t t; } WmSeq;
 static WmSeq wm_seq[WM_SEQ_MAX], wm_seq_hung[WM_SEQ_MAX];
 static unsigned wm_seq_n, wm_seq_hung_n;
 static uint64_t wm_seq_at, wm_seq_hung_at;
-static uint64_t wm_conn_at;                               /* when the remote last connected */
 /* While a new connection is quiet (the game sent the remote nothing for 3 s, in its first 60 s): what the
    CPU was doing. Busy in game code = the game is loading and its remote code doesn't get a turn; interrupts
    off = answers can't reach it. Kept from the connection the game hung up first. */
@@ -7262,15 +7322,9 @@ static void wm_hid(const uint8_t *p, int n)                          /* input re
     if (wm_open(1)) wm_l2cap(wm_host_cid[1], b, n + 1);
 }
 
-static uint16_t wm_buttons;                                           /* as the remote sends them */
-static int wm_ir_clock, wm_ir_on, wm_speaker;            /* camera and speaker switched on by the game */
-static int wm_rumble;                                    /* the game wants the remote to shake (bit 0 of every report) */
-static uint8_t wm_ir_reg[0x40];                          /* the camera's settings, B00000-B0003F */
 /* ---- the controller's own speaker: the game sends it small sound pieces (report 18), 4-bit
    Yamaha ADPCM or 8-bit PCM, set up in registers A20001-A20007. They are decoded here and mixed
    into the PC sound. */
-static uint8_t wm_spk_reg[16];
-static int wm_spk_mute;
 static int16_t spk_ring[1 << 15];
 static uint32_t spk_w, spk_r;                             /* write and read positions (free-running) */
 static int32_t spk_pred, spk_step = 127;
@@ -7293,6 +7347,7 @@ static void spk_nibble(int nib)
 }
 static void spk_feed(const uint8_t *d, int len)          /* one report 18: its sound bytes */
 {
+    if (wm_cur) return;                                   /* (a bot's speaker: nobody hears it) */
     spk_pieces++;
     for (int i = 0; i < len; i++) {
         if (wm_spk_reg[2] == 0x40) spk_put((int8_t)d[i] * 256);    /* 8-bit PCM */
@@ -7305,8 +7360,6 @@ static uint32_t spk_rate(void)                            /* samples per second 
     if (!v) return 0;
     return (wm_spk_reg[2] == 0x40 ? 12000000u : 6000000u) / v;
 }
-static int wm_ptr_vis;                                   /* the pointer: on the screen? where? (-1..1, down = +) */
-static float wm_ptr_x, wm_ptr_y;
 static unsigned long long wm_ptr_reports;
 
 /* What the remote's camera sees: the sensor bar's two lights. The picture is mirrored
@@ -7337,9 +7390,6 @@ static unsigned long long wm_hang_cmds, wm_hang_events, wm_hang_asks;   /* count
 static unsigned wm_log_n;
 
 /* ---- the Nunchuk, plugged into the remote. Its registers live at A40000-A400FF. */
-static int wm_ext = 1;                                   /* 1 = Nunchuk plugged in */
-static uint8_t ext_reg[256];
-static uint64_t nc_swing_t0;                              /* swinging the Nunchuk: 0.25 s, like the remote */
 static unsigned long long nc_swings;
 static void nc_accel(uint8_t out[3])
 {
@@ -7351,9 +7401,7 @@ static void nc_accel(uint8_t out[3])
     }
     for (int i = 0; i < 3; i++) out[i] = (uint8_t)(v[i] < 0 ? 0 : v[i] > 255 ? 255 : v[i]);
 }
-static uint8_t nc_x = 0x80, nc_y = 0x80, nc_cz;          /* stick, C (bit 1) and Z (bit 0) held */
 static unsigned long long ext_key_writes;
-static int ext_nonzero_key;
 
 static void ext_init(void)
 {
@@ -7375,8 +7423,6 @@ static void ext_init(void)
    ft/sb come from the key through fixed tables. The game's own Wii Remote library holds the
    same tables (it needs them to unscramble), so they are looked up in the game's memory by
    their first bytes, and checked: they must rebuild the exact key the game wrote. */
-static uint8_t ext_ft[8], ext_sb[8];
-static int ext_tabs;                                     /* 1 = ft/sb are right for the game's key */
 static int enc_search = -1, enc_idx = -1;                /* -1 not looked yet; enc_search 1 = all found */
 static uint32_t enc_ans, enc_ks, enc_sbox[8];            /* where the tables are in memory 1 */
 
@@ -7548,9 +7594,6 @@ static void gest_give(int id) { gest_pending |= 1u << id; gest_t = host_us(); }
 
 /* Swinging the remote: a short burst on the motion sensor (speed up, then slow down).
    kind 1 = sideways, 2 = down, 3 = thrust forward; dir +1/-1. About 0.25 s, up to ~4 g. */
-static int wm_swing_kind, wm_swing_dir;
-static int wm_pose_rest, wm_pose_now;                      /* how the remote is held: 0 flat, 1 upright (like a sword), 2 on its side */
-static uint64_t wm_swing_t0;
 static unsigned long long wm_swings;
 static uint64_t wm_last_user;                             /* when you last pressed something (also below) */
 static void wm_swing(int kind, int dir)
@@ -7798,8 +7841,6 @@ static void wm_relink(uint64_t now)                       /* the remote hangs up
 static void wm_watch(uint64_t now)
 {
     const uint64_t T = 60750000u;
-    static uint64_t open_at;
-    static unsigned long long out0;
     /* 30 s, not the usual 5: while the game loads at start-up it may take that long to accept, and asking
        again every 5 s made it accept each old request late (7 times), mess up its records and drop the remote */
     if (wm_state == 1 && wm_ask_conn_at && now - wm_ask_conn_at > 30 * T) {
@@ -7813,19 +7854,17 @@ static void wm_watch(uint64_t now)
         wm_state = 0; wm_ask_conn_at = 0;
         if (wm_scan) wm_when = now + 2 * T;
     }
-    if (wm_state != 2 || !wm_open(0) || !wm_open(1)) { open_at = 0; return; }
-    if (!open_at) { open_at = now; out0 = wm_out_reports; return; }
+    if (wm_state != 2 || !wm_open(0) || !wm_open(1)) { wm_open_at = 0; return; }
+    if (!wm_open_at) { wm_open_at = now; wm_out0 = wm_out_reports; return; }
     /* (only once the game has talked to a remote before: at start-up it may open the channels and stay
        quiet for a long time, and hanging up then made it stop taking the remote at all) */
-    if (wm_out_reports && wm_out_reports == out0 && now - open_at > 15 * T && wm_silent_relinks < 3) {
+    if (wm_out_reports && wm_out_reports == wm_out0 && now - wm_open_at > 15 * T && wm_silent_relinks < 3) {
         ios_note("Controller: channels open, but the game sent it nothing in 15 s: hangs up and connects again");
         wm_silent_relinks++;
-        open_at = 0;
+        wm_open_at = 0;
         wm_relink(now);
     }
 }
-static uint8_t wm_ask_id;                                 /* the request's number: a repeat keeps it */
-static int wm_ask_rtx;                                    /* repeats of this request so far */
 static unsigned long long wm_rtx_total;
 static void wm_link(uint64_t now)
 {
@@ -7885,7 +7924,36 @@ static unsigned long long wm_sniffs;                      /* "mode changed" answ
 static uint16_t bt_clog[8];                               /* the game's last Bluetooth commands, for the hang-up notes */
 static uint64_t bt_clog_t[8];
 static unsigned bt_clog_n;
+static void bt_command_one(uint32_t data, uint32_t len);
+static int bots_want(void);
 static void bt_command(uint32_t data, uint32_t len)
+{
+    if (len < 3) return;
+    const uint16_t op = (uint16_t)(MEM_READ8(data) | MEM_READ8(data + 1) << 8);
+    uint8_t pr[8] = {0};
+    for (uint32_t i = 0; i < 8 && 3 + i < len; i++) pr[i] = MEM_READ8(data + 3 + i);
+    const int n = 1 + bots_want(), h = (pr[0] | pr[1] << 8) & 0x0FFF;
+    int dv = 0;
+    if (op == 0x0409 || op == 0x040A || op == 0x0419) {           /* about a remote's address */
+        for (int i = 0; i < n; i++) if (!memcmp(pr, wm_bds[i], 6)) dv = i;
+    } else if (op == 0x0406 || op == 0x0411 || op == 0x0413 || op == 0x041B || op == 0x041D || op == 0x041F || op == 0x040F ||
+               op == 0x080D || op == 0x0C37 || op == 0x0801 || op == 0x0803 || op == 0x0804) {   /* about a connection */
+        if (h >= 0x0100 && h < 0x0100 + n) dv = h - 0x0100;
+    }
+    if (op == 0x0C0D && n > 1) {                          /* stored pairing keys: the bots' ones too */
+        for (int i = 1; i < n; i++) { uint8_t k[23] = {1}; memcpy(k + 1, wm_bds[i], 6); memcpy(k + 7, wm_key, 16); bt_ev_params(0x15, k, 23); }
+    }
+    wm_cur = dv;
+    bt_command_one(data, len);
+    wm_cur = 0;
+    if (op == 0x0C1A)                                     /* listening for remotes: the bots connect too, a little later */
+        for (int i = 1; i < n; i++) {
+            wm_cur = i;
+            if (wm_scan && !wm_state && !wm_when) wm_when = tb_now() + (uint64_t)(2 + 2 * i) * 60750000u;
+            wm_cur = 0;
+        }
+}
+static void bt_command_one(uint32_t data, uint32_t len)
 {
     if (len < 3) return;
     uint16_t op = (uint16_t)(MEM_READ8(data) | MEM_READ8(data + 1) << 8);
@@ -8061,7 +8129,11 @@ static int bt_ioctlv(uint32_t phys, uint32_t n, uint32_t nin, uint32_t nio, uint
             uint16_t h = (uint16_t)((a[0] | a[1] << 8) & 0x0FFF);
             int dl = a[2] | a[3] << 8;
             bt_acl_out++;
-            if (h == WM_HANDLE && wm_state == 2) wm_acl_from_host(a + 4, dl < (int)k - 4 ? dl : (int)k - 4);
+            if (h >= 0x0100 && h < 0x0100 + 1 + bots_want()) {
+                wm_cur = h - 0x0100;
+                if (wm_state == 2) wm_acl_from_host(a + 4, dl < (int)k - 4 ? dl : (int)k - 4);
+                wm_cur = 0;
+            }
             uint8_t done[5] = {1, (uint8_t)h, (uint8_t)(h >> 8), 1, 0};  /* "number of completed packets" */
             bt_ev_params(0x13, done, 5);
         }
@@ -10562,9 +10634,110 @@ static int map_step(uint64_t now, int npt, int ntries)
     return a;
 }
 
+/* ---- duel bots: Wii Remotes 2-4 with a Nunchuk, played by the runtime (native_bots.txt: how many, 0-3).
+   Outside a fight a bot presses A now and then (to join and to pick its fighter); in a fight it
+   moves, attacks in bursts and uses its Force powers the way a Wii player would: Nunchuk shake =
+   push, B + Nunchuk shake = lightning, the remote on its side = block, C = jump. */
+static int bots_want(void)
+{
+    if (bots_n >= 0) return bots_n;
+    if (!nand_root[0]) return 0;
+    char path[1200];
+    snprintf(path, sizeof path, "%s/../native_bots.txt", nand_root);
+    int n = 1;
+    FILE *f = fopen(path, "rb");
+    if (f) { char w = 0; if (fread(&w, 1, 1, f) == 1 && w >= '0' && w <= '3') n = w - '0'; fclose(f); }
+    else if ((f = fopen(path, "wb"))) {
+        fputs("1\n\nThe first number: how many duel bots join multiplayer (0 to 3). They are Wii Remotes 2, 3 and 4.\n"
+              "0 = no bots. Change it while the game is closed.\n", f);
+        fclose(f);
+    }
+    return bots_n = n;
+}
+typedef struct { uint32_t rng; uint64_t move_t, act_t, act_end, next_a; int sx, sy, act; uint16_t sent_b; uint32_t sent_nc; } BotMind;
+static BotMind bot_m[WM_DEVS];
+static unsigned long long bot_reports, bot_acts[6];
+static uint32_t bot_rand(BotMind *m) { m->rng = m->rng * 1664525u + 1013904223u; return m->rng >> 8; }
+static void bot_think(int i, uint64_t now)
+{
+    const uint64_t T = 60750000u;
+    BotMind *m = &bot_m[i];
+    if (!m->rng) m->rng = 0x9E3779B9u * (uint32_t)(i + 1) ^ (uint32_t)now;
+    uint16_t b = 0;
+    uint8_t cz = 0;
+    if (!in_fight) {                                      /* menus: A now and then, 0.15 s long */
+        if (now >= m->next_a) m->next_a = now + T * 5 / 2 + bot_rand(m) % (T / 2);
+        if (m->next_a - now > T * 5 / 2 - T * 3 / 20) b |= WB_A;
+        m->sx = m->sy = 0;
+        wm_pose_rest = 0;
+    } else {
+        if (now >= m->move_t) {                           /* a new way to go every 0.6-1.8 s */
+            const int r = (int)(bot_rand(m) % 8);
+            static const int dx[8] = {0, 70, 99, 70, 0, -70, -99, -70}, dy[8] = {99, 70, 0, -70, -99, -70, 0, 70};
+            m->sx = dx[r]; m->sy = dy[r];
+            if (bot_rand(m) % 5 == 0) m->sx = m->sy = 0;  /* sometimes stand */
+            m->move_t = now + T * 3 / 5 + bot_rand(m) % (T * 6 / 5);
+        }
+        if (now >= m->act_t) {                            /* what to do next */
+            const uint32_t r = bot_rand(m) % 100;
+            m->act = r < 45 ? 1 : r < 60 ? 2 : r < 72 ? 3 : r < 82 ? 4 : r < 92 ? 5 : 0;   /* attack, push, lightning, jump, block, wait */
+            const uint64_t len = m->act == 1 ? T * 6 / 5 : m->act == 3 ? T * 3 / 4 : m->act == 5 ? T * 4 / 5 : T / 5;
+            m->act_end = now + len;
+            m->act_t = m->act_end + T / 5 + bot_rand(m) % (T / 2);
+            bot_acts[m->act]++;
+            if (m->act == 2) nc_swing_t0 = now;           /* push: one Nunchuk shake */
+        }
+        const int busy = now < m->act_end;
+        if (busy && m->act == 1 && (now / (T / 8)) % 2) b |= WB_A;                    /* attack: A, A, A ... */
+        if (busy && m->act == 3) { b |= WB_B; if (now - nc_swing_t0 > T / 3) nc_swing_t0 = now; }   /* lightning */
+        if (busy && m->act == 4 && m->act_end - now > T / 10) cz |= 2;               /* jump */
+        wm_pose_rest = busy && m->act == 5 ? 2 : 0;                                   /* block */
+    }
+    wm_pose_now = wm_pose_rest;
+    wm_buttons = b;
+    nc_cz = cz;
+    nc_x = (uint8_t)(0x80 + m->sx); nc_y = (uint8_t)(0x80 + m->sy);
+}
+static void bots_tick(uint64_t now)
+{
+    const int n = 1 + bots_want();
+    static uint64_t last;
+    const int beat = now - last >= 60750000u / 100u;
+    if (beat) last = now;
+    for (int i = 1; i < n; i++) {
+        wm_cur = i;
+        wm_watch(now);
+        if (wm_scan && wm_state == 0 && wm_when && now >= wm_when) { wm_connect(); bt_pump(); ipc_update(); }
+        if (wm_state == 2 && (!wm_link_at || now >= wm_link_at) && !wm_open(1)) {
+            wm_link_at = 0;
+            unsigned before = bt_acl_n;
+            wm_link(now);
+            if (bt_acl_n != before) { bt_pump(); ipc_update(); }
+        }
+        if (beat && wm_reporting && wm_open(1) && bt_acl_n <= 32) {
+            BotMind *m = &bot_m[i];
+            bot_think(i, now);
+            const uint32_t nc = (uint32_t)nc_x << 16 | (uint32_t)nc_y << 8 | nc_cz;
+            if (wm_buttons != m->sent_b || nc != m->sent_nc || wm_swing_kind || now - nc_swing_t0 < 60750000u / 4 ||
+                (wm_cont && now >= wm_next_report)) {
+                m->sent_b = wm_buttons; m->sent_nc = nc;
+                wm_sent_buttons = wm_buttons;
+                wm_next_report = now + 60750000u / 100u;
+                wm_send_input();
+                bot_reports++;
+                bt_pump();
+                ipc_update();
+            }
+        }
+        wm_cur = 0;
+    }
+}
+
 /* About 100 times a second: connect when the game listens, read the buttons, send reports. */
+static void bots_tick(uint64_t now);
 static void wm_tick(uint64_t now)
 {
+    bots_tick(now);
     wm_watch(now);
     if (wm_scan && wm_state == 0 && wm_when && now >= wm_when) { wm_connect(); bt_pump(); ipc_update(); }
     if (wm_state == 2 && (!wm_link_at || now >= wm_link_at) && !wm_open(1)) {
@@ -10893,11 +11066,13 @@ static uint32_t sysconf_find(const uint8_t *f, const char *name, int *type, uint
    then the slots of remotes in use. Each slot: address (reversed) + name (0x40). */
 static int dinf_add_remote(uint8_t *dinf)
 {
-    uint8_t want[6];
-    for (int i = 0; i < 6; i++) want[i] = wm_bd[5 - i];
     int changed = 0;
+    const int nd = 1 + bots_want();
+    for (int r = 0; r < nd; r++)
     for (int e = 0; e < 2; e++) {
-        uint8_t *d = dinf + 1 + (e ? 10 * 0x46 : 0);
+        uint8_t want[6];
+        for (int i = 0; i < 6; i++) want[i] = wm_bds[r][5 - i];
+        uint8_t *d = dinf + 1 + (e ? 10 * 0x46 : 0) + r * 0x46;
         if (memcmp(d, want, 6) || memcmp(d + 6, "Nintendo RVL-CNT-01", 19)) {
             memset(d, 0, 0x46);
             memcpy(d, want, 6);
@@ -10905,7 +11080,7 @@ static int dinf_add_remote(uint8_t *dinf)
             changed = 1;
         }
     }
-    if (dinf[0] < 1) { dinf[0] = 1; changed = 1; }
+    if (dinf[0] < nd) { dinf[0] = (uint8_t)nd; changed = 1; }
     return changed;
 }
 
