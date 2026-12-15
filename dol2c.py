@@ -10715,10 +10715,46 @@ static int bots_want(void)
     }
     return bots_n = n;
 }
-typedef struct { uint32_t rng; uint64_t move_t, act_t, act_end, next_a; int sx, sy, act; uint16_t sent_b; uint32_t sent_nc; } BotMind;
+typedef struct {
+    uint32_t rng; uint64_t move_t, act_t, act_end, next_a; int sx, sy, act; uint16_t sent_b; uint32_t sent_nc;
+    /* steering: the stick moves the fighter as the camera sees it, so the bot learns how its pushes turn
+       out in the world. Two guesses: turned by an angle (world = stick + r), or turned and mirrored
+       (world = q - stick); the one whose samples agree more wins. */
+    float rx, ry, qx, qy, refx, refz, said; uint64_t ref_t, say_t; int ref_sx, ref_sy, foe;
+} BotMind;
 static BotMind bot_m[WM_DEVS];
-static unsigned long long bot_reports, bot_acts[6];
+static unsigned long long bot_reports, bot_acts[6], bot_chase;
 static uint32_t bot_rand(BotMind *m) { m->rng = m->rng * 1664525u + 1013904223u; return m->rng >> 8; }
+static int ram_ok(uint32_t a, uint32_t n);
+/* Where fighter k stands: the game's hero table (script getHero) at 80605088, 12 bytes each, the actor
+   at +4; the actor's +0C holds its place in the scene, the position at +3C (script getPos). */
+static int hero_pos(int k, float p[3])
+{
+    const uint32_t act = MEM_READ32(0x80605088u + 12u * (uint32_t)k + 4u);
+    if (!ram_ok(act, 0x10)) return 0;
+    const uint32_t node = MEM_READ32(act + 0x0Cu);
+    if (!ram_ok(node, 0x48)) return 0;
+    for (int j = 0; j < 3; j++) {
+        const uint32_t w = MEM_READ32(node + 0x3Cu + 4u * (uint32_t)j);
+        memcpy(&p[j], &w, 4);
+        if (!isfinite(p[j]) || fabsf(p[j]) > 1e5f) return 0;
+    }
+    return p[0] != 0 || p[1] != 0 || p[2] != 0;
+}
+/* the nearest other fighter: its number, or -1; *dx, *dz: the way to it, flat */
+static int bot_foe(int me, const float at[3], float *dx, float *dz)
+{
+    int best = -1;
+    float bd = 1e30f;
+    for (int k = 0; k < 4; k++) {
+        float q[3];
+        if (k == me || !hero_pos(k, q)) continue;
+        const float x = q[0] - at[0], z = q[2] - at[2], d = x * x + z * z;
+        if (d < 1e-4f || d >= bd) continue;              /* (the same actor twice) */
+        bd = d; best = k; *dx = x; *dz = z;
+    }
+    return best;
+}
 static void bot_think(int i, uint64_t now)
 {
     const uint64_t T = 60750000u;
@@ -10732,7 +10768,44 @@ static void bot_think(int i, uint64_t now)
         m->sx = m->sy = 0;
         wm_pose_rest = 0;
     } else {
-        if (now >= m->move_t) {                           /* a new way to go every 0.6-1.8 s */
+        float me[3], fx = 0, fz = 0;
+        const int seen = hero_pos(i, me);
+        const int foe = seen ? bot_foe(i, me, &fx, &fz) : -1;
+        const float dist = sqrtf(fx * fx + fz * fz);
+        if (seen) {                                       /* learn the steering from the last quarter second */
+            if (m->ref_t && now - m->ref_t >= T / 4) {
+                const float mx = me[0] - m->refx, mz = me[2] - m->refz;
+                if ((m->ref_sx || m->ref_sy) && m->ref_sx == m->sx && m->ref_sy == m->sy && mx * mx + mz * mz > 0.0025f) {
+                    const float w = atan2f(mz, mx), a = atan2f((float)m->sy, (float)m->sx);
+                    m->rx = m->rx * 0.9f + cosf(w - a); m->ry = m->ry * 0.9f + sinf(w - a);
+                    m->qx = m->qx * 0.9f + cosf(w + a); m->qy = m->qy * 0.9f + sinf(w + a);
+                }
+                m->ref_t = 0;
+            }
+            if (!m->ref_t) { m->ref_t = now; m->refx = me[0]; m->refz = me[2]; m->ref_sx = m->sx; m->ref_sy = m->sy; }
+        }
+        const float rl = sqrtf(m->rx * m->rx + m->ry * m->ry), ql = sqrtf(m->qx * m->qx + m->qy * m->qy);
+        const int steer = foe >= 0 && (rl > 3.0f || ql > 3.0f);   /* learned well enough to go somewhere on purpose */
+        if (steer && now >= m->move_t) {                  /* to the foe, or keep a little distance while fighting */
+            const float t = atan2f(fz, fx), a = rl >= ql ? t - atan2f(m->ry, m->rx) : atan2f(m->qy, m->qx) - t;
+            const float jit = ((float)(bot_rand(m) % 61) - 30.0f) * 0.01f;   /* not a straight line */
+            if (dist > 2.2f) { m->sx = (int)lrintf(99 * cosf(a + jit)); m->sy = (int)lrintf(99 * sinf(a + jit)); }
+            else if (dist < 0.8f) { m->sx = (int)lrintf(-70 * cosf(a)); m->sy = (int)lrintf(-70 * sinf(a)); }
+            else if (bot_rand(m) % 3 == 0) { m->sx = (int)lrintf(70 * cosf(a + 1.57f)); m->sy = (int)lrintf(70 * sinf(a + 1.57f)); }   /* circle */
+            else m->sx = m->sy = 0;
+            m->move_t = now + T / 4 + bot_rand(m) % (T / 4);
+            bot_chase++;
+        }
+        if (seen && now >= m->say_t) {                    /* now and then in the window: what the bot sees */
+            m->say_t = now + 20 * T;
+            printf("Duel bot %d: at %.1f %.1f %.1f, %s%s, steering %s (%.1f / %.1f)\n", i, me[0], me[1], me[2],
+                   foe >= 0 ? "foe is fighter " : "no foe seen", foe >= 0 ? (char[2]){(char)('0' + foe), 0} : "",
+                   steer ? (rl >= ql ? "learned (turned)" : "learned (mirrored)") : "still learning", rl, ql);
+            if (foe >= 0) printf("Duel bot %d: %.1f away\n", i, dist);
+            fflush(stdout);
+        }
+        m->foe = foe;
+        if (!steer && now >= m->move_t) {                 /* a new way to go every 0.6-1.8 s */
             const int r = (int)(bot_rand(m) % 8);
             static const int dx[8] = {0, 70, 99, 70, 0, -70, -99, -70}, dy[8] = {99, 70, 0, -70, -99, -70, 0, 70};
             m->sx = dx[r]; m->sy = dy[r];
@@ -10741,7 +10814,12 @@ static void bot_think(int i, uint64_t now)
         }
         if (now >= m->act_t) {                            /* what to do next */
             const uint32_t r = bot_rand(m) % 100;
-            m->act = r < 45 ? 1 : r < 60 ? 2 : r < 72 ? 3 : r < 82 ? 4 : r < 92 ? 5 : 0;   /* attack, push, lightning, jump, block, wait */
+            if (steer && dist > 6.0f)                     /* far: walk, now and then Force from afar */
+                m->act = r < 12 ? 3 : r < 22 ? 2 : r < 30 ? 4 : 0;
+            else if (steer && dist > 2.6f)                /* on the way */
+                m->act = r < 20 ? 2 : r < 35 ? 3 : r < 45 ? 4 : r < 55 ? 1 : 0;
+            else                                          /* close (or nothing known): fight */
+                m->act = r < 50 ? 1 : r < 62 ? 2 : r < 72 ? 3 : r < 78 ? 4 : r < 93 ? 5 : 0;   /* attack, push, lightning, jump, block, wait */
             const uint64_t len = m->act == 1 ? T * 6 / 5 : m->act == 3 ? T * 3 / 4 : m->act == 5 ? T * 4 / 5 : T / 5;
             m->act_end = now + len;
             m->act_t = m->act_end + T / 5 + bot_rand(m) % (T / 2);

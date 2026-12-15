@@ -246,6 +246,16 @@ def build(clean=False):
     return True
 
 
+def closed_by_you():
+    """The game's report says you closed it (the window, Alt+F4, the menu)."""
+    try:
+        with open(J("native_report.txt"), encoding="utf-8", errors="replace") as f:
+            head = f.read(4000)
+    except OSError:
+        return False
+    return "you closed" in head or "closed with Ctrl+C or the window" in head
+
+
 def play(args):
     """Play, and keep learning: every time the game learns new code it is built in and started again."""
     rounds = 0
@@ -270,11 +280,11 @@ def play(args):
                 say("That's 200 rounds in a row: stopping here. Run this again to go on.")
                 return 1
             continue
+        if code in (0, 0xC000013A) or closed_by_you():
+            return 0
         if what_it_knows()[3]["translator"] != load_state().get("translator"):
             say("\n=== A newer translator arrived: building it and starting again ===")
             continue
-        if code in (0, 0xC000013A):           # closed by you
-            return 0
         say(f"\nThe game stopped (code {code:08X}). What happened is in native_report.txt.")
         return code
 
