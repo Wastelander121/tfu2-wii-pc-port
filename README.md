@@ -1,0 +1,47 @@
+# TFU2 Wii PC Port
+
+An unofficial, work-in-progress native Windows port of **Star Wars: The Force Unleashed II** for the Wii (US release, game ID SFUE64), made by static recompilation.
+
+**No game files are included, and none will ever be provided. Bring your own copy.**
+
+## How it works
+
+`dol2c.py` reads the game's own `main.dol` from **your** extracted disc and translates its PowerPC code into C. It also writes the C runtime that stands in for the Wii hardware: graphics, sound, the Wii Remote and Nunchuk over emulated Bluetooth, the disc and the save memory. The Zig C compiler then builds that into a Windows program on your PC.
+
+When the game reaches code that wasn't translated yet, the program saves the address (`native_learned.txt`) or the code it loaded while running (`native_modules\`) and closes. The launcher translates that too, builds again and starts the game again. So the port keeps learning the game's code as it is played.
+
+## What you need
+
+- Your own copy of the game, extracted with Dolphin: right-click the game, then Properties > Filesystem > right-click the disc > Extract Entire Disc. The folder must contain `sys\main.dol`.
+- Python 3.12 or newer.
+- Zig, for the C compiler: `winget install zig.zig`
+- A PC with an x86-64-v3 processor (AVX2 and FMA).
+
+## Building and playing
+
+Put this folder, as `TFU2PC_update`, next to the extracted disc (the folder that holds `sys` and `files`). Then run:
+
+```
+python TFU2PC_update\tools\launcher.py
+```
+
+The launcher builds the game and starts it, and builds again by itself whenever the game learns new code. `--build` only builds, and `--clean` builds everything again from scratch.
+
+## Features
+
+- Keyboard and mouse, and controllers with PlayStation-style button prompts. Force powers use a layout like The Force Unleashed on PS2, with one button per power.
+- Duel bots: virtual Wii Remotes 2 to 4, played by the runtime in multiplayer (`native_bots.txt` sets how many and which characters).
+- A texture pack folder for replacement textures, and an in-game help bar.
+
+## Tools
+
+- `tools/launcher.py`: builds the port and keeps it learning. It can be packaged as an exe with PyInstaller.
+- `tools/*.py`: helpers for button icons and texture atlases. They read pictures from your own game files and write their results only to your own folders.
+
+## Legal
+
+This is an unofficial fan project. It is not affiliated with, endorsed by or sponsored by Lucasfilm, LucasArts, Disney, Nintendo or any other rights holder. Star Wars, The Force Unleashed and all related names and marks belong to their owners. Wii is a trademark of Nintendo.
+
+This repository holds only original source code: the translator, the runtime it writes and the build tools. It contains no game code, no game data and no assets from the game, and it gives no way to get them. To use it, you must own the game and extract it from your own disc yourself. Do not ask for game files, and do not share them in this repository's issues or pull requests.
+
+The port is provided as it is, with no warranty of any kind.
