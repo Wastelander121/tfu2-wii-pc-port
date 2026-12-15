@@ -2289,6 +2289,7 @@ static time_t g_started;
    a second one and starts it again when that ends with the number below. */
 #define FRESH_CODE 75
 #define FRESH_MAX 60
+#define LEARN_CODE 76                                    /* closed because it learned new code */
 static int g_exit_code = 1;
 static uint32_t g_exe_size;
 static void crash_lines(void);
@@ -2383,6 +2384,23 @@ static int fresh_watch(int *code)                         /* 1: the game ran in 
         WaitForSingleObject(pi.process, 0xFFFFFFFFu);
         GetExitCodeProcess(pi.process, &done);
         CloseHandle(pi.thread); CloseHandle(pi.process);
+        if (done == LEARN_CODE && !getenv("NATIVE_LAUNCHER") && g_update_path[0]) {   /* started without the launcher: it learns all the same */
+            char lau[1200], *cut;
+            snprintf(lau, sizeof lau, "%s", g_update_path);
+            if ((cut = strstr(lau, "_update/dol2c.py")) != NULL) {
+                strcpy(cut, ".exe");
+                uint64_t si2[13] = {0};
+                struct { void *process, *thread; unsigned long pid, tid; } pi2 = {0};
+                *(uint32_t *)si2 = sizeof si2;
+                char cmd2[1300];
+                snprintf(cmd2, sizeof cmd2, "\"%s\" --play", lau);
+                if (CreateProcessA(lau, cmd2, NULL, NULL, 0, 0x10, NULL, NULL, si2, &pi2)) {   /* 0x10: its own window */
+                    printf("\nLearned new code: the launcher builds it in and starts the game again.\n");
+                    fflush(stdout);
+                    CloseHandle(pi2.thread); CloseHandle(pi2.process);
+                }
+            }
+        }
         if (done != FRESH_CODE) { fresh_note(exe, done, from); *code = (int)done; return 1; }
         printf("\n=== Stuck with nobody playing: fresh start %d ===\n\n", round + 1);
         fflush(stdout);
@@ -7822,6 +7840,7 @@ static void wm_connected(void)
     bt_ev_params(0x03, cc, 11);                                        /* connection complete */
     wm_state = 2;
     wm_link_at = tb_now() + 60750000u / 5u;            /* opens its channels 0.2 s later, like a real one */
+    if (wm_cur) printf("Duel bot %d: connected as Wii Remote %d\n", wm_cur, wm_cur + 1), fflush(stdout);
 }
 
 /* A reconnecting remote opens its channels one at a time: control first, and the data
@@ -8719,13 +8738,13 @@ static const char *hint_texts[HINT_N] = {
     "[Enter] OK   [Hold Enter] A + B   [Arrows] move   [Esc] back   [F1] help on/off",
     "[WASD] move   [Left click] strike   [Right click] block   [Space] dodge   [F] Force strike   [2] Force push   [3] grab + throw   [R] thrust",
     "[Stick] or [D-pad] point   [A] choose   [B] back   [F1] help on/off",
-    "[A] OK   [A + B] together = start   [D-pad] move   [B] back   [F1] help on/off",
+    "[A] OK   [B] back   [D-pad] move   [LB] [RB] - and +   [Start] menu   [F1] help on/off",
     "[X] strike   [LB] block   [A] dodge   [Y] Force strike   [RT] Force push   [LT] grab + throw   [Right stick] strike that way",
     "[Stick] or [D-pad] point   [Cross] choose   [Circle] back   [F1] help on/off",
-    "[Cross] OK   [Cross + Circle] together = start   [D-pad] move   [Circle] back   [F1] help on/off",
+    "[Cross] OK   [Circle] back   [D-pad] move   [L1] [R1] - and +   [Options] menu   [F1] help on/off",
     "[Square] strike   [L1] block   [Cross] dodge   [Triangle] Force strike   [R2] Force push   [L2] grab + throw   [Right stick] strike that way",
-    "[Stick] or [D-pad] point   [A] choose   [B] back   [F1] help on/off",
-    "[A] OK   [A + B] together = start   [D-pad] move   [B] back   [F1] help on/off",
+    "[Stick] or [D-pad] point   [B] choose   [A] back   [F1] help on/off",
+    "[B] OK   [A] back   [D-pad] move   [L] [R] - and +   [+] menu   [F1] help on/off",
     "[Y] strike   [L] block   [A] dodge   [X] Force strike   [ZR] Force push   [ZL] grab + throw   [Right stick] strike that way",
     "", "", "", "", "", "",                              /* saber locks: written from your controls */
     "[F6] MagnaGuard test off: Anakin is himself again from the next fight on",
@@ -8759,6 +8778,20 @@ static int hint_alpha(uint64_t t)                         /* 0..256: how clearly
 }
 #define HINT_HOLE 0x00FF00FFu                             /* outside the bar */
 static struct { uint32_t *px; int w, h, which, for_w; void *dc, *bmp; } hint_bar;
+/* How a [name] on the bar is drawn: 0 a light key box (keyboard), 1-4 the PlayStation symbols
+   (Cross, Circle, Square, Triangle), 5-8 Xbox A B X Y in their colours, 9 a dark pill with the name. */
+static int hint_icon(int which, const char *t, int n)
+{
+    const int ps = which >= HINT_PS_POINT && which <= HINT_PS_FIGHT, xb = which >= HINT_PAD_POINT && which <= HINT_PAD_FIGHT,
+              sw = which >= HINT_SW_POINT && which <= HINT_SW_FIGHT;
+    if (!ps && !xb && !sw) return 0;
+    static const char *const face[4] = {"Cross", "Circle", "Square", "Triangle"}, *const abxy[4] = {"A", "B", "X", "Y"};
+    for (int i = 0; i < 4; i++) {
+        if (ps && (int)strlen(face[i]) == n && !memcmp(t, face[i], (size_t)n)) return 1 + i;
+        if (xb && n == 1 && *t == *abxy[i]) return 5 + i;
+    }
+    return 9;
+}
 static void hint_build(int which, int dw)                 /* paints the bar once per text and window size (Windows' own fonts) */
 {
     static void *(__stdcall *cdc)(void *), *(__stdcall *dib)(void *, const void *, unsigned, void **, void *, unsigned), *(__stdcall *sel)(void *, void *);
@@ -8767,6 +8800,9 @@ static void hint_build(int which, int dw)                 /* paints the bar once
     static int (__stdcall *del)(void *), (__stdcall *mode)(void *, int), (__stdcall *text)(void *, int, int, const char *, int), (__stdcall *size)(void *, const char *, int, int *);
     static int (__stdcall *round_)(void *, int, int, int, int, int, int), (__stdcall *flush)(void);
     static unsigned (__stdcall *colour)(void *, unsigned);
+    static int (__stdcall *ellipse)(void *, int, int, int, int), (__stdcall *poly)(void *, const void *, int), (__stdcall *lineto)(void *, int, int);
+    static int (__stdcall *moveto)(void *, int, int, void *);
+    static void *(__stdcall *pen)(int, int, unsigned);
     static int state;
     if (!state) {
         void *g = LoadLibraryA("gdi32.dll");
@@ -8774,7 +8810,8 @@ static void hint_build(int which, int dw)                 /* paints the bar once
 #define H_GET(v, name) (*(void **)&v = GetProcAddress(g, name)) != NULL
         if (g && H_GET(cdc, "CreateCompatibleDC") && H_GET(dib, "CreateDIBSection") && H_GET(sel, "SelectObject") && H_GET(font, "CreateFontA") && H_GET(brush, "CreateSolidBrush") &&
             H_GET(stock, "GetStockObject") && H_GET(del, "DeleteObject") && H_GET(mode, "SetBkMode") && H_GET(text, "TextOutA") && H_GET(size, "GetTextExtentPoint32A") &&
-            H_GET(round_, "RoundRect") && H_GET(flush, "GdiFlush") && H_GET(colour, "SetTextColor") && (hint_bar.dc = cdc(NULL)) != NULL) state = 1;
+            H_GET(round_, "RoundRect") && H_GET(flush, "GdiFlush") && H_GET(colour, "SetTextColor") &&
+            H_GET(ellipse, "Ellipse") && H_GET(poly, "Polygon") && H_GET(lineto, "LineTo") && H_GET(moveto, "MoveToEx") && H_GET(pen, "CreatePen") && (hint_bar.dc = cdc(NULL)) != NULL) state = 1;
 #undef H_GET
     }
     hint_bar.which = which; hint_bar.for_w = dw;
@@ -8812,13 +8849,37 @@ static void hint_build(int which, int dw)                 /* paints the bar once
                 if (!key) while (lead < m && q[lead] == ' ') lead++;
                 if (m > lead || key) {
                     size(dc, q + lead, m - lead, sz);
-                    int box = key ? sz[0] + 2 * gap + 2 : sz[0];
-                    if (paint && key) {
+                    const int icon = key ? hint_icon(which, q + lead, m - lead) : 0, d = fs * 5 / 3, y0 = (h - d) / 2;
+                    int box = icon >= 1 && icon <= 8 ? d : key ? sz[0] + 2 * gap + 2 + (icon ? gap : 0) : sz[0];
+                    if (paint && key && !icon) {                  /* a key: a light key box */
                         void *b = brush(0x00FFD98Cu), *b0 = sel(dc, b), *p0 = sel(dc, stock(8));
-                        round_(dc, x, (h - fs * 5 / 3) / 2, x + box + 1, (h + fs * 5 / 3) / 2 + 1, fs / 4, fs / 4);
+                        round_(dc, x, y0, x + box + 1, y0 + d + 1, fs / 4, fs / 4);
                         sel(dc, b0); del(b); sel(dc, p0);
                     }
-                    if (paint) { colour(dc, key ? 0x0030180Au : 0x00FFF4E8u); text(dc, x + (key ? gap + 1 : 0), (h - sz[1]) / 2, q + lead, m - lead); }
+                    if (paint && icon) {                          /* a controller button: dark, grey rim */
+                        void *b = brush(0x001A1818u), *rim = pen(0, fs / 12 > 1 ? fs / 12 : 1, 0x00878282u), *b0 = sel(dc, b), *p0 = sel(dc, rim);
+                        if (icon <= 8) ellipse(dc, x, y0, x + d, y0 + d);
+                        else round_(dc, x, y0, x + box + 1, y0 + d + 1, d, d);
+                        sel(dc, b0); del(b); sel(dc, p0); del(rim);
+                    }
+                    if (paint && icon >= 1 && icon <= 4) {        /* the PlayStation symbol, in its colour */
+                        static const unsigned col[4] = {0x00E8B27Cu, 0x006666FFu, 0x00F869FFu, 0x00A0E240u};   /* (blue, red, pink, green) */
+                        const int lw = fs / 7 > 2 ? fs / 7 : 2, cx = x + d / 2, cy = y0 + d / 2, r = d * 27 / 100;
+                        void *sp = pen(0, lw, col[icon - 1]), *p0 = sel(dc, sp), *b0 = sel(dc, stock(5));   /* (5: no fill) */
+                        if (icon == 1) { moveto(dc, cx - r, cy - r, NULL); lineto(dc, cx + r, cy + r); moveto(dc, cx + r, cy - r, NULL); lineto(dc, cx - r, cy + r); }
+                        else if (icon == 2) ellipse(dc, cx - r, cy - r, cx + r + 1, cy + r + 1);
+                        else if (icon == 3) { const int r2 = r * 9 / 10; int pt[8] = {cx - r2, cy - r2, cx + r2, cy - r2, cx + r2, cy + r2, cx - r2, cy + r2}; poly(dc, pt, 4); }
+                        else { int pt[6] = {cx, cy - r, cx + r, cy + r * 3 / 4, cx - r, cy + r * 3 / 4}; poly(dc, pt, 3); }
+                        sel(dc, p0); sel(dc, b0); del(sp);
+                    }
+                    if (paint && icon >= 5 && icon <= 8) {        /* Xbox: the letter in its colour */
+                        static const unsigned col[4] = {0x0040C860u, 0x004848E8u, 0x00FF8040u, 0x0028C8FFu};   /* (green, red, blue, yellow) */
+                        colour(dc, col[icon - 5]); text(dc, x + (d - sz[0]) / 2, (h - sz[1]) / 2, q + lead, m - lead);
+                    }
+                    if (paint && !(icon >= 1 && icon <= 8)) {
+                        colour(dc, key && !icon ? 0x0030180Au : 0x00FFF4E8u);
+                        text(dc, x + (key ? gap + 1 + (icon ? gap / 2 : 0) : 0), (h - sz[1]) / 2, q + lead, m - lead);
+                    }
                     x += box + gap + (key ? 0 : n - m >= 2 ? pad : 0);
                 }
                 q += n;
@@ -9091,7 +9152,7 @@ static void bind_hints(void)                               /* the help bar names
                                                   {"Cross", "Square", "Circle", "Triangle", "R1", "L1", "R2", "L2", "R3", "Right stick"},
                                                   {"B", "Y", "A", "X", "R", "L", "ZR", "ZL", "Right stick click", "Right stick"}};
             const char *const *n = nm[st - 1];
-            snprintf(h[f], 400, "[%s] jump   [%s] attack   [%s] Force Push   [%s] Lightning   [%s] Grip   [%s] block   [%s] saber throw   [%s] Repulse   [%s] saber special   [%s] camera",
+            snprintf(h[f], 400, "[%s] jump   [%s] attack   [%s] push   [%s] lightning   [%s] grip   [%s] block   [%s] saber throw   [%s] repulse   [%s] special   [%s] camera",
                      n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9]);
         } else
         snprintf(h[f], 400, "[%s] strike   [%s] block   [%s] dodge   [%s] Force strike   [%s] Force push   [%s] grab + throw   [Right stick] strike that way",
@@ -13183,6 +13244,7 @@ void rt_missing_function(CPUContext *ctx, uint32_t addr)
 {
     (void)ctx;
     const char *mod = module_save(addr);
+    g_exit_code = LEARN_CODE;                         /* the launcher: build it in and start again */
     FILE *f = fopen(g_learned_path, "a");          /* the launcher adds these and rebuilds */
     if (f) { fprintf(f, "%08X\n", addr); fclose(f); }
     uint32_t before = (addr & 0x80000000u) && !IS_HW(addr - 4) ? MEM_READ32(addr - 4) : 0;
@@ -13416,7 +13478,8 @@ int main(int argc, char **argv)
     nand_init(dir);
     input_init();
     CreateThread(NULL, 0, in_thread, NULL, 0, NULL);      /* keys, mouse and controller */
-    ext_init();
+    for (wm_cur = 0; wm_cur < WM_DEVS; wm_cur++) ext_init();   /* each remote's Nunchuk */
+    wm_cur = 0;
     gx_show = 1;                /* the picture goes into a window */
     const char *shape = getenv("LSD_SHAPE");              /* the picture shape chosen in the start menu */
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
