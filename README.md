@@ -38,6 +38,14 @@ The launcher builds the game and starts it, and builds again by itself whenever 
 - `tools/launcher.py`: builds the port and keeps it learning. It can be packaged as an exe with PyInstaller.
 - `tools/*.py`: helpers for button icons and texture atlases. They read pictures from your own game files and write their results only to your own folders.
 
+## Credits
+
+- The release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y version
+  numbers follow **xbenjames**' Star Wars Battlefront III PC port: https://github.com/xbenjames/SWBF3-PC
+  No code from it is used here.
+- The Dolphin emulator project: the documentation of the Wii hardware, and TFU2PC_font_western.bin, its free stand-in for the Wii system font.
+- Zig (the C compiler that builds the game on your PC) and PyInstaller (which packs the launcher into an exe).
+
 ## Legal
 
 This is an unofficial fan project. It is not affiliated with, endorsed by or sponsored by Lucasfilm, LucasArts, Disney, Nintendo or any other rights holder. Star Wars, The Force Unleashed and all related names and marks belong to their owners. Wii is a trademark of Nintendo.

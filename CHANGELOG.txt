@@ -1,0 +1,37 @@
+# Star Wars: The Force Unleashed II (PC): what changed
+
+Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0). Each release raises the last number
+(0.1.1, 0.1.2 ...); the middle one goes up only for a big step (0.2.0).
+
+## 0.1.0
+
+The first release.
+
+**Installer and launcher**
+- TFU2PC.exe is all you download. It carries the translator and puts it next to your own extracted disc, translates the
+  game's code into C, builds TFU2Native.exe with Zig, and starts it.
+- It keeps learning: when the game reaches code that wasn't translated yet, it saves the address (native_learned.txt)
+  or the code the game loaded (native_modules), closes, and the launcher builds it in and starts the game again.
+  Started without the launcher, the game opens the launcher by itself (end code 76).
+- Closing the game window ends the launcher too. Only what changed is translated and compiled again.
+
+**Controls**
+- Keyboard and mouse, and controllers. With a PlayStation controller the game's own button prompts show Cross, Circle,
+  Square, Triangle, L1, R1 and the rest, as clean round icons, in menus and in play.
+- Force powers like The Force Unleashed on PS2: Square attack, Cross jump, Circle Force Push, Triangle Lightning,
+  R1 Grip, R2 saber throw, L2 Repulse (hold and let go), L1 block, R3 saber special, right stick camera.
+- The help bar (F1) shows controller buttons as round icons and names what each one does.
+
+**Multiplayer: duel bots**
+- Wii Remotes 2 to 4 can be played by the PC (native_bots.txt: how many, and which character each plays).
+- A bot joins, picks its character by pointing at the portrait, and fights: it walks to the nearest fighter, learns how
+  the camera turns its stick, attacks, blocks, pushes and uses Lightning. The window says what each bot sees every
+  20 s of a fight.
+
+**Fixes**
+- The developer menus' switch wrote to the wrong place in the game's memory (806A66FC instead of 807066FC), which hung
+  the start black. It is off by default (native_debug.txt).
+
+**Known problems**
+- The Bink intro video shows four squashed copies of itself.
+- 3D scenes are drawn by the processor and can be slow.

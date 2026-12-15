@@ -3601,8 +3601,9 @@ static const uint64_t qte_hashes[7] = {0x834F694C84702321ull, 0x782880B8D95D0DC4
 static const uint64_t saber_tex[3] = {0xEC8C7B3A078A9F6Dull, 0x8B860F69077A8D79ull, 0x63F7089C0B6B8B43ull};
 /* The multiplayer character select: a picture only that screen draws. When it was bound last
    (host_us), so the duel bots know they may point at the portraits there. */
-static const uint64_t charsel_tex[2] = {0, 0};
-static volatile uint64_t charsel_seen_us;
+static const uint64_t charsel_tex[2] = {0xFF23BC922E667898ull,    /* the "?" (random) portrait, 128x128 */
+                                        0xEADEC1F0CE4E1742ull};   /* Starkiller's portrait, 64x64 */
+static volatile uint64_t charsel_seen_us[2];                      /* both drawn just now: that screen */
 static uint64_t host_us(void);
 static void gx_pack_find(GxTex *t, uint32_t size)
 {
@@ -3620,7 +3621,7 @@ static void gx_pack_find(GxTex *t, uint32_t size)
         if (e->data == t->data && e->size == size && e->fmt == t->fmt && e->w == t->w && e->h == t->h &&
             e->pal_off == t->pal_off && e->quick == quick) {
             t->blade = e->blade;
-            if (e->hash && (e->hash == charsel_tex[0] || e->hash == charsel_tex[1])) charsel_seen_us = host_us();
+            for (int c = 0; c < 2; c++) if (e->hash == charsel_tex[c]) charsel_seen_us[c] = host_us();
             if (e->qte > 7) { int rw, rh; const uint32_t *q = pc_art(e->qte - 8, t, &rw, &rh); if (q) { t->rep = q; t->rw = rw; t->rh = rh; } }
             else if (e->qte) { const uint32_t *q = qte_icon(e->qte - 1); if (q) { t->rep = q; t->rw = 256; t->rh = 256; } }
             else if (e->rep2 && in_fight) { t->rep = e->rep2; t->rw = e->rw2; t->rh = e->rh2; }   /* the picture for playing */
@@ -3644,7 +3645,7 @@ static void gx_pack_find(GxTex *t, uint32_t size)
     e->used = 1; e->data = t->data; e->size = size; e->fmt = t->fmt; e->w = t->w; e->h = t->h; e->pal_off = t->pal_off;
     e->quick = quick; e->hash = h; e->rep = NULL; e->rep2 = NULL; e->qte = 0;
     e->blade = h == saber_tex[0] || h == saber_tex[1] || h == saber_tex[2];
-    if (h == charsel_tex[0] || h == charsel_tex[1]) charsel_seen_us = host_us();
+    for (int c = 0; c < 2; c++) if (h == charsel_tex[c]) charsel_seen_us[c] = host_us();
     t->blade = e->blade;
     gx_pack_n++;
     snprintf(path, sizeof path, "%s/%s", gx_pack_dir, name);
@@ -10825,7 +10826,8 @@ static void bot_think(int i, uint64_t now)
     uint16_t b = 0;
     uint8_t cz = 0;
     const uint64_t hu = host_us();
-    const int charsel = charsel_seen_us && hu - charsel_seen_us < 500000u;   /* its picture was drawn just now */
+    const int charsel = charsel_seen_us[0] && charsel_seen_us[1] && hu - charsel_seen_us[0] < 500000u &&
+                        hu - charsel_seen_us[1] < 500000u;   /* both its pictures were drawn just now */
     if (!in_fight && wm_ir_on && !charsel) {              /* some other pointer screen: hands off */
         wm_ptr_vis = 0;
         m->aim_t = 0; m->press_t = 0; m->picked = 0;
