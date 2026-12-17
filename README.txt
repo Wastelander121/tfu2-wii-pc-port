@@ -2,13 +2,13 @@ Star Wars: The Force Unleashed II - PC (a native PC version of the Wii game, US 
 
 This is an unofficial fan project. No game files are included, and none will ever be provided. Bring your own copy.
 
-HOW TO INSTALL: you need TFU2PC.exe (and TFU2Menu.exe, the start menu) and your own copy of the game.
+HOW TO INSTALL: you only need TFU2PC.exe and your own copy of the game.
 
-1. Download TFU2PC.exe and TFU2Menu.exe from github.com/philippberk3l-ops/tfu2-wii-pc-port/releases (the latest release).
+1. Download TFU2PC.exe from github.com/philippberk3l-ops/tfu2-wii-pc-port/releases (the latest release).
 2. Extract your own disc with Dolphin: right-click the game > Properties > Filesystem > right-click the disc >
    Extract Entire Disc. You get a folder with sys\main.dol and files\ in it.
-3. Put TFU2PC.exe and TFU2Menu.exe in that folder (or next to it, if the folder is called DATA) and double-click
-   TFU2Menu.exe. Press LAUNCH (or START on a controller). Without the menu, double-click TFU2PC.exe.
+3. Put TFU2PC.exe in that folder (or next to it, if the folder is called DATA) and double-click it. The launcher
+   window opens: press LAUNCH (or START on a controller).
 4. The first time, it needs the Zig C compiler. Install it once with:  winget install zig.zig
    Then TFU2PC.exe translates the game's code into PC code and builds TFU2Native.exe. That takes a few minutes the
    first time; afterwards it starts in seconds.
@@ -33,7 +33,7 @@ FILES IT MAKES next to the game: TFU2PC_update (the translator), TFU2PC_recomp a
 the build), TFU2Native.exe, TFU2PC_saves, native_*.txt (settings and reports; native_report.txt says what happened in the
 last run). The game files themselves are never changed.
 
-CREDITS: the start menu's look (side bar, LAUNCH button, controller hints), the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y
+CREDITS: the launcher window's look (side bar, LAUNCH button, controller hints), the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y
 version numbers follow xbenjames' Star Wars Battlefront III PC port (github.com/xbenjames/SWBF3-PC); no code from it is
 used. Thanks also to the Dolphin emulator project (for TFU2PC_font_western.bin and the Wii hardware notes), Zig and PyInstaller.
 

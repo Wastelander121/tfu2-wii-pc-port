@@ -36,13 +36,14 @@ The launcher builds the game and starts it, and builds again by itself whenever 
 ## Tools
 
 - `tools/launcher.py`: builds the port and keeps it learning. It can be packaged as an exe with PyInstaller.
-- `tools/menu.c`: the start menu for both ports (`-DGAME_TFU2` for this one), laid out like the Battlefront III PC
-  launcher: LAUNCH, settings, duel bots, controller support. `tools/make_release.py` builds it.
+- `tools/menu.c`: the launcher window for both ports (`-DGAME_TFU2` for this one), laid out like the Battlefront III PC
+  launcher: LAUNCH, settings, duel bots, controller support. `tools/make_release.py` builds it and appends the packed
+  `launcher.py` to it, so the release is one exe.
 - `tools/*.py`: helpers for button icons and texture atlases. They read pictures from your own game files and write their results only to your own folders.
 
 ## Credits
 
-- The start menu's layout (side bar, LAUNCH button, controller hints) and the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y version
+- The launcher window's layout (side bar, LAUNCH button, controller hints) and the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y version
   numbers follow **xbenjames**' Star Wars Battlefront III PC port: https://github.com/xbenjames/SWBF3-PC
   No code from it is used here.
 - The Dolphin emulator project: the documentation of the Wii hardware, and TFU2PC_font_western.bin, its free stand-in for the Wii system font.
