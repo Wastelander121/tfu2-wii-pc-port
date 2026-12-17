@@ -6,9 +6,10 @@ Everything in the releases is built from the code in this repository, and you ca
 
 - **The exe** (`TFU2PC.exe`, built from `tools/menu.c`) is the launcher window. It writes the settings files
   (`native_gpu.txt`, `native_menu.txt`, ...), reads the processor's name from the registry to show it, and carries the
-  builder, which it puts in `TFU2PC_update\TFU2PC_launcher.exe` and starts when you press LAUNCH.
+  builder, which it puts in `TFU2PC_update\TFU2PC_launcher.exe` and starts when you press LAUNCH. It also
+  carries the official Zig compiler, unchanged and zipped, which the builder unpacks once into `TFU2PC_update\zig`.
 - **The builder** (`TFU2PC_launcher.exe`, built from `tools/launcher.py`) reads your own extracted disc, runs the translator
-  (`dol2c.py`) on it, compiles the result with the Zig compiler installed on your PC, and starts the game it built.
+  (`dol2c.py`) on it, compiles the result with the Zig compiler, and starts the game it built.
   It writes only into the game's folder (`TFU2PC_update`, `TFU2PC_recomp`, `TFU2PC_build`, `TFU2Native.exe`,
   `native_*.txt`).
 - **The game** (`TFU2Native.exe`, built on your PC) reads the game files, and writes its saves, settings and reports
