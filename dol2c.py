@@ -1647,6 +1647,12 @@ typedef struct {                                          /* what one draw needs
     int32_t reg[4][4];                                    /* the colour registers at the start */
     float ts[8][4];                                       /* per texture: part of the picture that is used */
     int32_t st[32][4];                                    /* two rows per colour stage */
+    int32_t ind[4];                                       /* indirect textures: on, how many indirect stages */
+    int32_t iref[4][4];                                   /* per indirect stage: map, coordinate, s shift, t shift */
+    int32_t icmd[4][4];                                   /* per colour stage (16): its indirect command */
+    int32_t imtx[6][4];                                   /* per matrix: ma mb mc md, me mf power */
+    int32_t su[8][4];                                     /* per coordinate: its size in texels (s, t) */
+    int32_t tsz[8][4];                                    /* per map: the game's texture size, wrap s, wrap t */
 } GpuDraw;
 typedef struct { void *view; int wrap_s, wrap_t, smooth, mips; } GpuTex;
 typedef struct { uint32_t dst; int x0, y0, w, h, W, H, half, fmt, pixfmt, inten, filt[3]; float gamma; } GpuCopy;
@@ -1716,7 +1722,7 @@ int gpu_peek(uint32_t *colour, uint32_t *z) { return 0; }
 #define EH 528
 #define VERT 148                                          /* one point: place 4, colours 2 x 4, texture places 8 x 3, a mark */
 static const char hlsl_draw[] =
-"cbuffer C : register(b0) { float4 vp0, vp1; int4 m0, m1; int4 reg[4]; float4 ts[8]; int4 st[32]; };\n"
+"cbuffer C : register(b0) { float4 vp0, vp1; int4 m0, m1; int4 reg[4]; float4 ts[8]; int4 st[32]; int4 ind; int4 iref[4]; int4 icmd[4]; int4 imtx[6]; int4 su[8]; int4 tsz[8]; };\n"
 "struct VI { float4 p:P; float4 c0:C0; float4 c1:C1; float3 t0:T0; float3 t1:T1; float3 t2:T2; float3 t3:T3; float3 t4:T4; float3 t5:T5; float3 t6:T6; float3 t7:T7; };\n"
 "struct VO { float4 p:SV_Position; float4 c0:C0; float4 c1:C1; float3 t0:T0; float3 t1:T1; float3 t2:T2; float3 t3:T3; float3 t4:T4; float3 t5:T5; float3 t6:T6; float3 t7:T7; };\n"
 "VO vs(VI v) { VO o; float w = v.p.w; float sx = v.p.x * vp0.x + vp0.z * w, sy = v.p.y * vp0.y + vp0.w * w;\n"
@@ -1727,6 +1733,14 @@ static const char hlsl_draw[] =
 "float4 tx(int m, float2 u, float2 a, float2 b) { u *= ts[m].xy; a *= ts[m].xy; b *= ts[m].xy; [branch] switch (m) {\n"
 " case 0: return T0.SampleGrad(S0, u, a, b); case 1: return T1.SampleGrad(S1, u, a, b); case 2: return T2.SampleGrad(S2, u, a, b); case 3: return T3.SampleGrad(S3, u, a, b);\n"
 " case 4: return T4.SampleGrad(S4, u, a, b); case 5: return T5.SampleGrad(S5, u, a, b); case 6: return T6.SampleGrad(S6, u, a, b); default: return T7.SampleGrad(S7, u, a, b); } }\n"
+"int wrapi(int i, int n, int md) { if (md == 1) { i %= n; if (i < 0) i += n; } else if (md == 2) { int p = 2 * n; i %= p; if (i < 0) i += p; if (i >= n) i = p - 1 - i; } else i = clamp(i, 0, n - 1); return i; }\n"
+"int iwrap(int c, int md) { return md == 0 || md == 7 ? c : md == 6 ? 0 : c % ((256 >> (md - 1)) << 7); }\n"
+"int4 ld(int m, int2 c) { int4 z = tsz[m]; c = int2(wrapi(c.x, z.x, z.z), wrapi(c.y, z.y, z.w)); float2 u = (float2(c) + 0.5) / float2(z.xy) * ts[m].xy; uint W, H; float4 r;\n"
+" [branch] switch (m) { case 0: T0.GetDimensions(W, H); r = T0.Load(int3(int2(u * float2(W, H)), 0)); break; case 1: T1.GetDimensions(W, H); r = T1.Load(int3(int2(u * float2(W, H)), 0)); break;\n"
+"  case 2: T2.GetDimensions(W, H); r = T2.Load(int3(int2(u * float2(W, H)), 0)); break; case 3: T3.GetDimensions(W, H); r = T3.Load(int3(int2(u * float2(W, H)), 0)); break;\n"
+"  case 4: T4.GetDimensions(W, H); r = T4.Load(int3(int2(u * float2(W, H)), 0)); break; case 5: T5.GetDimensions(W, H); r = T5.Load(int3(int2(u * float2(W, H)), 0)); break;\n"
+"  case 6: T6.GetDimensions(W, H); r = T6.Load(int3(int2(u * float2(W, H)), 0)); break; default: T7.GetDimensions(W, H); r = T7.Load(int3(int2(u * float2(W, H)), 0)); break; }\n"
+" return int4(round(r * 255.0)); }\n"
 "int4 fin(int4 v, int clampit) { return clampit ? clamp(v, 0, 255) : clamp(v, -1024, 1023); }\n"
 "int4 tev(int4 a, int4 b, int4 c, int4 d, int bias, int sub, int scale, int clampit) { a &= 255; b &= 255; c &= 255; c += c >> 7;\n"
 " int4 l = (a * (256 - c) + b * c) >> 8; int4 v = sub ? d - l : d + l; v += bias == 1 ? 128 : bias == 2 ? -128 : 0;\n"
@@ -1739,10 +1753,26 @@ static const char hlsl_draw[] =
 " [unroll] for (n = 0; n < 8; n++) { float z = q[n].z == 0 ? 1 : q[n].z; uv[n] = q[n].xy / z; du[n] = ddx(uv[n]); dv[n] = ddy(uv[n]); }\n"
 " int4 ras[2] = { int4(floor(saturate(i.c0) * 255.0 + 0.5)), int4(floor(saturate(i.c1) * 255.0 + 0.5)) };\n"
 " int4 V[10]; V[0] = reg[0]; V[1] = reg[1]; V[2] = reg[2]; V[3] = reg[3]; V[4] = 255; V[5] = 0; V[6] = 0; V[7] = 255; V[8] = 128; V[9] = 0;\n"
+" int2 ib[8]; int4 itx[4]; int its = 0, itt = 0;\n"
+" [branch] if (ind.x) {\n"
+"  [unroll] for (n = 0; n < 8; n++) ib[n] = int2(floor(clamp(uv[n] * float2(su[n].xy) * 128.0, -1.0e9, 1.0e9)));\n"
+"  [unroll] for (n = 0; n < 4; n++) { itx[n] = 0; [branch] if (n < ind.y) { int4 r = iref[n]; itx[n] = ld(r.x, int2(ib[r.y].x >> r.z, ib[r.y].y >> r.w) >> 7); } }\n"
+" } else { [unroll] for (n = 0; n < 8; n++) ib[n] = 0; [unroll] for (n = 0; n < 4; n++) itx[n] = 0; }\n"
 " [loop] for (n = 0; n < m0.x; n++) {\n"
 "  int4 A = st[n * 2]; int w = A.w, o = A.z;\n"
 "  V[4] = 255; V[5] = 0; V[6] = st[n * 2 + 1];\n"
-"  [branch] if (w & 1) { int m = (w >> 1) & 7, k = (w >> 4) & 7; V[4] = pick(int4(round(tx(m, uv[k], du[k], dv[k]) * 255.0)), w >> 17); }\n"
+"  [branch] if (ind.x) { int cmd = icmd[n >> 2][n & 3], fm = (cmd >> 2) & 3, mid = (cmd >> 9) & 15, kp = fm == 0 ? 255 : fm == 1 ? 31 : fm == 2 ? 15 : 7, bi = fm == 0 ? -128 : 1;\n"
+"   int4 im = itx[cmd & 3]; int3 ic = int3(im.a & kp, im.b & kp, im.g & kp) + int3((cmd >> 4) & 1, (cmd >> 5) & 1, (cmd >> 6) & 1) * bi;\n"
+"   int2 cb = ib[(w >> 4) & 7], dd = int2(0, 0);\n"
+"   [branch] if (mid & 3) { int4 M0 = imtx[((mid & 3) - 1) * 2], M1 = imtx[((mid & 3) - 1) * 2 + 1]; int sh = 0;\n"
+"    if ((mid & 12) == 0) { dd = int2(M0.x * ic.x + M0.z * ic.y + M1.x * ic.z, M0.y * ic.x + M0.w * ic.y + M1.y * ic.z); sh = 3 - (M1.z - 17); }\n"
+"    else if ((mid & 12) == 4) { dd = cb * ic.x; sh = 8 - (M1.z - 17); } else if ((mid & 12) == 8) { dd = cb * ic.y; sh = 8 - (M1.z - 17); }\n"
+"    dd = sh >= 0 ? dd >> sh : dd << min(-sh, 31); }\n"
+"   int2 wr = int2(iwrap(cb.x, (cmd >> 13) & 7), iwrap(cb.y, (cmd >> 16) & 7));\n"
+"   if ((cmd >> 20) & 1) { its += wr.x; itt += wr.y; } else { its = wr.x; itt = wr.y; } its += dd.x; itt += dd.y; }\n"
+"  [branch] if (w & 1) { int m = (w >> 1) & 7, k = (w >> 4) & 7; float2 u = uv[k], a = du[k], b = dv[k];\n"
+"   if (ind.x) { float2 sz = float2(tsz[m].xy), rr = float2(su[k].xy) / sz; u = float2(its, itt) / 128.0 / sz; a *= rr; b *= rr; }\n"
+"   V[4] = pick(int4(round(tx(m, u, a, b) * 255.0)), w >> 17); }\n"
 "  int ch = (w >> 7) & 3; if (ch < 2) V[5] = pick(ras[ch & 1], w >> 9);\n"
 "  int4 ca = V[A.x & 15], cb = V[(A.x >> 4) & 15], cc = V[(A.x >> 8) & 15], cd = V[(A.x >> 12) & 15];\n"
 "  if (A.x & 0x10000) ca = ca.aaaa; if (A.x & 0x20000) cb = cb.aaaa; if (A.x & 0x40000) cc = cc.aaaa; if (A.x & 0x80000) cd = cd.aaaa;\n"
@@ -3370,6 +3400,16 @@ static inline const uint8_t *gx_at(const GxAttr *a, const uint8_t **pp)   /* whe
     if (a->mode == 2) { idx = p[0]; *pp += 1; } else { idx = (uint32_t)p[0] << 8 | p[1]; *pp += 2; }
     return idx < a->count ? a->base + idx * a->stride : NULL;
 }
+/* For the report: the texture coordinates of each set-up of the last picture, as the game sent them
+   (raw) and after the texture matrices (final): s low, s high, t low, t high for each. */
+#define GX_MIX_MAX 12
+static int gx_mix_at;                                     /* where the last draw was counted; -1: nowhere */
+static float gx_mixr_cur[GX_MIX_MAX][4][8], gx_mixr_last[GX_MIX_MAX][4][8];
+static inline void gx_mixr_put(float *r, float a, float b)
+{
+    if (a < r[0]) r[0] = a; if (a > r[1]) r[1] = a;
+    if (b < r[2]) r[2] = b; if (b > r[3]) r[3] = b;
+}
 static void gx_decode(const uint8_t *p, GxVert *v)
 {
     int pm = gx_pl.pm, tm[8];
@@ -3468,6 +3508,11 @@ static void gx_decode(const uint8_t *p, GxVert *v)
             s = s2; u = u2; q = (g >> 1) & 1 ? q2 : 1;
         }
         v->t[t][0] = s; v->t[t][1] = u; v->t[t][2] = q;
+        if (gx_mix_at >= 0 && t < 4) {
+            float *r = gx_mixr_cur[gx_mix_at][t];
+            gx_mixr_put(r, in[0], in[1]);
+            gx_mixr_put(r + 4, q != 0 ? s / q : s, q != 0 ? u / q : u);
+        }
     }
 }
 
@@ -3885,6 +3930,9 @@ typedef struct {
 } GxStage;
 typedef struct {
     int nst, coord_used[8], need_ras[2], swap[4][4], k[4][4], reg[4][4];
+    /* indirect textures: a texture whose values move where the stages read their own textures (videos
+       use it to read pictures that are stored row by row; water and heat haze to ripple) */
+    int ind, nind, ind_map[4], ind_coord[4], ind_ss[4], ind_ts[4], icmd[16], imtx[3][7], su[8][2];
     GxStage st[16];
     GxTex tex[8];
     int aref0, aref1, acomp0, acomp1, alogic, zon, zfunc, zupd;
@@ -3925,6 +3973,35 @@ static void gx_setup(void)
             if (!tex_done[st->map]) { gx_texinfo(st->map, &G.tex[st->map]); tex_done[st->map] = 1; }
             G.coord_used[st->coord] = 1;
         }
+    }
+    G.nind = (int)(gen >> 16) & 7;
+    G.ind = G.nind > 0;
+    for (int s = 0; s < 16; s++) { G.icmd[s] = s < G.nst ? (int)(bp_reg[0x10 + s] & 0x1FFFFFu) : 0; if (G.icmd[s]) G.ind = 1; }
+    if (G.ind) {
+        uint32_t iref = bp_reg[0x27];
+        for (int i = 0; i < 4; i++) {
+            uint32_t ss = bp_reg[0x25 + i / 2] >> (i & 1 ? 8 : 0);
+            G.ind_map[i] = (int)(iref >> (6 * i)) & 7; G.ind_coord[i] = (int)(iref >> (6 * i + 3)) & 7;
+            G.ind_ss[i] = (int)ss & 15; G.ind_ts[i] = (int)(ss >> 4) & 15;
+            if (i < G.nind) {
+                if (!tex_done[G.ind_map[i]]) { gx_texinfo(G.ind_map[i], &G.tex[G.ind_map[i]]); tex_done[G.ind_map[i]] = 1; }
+                G.coord_used[G.ind_coord[i]] = 1;
+            }
+        }
+        for (int m = 0; m < 3; m++) {                     /* three 2 x 3 matrices, 1.10 fixed point, and a power of two */
+            uint32_t a = bp_reg[0x06 + 3 * m], b = bp_reg[0x07 + 3 * m], c = bp_reg[0x08 + 3 * m];
+            #define GX_S11(v) ((int)(((v) & 0x7FFu) ^ 0x400u) - 0x400)
+            G.imtx[m][0] = GX_S11(a); G.imtx[m][1] = GX_S11(a >> 11);     /* ma, mb */
+            G.imtx[m][2] = GX_S11(b); G.imtx[m][3] = GX_S11(b >> 11);     /* mc, md */
+            G.imtx[m][4] = GX_S11(c); G.imtx[m][5] = GX_S11(c >> 11);     /* me, mf */
+            #undef GX_S11
+            G.imtx[m][6] = (int)((a >> 22) & 3) | (int)((b >> 22) & 3) << 2 | (int)((c >> 22) & 3) << 4;
+        }
+        for (int t = 0; t < 8; t++) { G.su[t][0] = (int)(bp_reg[0x30 + 2 * t] & 0xFFFF) + 1; G.su[t][1] = (int)(bp_reg[0x31 + 2 * t] & 0xFFFF) + 1; }
+        for (int s = 0; s < G.nst; s++) G.coord_used[G.st[s].coord] = 1;
+    } else {
+        memset(G.ind_map, 0, sizeof G.ind_map); memset(G.ind_coord, 0, sizeof G.ind_coord); memset(G.ind_ss, 0, sizeof G.ind_ss);
+        memset(G.ind_ts, 0, sizeof G.ind_ts); memset(G.imtx, 0, sizeof G.imtx); memset(G.su, 0, sizeof G.su);
     }
     memcpy(gx_need_ras, G.need_ras, sizeof gx_need_ras); memcpy(gx_need_tc, G.coord_used, sizeof gx_need_tc);
     for (int n = 0; n < 4; n++) {
@@ -3996,6 +4073,7 @@ static void gx_setup(void)
         && !one->cbias && !one->csub && one->cscale < 3 && one->cclamp && !one->cdest && !one->abias && !one->asub && one->ascale < 3 && one->aclamp && !one->adest
         && G.cupd && (!G.blend || (!G.bsub && G.sfac != 2 && G.sfac != 3 && G.sfac < 6 && G.dfac != 2 && G.dfac != 3 && G.dfac < 6));
     for (int i = 0; i < 4; i++) if (G.swap[one->rswap][i] != i || G.swap[one->tswap][i] != i) G.fast = 0;
+    if (G.ind) G.fast = G.eight = 0;                      /* indirect textures: only the full lane does them */
 }
 
 static int gx_konst(int sel, int comp, int s)
@@ -4137,18 +4215,73 @@ static void saber_tint(int *r, int *g, int *b)
                  case 3: rr = p_; gg = q; bb = v; break; case 4: rr = t; gg = p_; bb = v; break; default: rr = v; gg = p_; bb = q; break; }
     *r = (int)(rr + 0.5f); *g = (int)(gg + 0.5f); *b = (int)(bb + 0.5f);
 }
+/* Indirect textures, as the chip does them: coordinates in texels with 7 bits after the point (the
+   size the game gave each coordinate, not the texture's own), each indirect stage reads its texture
+   there, and each colour stage moves (or replaces) its own coordinate by what it read. */
+static inline int gx_ind_wrap(int c, int m) { return m == 0 || m == 7 ? c : m == 6 ? 0 : c % ((256 >> (m - 1)) << 7); }
+static void gx_ind_texel(const GxTex *t, int s, int u, int *c)
+{
+    int x = gx_wrap(s >> 7, t->w, t->ws), y = gx_wrap(u >> 7, t->h, t->wt);
+    if (t->px) { uint32_t p = gx_tc_get(t, x, y); c[0] = (int)(p >> 16) & 255; c[1] = (int)(p >> 8) & 255; c[2] = (int)p & 255; c[3] = (int)(p >> 24); }
+    else gx_texel(t, x, y, c);
+}
+static inline int gx_uv(float a, float q, int size)       /* a coordinate in texels, 7 bits after the point */
+{
+    float f = a / q * (float)size * 128.f;
+    return f > 1e9f ? 1000000000 : f < -1e9f ? -1000000000 : (int)floorf(f);
+}
 static void gx_shade(int x, int y, uint32_t z, const int ras[2][4], float tc[8][3])
 {
     int V[10][4];                                         /* the pixel's value table (see gx_setup) */
     memcpy(V, G.reg, sizeof G.reg);
     for (int i = 0; i < 4; i++) { V[7][i] = 255; V[8][i] = 128; V[9][i] = 0; }
     const int *Vf = &V[0][0];
+    int uv[8][2], itex[4][4], ts = 0, tt = 0, bump = 0;
+    if (G.ind) {
+        for (int t = 0; t < 8; t++) if (G.coord_used[t]) {
+            float q = tc[t][2] == 0 ? 1 : tc[t][2];
+            uv[t][0] = gx_uv(tc[t][0], q, G.su[t][0]); uv[t][1] = gx_uv(tc[t][1], q, G.su[t][1]);
+        } else uv[t][0] = uv[t][1] = 0;
+        for (int i = 0; i < G.nind; i++)
+            gx_ind_texel(&G.tex[G.ind_map[i]], uv[G.ind_coord[i]][0] >> G.ind_ss[i], uv[G.ind_coord[i]][1] >> G.ind_ts[i], itex[i]);
+    }
     for (int s = 0; s < G.nst; s++) {
         const GxStage *st = &G.st[s];
         int *tex = V[4], *rc = V[5], raw[4];
         tex[0] = tex[1] = tex[2] = tex[3] = 255; rc[0] = rc[1] = rc[2] = rc[3] = 0;
         memcpy(V[6], st->kv, sizeof st->kv);
-        if (st->tex_on) {
+        if (G.ind) {                                      /* this stage's coordinate, moved by its indirect stage */
+            const int cmd = G.icmd[s], *im = itex[cmd & 3], fmt = (cmd >> 2) & 3, mid = (cmd >> 9) & 15;
+            static const int keep[4] = {255, 31, 15, 7}, bkeep[4] = {0xF8, 0xE0, 0xF0, 0xF8};
+            const int bias = fmt == 0 ? -128 : 1, cs = uv[st->coord][0], ct = uv[st->coord][1];
+            int ic[3] = {(im[3] & keep[fmt]) + ((cmd >> 4) & 1 ? bias : 0), (im[2] & keep[fmt]) + ((cmd >> 5) & 1 ? bias : 0),
+                         (im[1] & keep[fmt]) + ((cmd >> 6) & 1 ? bias : 0)};   /* s from alpha, t from blue, u from green */
+            int bs = (cmd >> 7) & 3;
+            bump = bs == 0 ? 0 : (bs == 1 ? im[3] : bs == 2 ? im[2] : im[1]) & bkeep[fmt];
+            long long d0 = 0, d1 = 0;
+            if (mid & 3) {
+                const int *m = G.imtx[(mid & 3) - 1];
+                int sh;
+                if ((mid & 12) == 0) { d0 = (long long)m[0] * ic[0] + (long long)m[2] * ic[1] + (long long)m[4] * ic[2];
+                                       d1 = (long long)m[1] * ic[0] + (long long)m[3] * ic[1] + (long long)m[5] * ic[2]; sh = 3 - (m[6] - 17); }
+                else if ((mid & 12) == 4) { d0 = (long long)cs * ic[0]; d1 = (long long)ct * ic[0]; sh = 8 - (m[6] - 17); }
+                else if ((mid & 12) == 8) { d0 = (long long)cs * ic[1]; d1 = (long long)ct * ic[1]; sh = 8 - (m[6] - 17); }
+                else sh = 0;
+                if (sh >= 0) { d0 >>= sh; d1 >>= sh; } else { d0 *= 1LL << (-sh > 40 ? 40 : -sh); d1 *= 1LL << (-sh > 40 ? 40 : -sh); }
+            }
+            int ws = gx_ind_wrap(cs, (cmd >> 13) & 7), wt = gx_ind_wrap(ct, (cmd >> 16) & 7);
+            if ((cmd >> 20) & 1) { ts += ws; tt += wt; } else { ts = ws; tt = wt; }
+            ts += (int)d0; tt += (int)d1;
+        }
+        if (st->tex_on && G.ind) {                        /* read where the indirect stage says */
+            const GxTex *t = &G.tex[st->map];
+            float u = (float)ts / 128.f, v = (float)tt / 128.f;
+            int tx = gx_wrap(ts >> 7, t->w, t->ws), ty = gx_wrap(tt >> 7, t->h, t->wt);
+            if (t->px) { uint32_t p = gx_tc_get(t, tx, ty); raw[0] = (int)(p >> 16) & 255; raw[1] = (int)(p >> 8) & 255; raw[2] = (int)p & 255; raw[3] = (int)(p >> 24); }
+            else if (gx_soft_tex(t)) gx_texel_soft(t, u, v, raw);
+            else gx_texel(t, tx, ty, raw);
+            for (int i = 0; i < 4; i++) tex[i] = raw[G.swap[st->tswap][i]];
+        } else if (st->tex_on) {
             const GxTex *t = &G.tex[st->map];
             float q = tc[st->coord][2];
             if (q == 0) q = 1;
@@ -4162,6 +4295,10 @@ static void gx_shade(int x, int y, uint32_t z, const int ras[2][4], float tc[8][
             for (int i = 0; i < 4; i++) tex[i] = raw[G.swap[st->tswap][i]];
         }
         if (st->chan <= 1) for (int i = 0; i < 4; i++) rc[i] = ras[st->chan][G.swap[st->rswap][i]];
+        else if (st->chan == 5 || st->chan == 6) {          /* the indirect stage's "bump" value */
+            int b = st->chan == 6 ? bump | bump >> 5 : bump;
+            rc[0] = rc[1] = rc[2] = rc[3] = b;
+        }
         int ca[3], cb[3], out[4], cmp_c[3];
         for (int i = 0; i < 3; i++) {
             ca[i] = Vf[st->ci[0][i]]; cb[i] = Vf[st->ci[1][i]];
@@ -5059,6 +5196,17 @@ static void *gpu_texture(const GxTex *t, float *part)     /* the card's copy of 
     }
     return gpu_tex_make(key, w, h, px);
 }
+static void gpu_bind(const GxState *g, int m, GpuTex *tx, GpuDraw *d, int *tex_done)   /* map m's texture for the card */
+{
+    if (tex_done[m]) return;
+    const GxTex *t = &g->tex[m];
+    GpuTex *o = &tx[m];
+    tex_done[m] = 1;
+    o->view = gpu_texture(t, d->ts[m]);
+    o->wrap_s = t->ws; o->wrap_t = t->wt;
+    o->smooth = pic_nice && (t->mode & 0x10);             /* as the game asks: soft or hard when seen large ... */
+    o->mips = pic_nice && (t->mode & 0x60) && !t->copied; /* ... and smaller versions for far away */
+}
 static void gpu_apply(const GxState *g)                   /* a recorded set-up, in the card's words */
 {
     static GpuDraw d;
@@ -5082,14 +5230,24 @@ static void gpu_apply(const GxState *g)                   /* a recorded set-up, 
         a[2] = q->cbias | q->csub << 2 | q->cclamp << 3 | q->cscale << 4 | q->cdest << 6 | (q->abias | q->asub << 2 | q->aclamp << 3 | q->ascale << 4 | q->adest << 6) << 8;
         a[3] = q->tex_on | q->map << 1 | q->coord << 4 | (q->chan <= 1 ? q->chan : 2) << 7 | rs << 9 | ts << 17;
         memcpy(k, q->kv, 16);
-        if (q->tex_on && !tex_done[q->map]) {
-            const GxTex *t = &g->tex[q->map];
-            GpuTex *o = &tx[q->map];
-            tex_done[q->map] = 1;
-            o->view = gpu_texture(t, d.ts[q->map]);
-            o->wrap_s = t->ws; o->wrap_t = t->wt;
-            o->smooth = pic_nice && (t->mode & 0x10);     /* as the game asks: soft or hard when seen large ... */
-            o->mips = pic_nice && (t->mode & 0x60) && !t->copied;   /* ... and smaller versions for far away */
+        if (q->tex_on) gpu_bind(g, q->map, tx, &d, tex_done);
+    }
+    memset(d.ind, 0, sizeof d.ind);
+    if (g->ind) {                                         /* indirect textures: their state, and their maps bound too */
+        d.ind[0] = 1; d.ind[1] = g->nind;
+        for (int i = 0; i < 4; i++) {
+            d.iref[i][0] = g->ind_map[i]; d.iref[i][1] = g->ind_coord[i]; d.iref[i][2] = g->ind_ss[i]; d.iref[i][3] = g->ind_ts[i];
+            if (i < g->nind) gpu_bind(g, g->ind_map[i], tx, &d, tex_done);
+        }
+        for (int s = 0; s < 16; s++) d.icmd[s >> 2][s & 3] = g->icmd[s];
+        for (int m = 0; m < 3; m++) {
+            for (int j = 0; j < 4; j++) d.imtx[2 * m][j] = g->imtx[m][j];
+            d.imtx[2 * m + 1][0] = g->imtx[m][4]; d.imtx[2 * m + 1][1] = g->imtx[m][5]; d.imtx[2 * m + 1][2] = g->imtx[m][6]; d.imtx[2 * m + 1][3] = 0;
+        }
+        for (int t = 0; t < 8; t++) {
+            d.su[t][0] = g->su[t][0]; d.su[t][1] = g->su[t][1]; d.su[t][2] = d.su[t][3] = 0;
+            d.tsz[t][0] = g->tex[t].w > 0 ? g->tex[t].w : 1; d.tsz[t][1] = g->tex[t].h > 0 ? g->tex[t].h : 1;
+            d.tsz[t][2] = g->tex[t].ws; d.tsz[t][3] = g->tex[t].wt;
         }
     }
     int box[4] = {g->x0, g->y0, g->x1, g->y1};
@@ -5409,12 +5567,12 @@ static void gx_point(const GxVert *a)
 
 /* For the report: how the last shown picture was mixed - each different set-up of the
    colour stages, blending and light channels, with how many draws used it. */
-typedef struct { uint32_t k[18]; unsigned draws, verts; uint32_t tex[4][2]; } GxMix;   /* tex: size/format and address of maps 0-3 */
-#define GX_MIX_MAX 12
+typedef struct { uint32_t k[18]; unsigned draws, verts; uint32_t tex[4][2];   /* tex: size/format and address of maps 0-3 */
+                 uint32_t vtx[5], mode[4], su[4][2], gen[4], tm[4], bp[256]; } GxMix;    /* vertex format (VCD lo/hi, VAT A/B/C); per map: wrap mode;
+                                                                                    per coordinate: scale registers, texgen, matrix */
 static GxMix gx_mix_cur[GX_MIX_MAX], gx_mix_last[GX_MIX_MAX];
 static int gx_mix_ncur, gx_mix_nlast;
-static int gx_mix_at;                                     /* where the last draw was counted; -1: nowhere */
-static void gx_mix_note(unsigned n)
+static void gx_mix_note(unsigned n, int f)
 {
     if (!gx_dirty) { if (gx_mix_at >= 0) { gx_mix_cur[gx_mix_at].draws++; gx_mix_cur[gx_mix_at].verts += n; } return; }
     uint32_t k[18];
@@ -5432,12 +5590,24 @@ static void gx_mix_note(unsigned n)
     gx_mix_at = gx_mix_ncur;
     memcpy(gx_mix_cur[gx_mix_ncur].k, k, sizeof k);
     for (int m = 0; m < 4; m++) { gx_mix_cur[gx_mix_ncur].tex[m][0] = bp_reg[0x88 + m]; gx_mix_cur[gx_mix_ncur].tex[m][1] = bp_reg[0x94 + m]; }
+    GxMix *x = &gx_mix_cur[gx_mix_ncur];
+    memcpy(x->bp, bp_reg, sizeof x->bp);
+    x->vtx[0] = cp_reg[0x50]; x->vtx[1] = cp_reg[0x60]; x->vtx[2] = cp_reg[0x70 + f]; x->vtx[3] = cp_reg[0x80 + f]; x->vtx[4] = cp_reg[0x90 + f];
+    uint32_t ma = cp_reg[0x30];
+    for (int m = 0; m < 4; m++) {
+        x->mode[m] = bp_reg[0x80 + m];
+        x->su[m][0] = bp_reg[0x30 + 2 * m]; x->su[m][1] = bp_reg[0x31 + 2 * m];
+        x->gen[m] = xf_reg[0x40 + m];
+        x->tm[m] = (ma >> (6 + 6 * m)) & 63;
+        for (int i = 0; i < 8; i++) gx_mixr_cur[gx_mix_ncur][m][i] = i & 1 ? -1e30f : 1e30f;
+    }
     gx_mix_cur[gx_mix_ncur].draws = 1; gx_mix_cur[gx_mix_ncur].verts = n;
     gx_mix_ncur++;
 }
 static void gx_mix_frame(void)                            /* a picture was shown: keep its list */
 {
     memcpy(gx_mix_last, gx_mix_cur, sizeof gx_mix_cur);
+    memcpy(gx_mixr_last, gx_mixr_cur, sizeof gx_mixr_cur);
     gx_mix_nlast = gx_mix_ncur;
     gx_mix_ncur = 0;
     gx_dirty = 1;
@@ -5514,7 +5684,7 @@ static unsigned long long gx_vc_hits;
 static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
 {
     int f = op & 7, type = (op >> 3) & 7;               /* quads, quads, triangles, strip, fan, lines, line strip, points */
-    gx_mix_note(n);
+    gx_mix_note(n, f);
     if ((gx_skip && !gx_nw) || gx_drop) return;
     uint64_t t0 = gx_nw ? 0 : host_us();
     if (gx_dirty) {
@@ -13265,6 +13435,34 @@ static void rt_stop(const char *fmt, ...)
                         out(": average %.1f, darkest %u, brightest %u", (double)sum / n, lo, hi);
                     }
                     out("\n");
+                }
+                if (used) {                               /* where the textures are read: what the video and the like need */
+                    out("             vertex format: VCD %08X %08X, VAT %08X %08X %08X\n", m->vtx[0], m->vtx[1], m->vtx[2], m->vtx[3], m->vtx[4]);
+                    for (int t2 = 0; t2 < 4; t2++) {
+                        const float *r = gx_mixr_last[i][t2];
+                        if (r[0] > r[1]) continue;        /* this coordinate wasn't worked out */
+                        out("             coord %d: raw s %.4g..%.4g t %.4g..%.4g, final s %.4g..%.4g t %.4g..%.4g; texgen %08X matrix %u; scale %06X/%06X; map %d wrap %06X\n",
+                            t2, r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], m->gen[t2], m->tm[t2],
+                            m->su[t2][0] & 0xFFFFFFu, m->su[t2][1] & 0xFFFFFFu, t2, m->mode[t2] & 0xFFFFFFu);
+                    }
+                    const uint32_t *B = m->bp;
+                    int nind2 = (int)(B[0] >> 16) & 7;
+                    out("             indirect stages %d: cmd", nind2);
+                    for (int s2 = 0; s2 < nst && s2 < 16; s2++) out(" %06X", B[0x10 + s2] & 0xFFFFFFu);
+                    out("; iref %06X ss %06X %06X; order %06X %06X %06X %06X\n", B[0x27] & 0xFFFFFFu, B[0x25] & 0xFFFFFFu, B[0x26] & 0xFFFFFFu,
+                        B[0x28] & 0xFFFFFFu, B[0x29] & 0xFFFFFFu, B[0x2A] & 0xFFFFFFu, B[0x2B] & 0xFFFFFFu);
+                    out("             indirect matrices:");
+                    for (int r2 = 0; r2 < 9; r2++) out(" %06X", B[0x06 + r2] & 0xFFFFFFu);
+                    out("\n");
+                    for (int t2 = 0; t2 < 8; t2++) {     /* every map: size, format, address, mode, first bytes */
+                        uint32_t i0 = B[t2 < 4 ? 0x88 + t2 : 0xA8 + t2 - 4], i3 = B[t2 < 4 ? 0x94 + t2 : 0xB4 + t2 - 4], md = B[t2 < 4 ? 0x80 + t2 : 0xA0 + t2 - 4];
+                        if (!i3) continue;
+                        uint32_t tw = (i0 & 0x3FF) + 1, th = ((i0 >> 10) & 0x3FF) + 1, ta = (i3 & 0xFFFFFFu) << 5;
+                        out("             tex %d: %ux%u %s at %08X mode %06X:", t2, tw, th, tf[(i0 >> 20) & 15], ta, md & 0xFFFFFFu);
+                        int own; const uint8_t *q = gx_tex_mem(ta, 64, &own);
+                        if (q) for (int b2 = 0; b2 < 64; b2++) out("%s%02X", b2 % 32 ? " " : "\n               ", q[b2]);
+                        out("\n");
+                    }
                 }
             }
         }
