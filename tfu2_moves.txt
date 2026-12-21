@@ -1,0 +1,136 @@
+TFU2 Wii: the player's moves (data\combat\apprentice.combat_binary) and the conditions each one needs.
+Input meanings found so far: Attack1 = saber attack (A), AttackTap3 = Force Push, AttackPress3/Release3 = Repulse,
+AltAttack1 / GripAttack1 = Saber Throw, AltAttackTap2 = special attacks, QTE fail/success = quick-time results.
+
+Melee_Close_Combo_1_1_a            anim Melee_Close_1_1_a              needs: on ground, not chaining, short range, input Attack1
+Melee_Close_Combo_1_2_a            anim Melee_Close_1_2_a              needs: on ground, chaining, short range, input Attack1
+Melee_Close_Combo_1_3_a            anim Melee_Close_1_3_a              needs: on ground, chaining, input Attack1
+Melee_Close_Combo_1_4_a            anim Melee_Close_1_4_a              needs: on ground, chaining, input Attack1
+Melee_Close_Combo_1_3_b            anim Melee_Close_1_3_b              needs: on ground, chaining, input Attack1
+Melee_Close_Combo_1_4_b            anim Melee_Close_1_4_b              needs: on ground, chaining, input Attack1
+Melee_Special_1_a                  anim Melee_GroundPound_0            needs: in air, input AltAttackTap2, Special level 1
+Melee_Special_2_a                  anim Melee_GroundPound_1            needs: in air, input AltAttackTap2, Special level 2
+Melee_Special_3_a                  anim Melee_GroundPound_2            needs: in air, input AltAttackTap2, Special level 3
+Melee_Special_4_a                  anim Melee_GroundPound_3            needs: in air, input AltAttackTap2, Special level 4
+Melee_Special_5_a                  anim Melee_GroundPound_4            needs: in air, input AltAttackTap2, Special level 5
+Melee_Special_1_b                  anim Melee_Special_0                needs: on ground, input AltAttackTap2, Special level 1
+Melee_Special_2_b                  anim Melee_Special_1                needs: on ground, input AltAttackTap2, Special level 2
+Melee_Special_3_b                  anim Melee_Special_2                needs: on ground, input AltAttackTap2, Special level 3
+Melee_Special_4_b                  anim Melee_Special_3                needs: on ground, input AltAttackTap2, Special level 4
+Melee_Special_5_b                  anim Melee_Special_4                needs: on ground, input AltAttackTap2, Special level 5
+Melee_Mid_Combo_1_1_a              anim Melee_Mid_1_1_a                needs: on ground, not chaining, mid range, input Attack1
+Melee_Mid_Combo_1_2_a              anim Melee_Close_1_2_a              needs: on ground, chaining, mid range, input Attack1
+Melee_Mid_Combo_1_3_a              anim Melee_Close_1_3_a              needs: on ground, chaining, mid range, input Attack1
+Melee_Mid_Combo_1_4_a              anim Melee_Close_1_4_a              needs: on ground, chaining, mid range, input Attack1
+Melee_Trans_Close_a                anim Melee_Rage_1_a                 needs: on ground, short range, transition, input Attack1
+Melee_Mid_90L_a                    anim Melee_Mid_90R_a                needs: on ground, short range, transition, input Attack1
+Melee_Close_90L_a                  anim Melee_Close_90R_a              needs: on ground, short range, transition, input Attack1
+Melee_Close_90L_a                  anim Melee_Close_90R_a              needs: on ground, mid range, transition, input Attack1
+Melee_Mid_90L_a                    anim Melee_Mid_90R_a                needs: on ground, mid range, transition, input Attack1
+Melee_Mid_90L_a                    anim Melee_Mid_90R_a                needs: on ground, mid range, transition, input Attack1
+Melee_Mid_90L_a                    anim Melee_Mid_90R_a                needs: in air, air to ground, input Attack1
+Force_Push_Moving                  anim NOT USED                       needs: on ground, moving, input AttackTap3, Force Push unlocked
+Force_PushL                        anim Force_PushR                    needs: on ground, not moving, input AttackTap3, Force Push unlocked
+Force_PushL                        anim Force_PushR                    needs: in air, input AttackTap3, Force Push unlocked
+Force_Push_Jump_L                  anim Force_Push_Jump_R              needs: on ground, input AttackPress3, Force Repulse unlocked
+Force_Repulse_Release              anim Force_Repulse                  needs: on ground, chaining, input AttackRelease3
+Force_Repulse_Loop_Air             anim Force_RepulseChargeUp          needs: in air, input AttackPress3, Force Repulse unlocked
+Force_Repulse_Release_Air          anim Force_Repulse_Jump             needs: in air, chaining, input AttackRelease3
+Force_SaberThrow1                  anim Force_SaberThrow_Into          needs: on ground, input GripAttack1, Saber Throw unlocked
+Force_SaberThrow_Moving            anim Force_SaberThrow_Upper         needs: on ground, moving, input AltAttack1, Saber Throw unlocked
+Force_SaberThrow_Not_Moving        anim Force_SaberThrow_Into          needs: on ground, not moving, input AltAttack1, Saber Throw unlocked
+Force_SaberThrow_Air               anim Force_SaberThrow_Jump          needs: in air, input AltAttack1, Saber Throw unlocked
+Melee_Air_Combo_2_1a               anim Melee_Jump_1_1_a               needs: in air, first air move, not chaining, air to air, input Attack1
+Melee_Air_Combo_2_2a               anim Melee_Jump_1_2_a               needs: in air, chaining, air to air, input Attack1
+Melee_Air_Combo_2_3a               anim Melee_Jump_1_3_a               needs: in air, chaining, air to air, input Attack1
+Rage1                              anim Melee_Rage_1                   needs: script enabled
+Rage2                              anim Melee_Rage_2                   needs: script enabled
+Rage3                              anim Melee_Rage_3                   needs: script enabled
+Rage4                              anim Melee_Rage_4                   needs: script enabled
+Rage5                              anim Melee_Rage_5                   needs: script enabled
+Rage6                              anim Melee_Rage_6                   needs: script enabled
+Rage7                              anim Melee_Rage_7                   needs: script enabled
+Rage8                              anim Melee_Rage_8                   needs: script enabled
+Rage9                              anim Melee_Rage_9                   needs: script enabled
+Rage10                             anim Melee_Rage_10                  needs: script enabled
+Rage11                             anim Melee_Rage_11                  needs: script enabled
+RageShield                         anim Melee_Rage_7                   needs: script enabled
+RageEnd                            anim Melee_Rage_JumpBack            needs: script enabled
+Block_React_2H                     anim Melee_Blocked_Double_C         needs: on ground, chaining, bit 95
+Block_React_C                      anim Melee_Blocked_C                needs: on ground, chaining, bit 92
+Block_React_R                      anim Melee_Blocked_R                needs: on ground, chaining, bit 93
+Block_React_L                      anim Melee_Blocked_L                needs: on ground, chaining, bit 94
+Struggle_Carbonite                 anim Struggle_Carbonite_Success     needs: script enabled
+Struggle_Carbonite_Success         anim Struggle_Carbonite_Success_End needs: chaining, QTE success
+Struggle_Carbonite_Success_End     anim                                needs: chaining
+ForceLock_Vader_Start              anim QTE_ForceLock_Ltng             needs: script enabled
+UM_Kamino_1_PreFirstDecision       anim EscapeQTE_Stage02              needs: script enabled
+UM_Kamino_1_FirstDecisionPass      anim EscapeQTE_Stage03              needs: script enabled
+UM_Kamino_1_FirstDecisionFail      anim EscapeQTE_Stage04              needs: script enabled
+UM_Kamino_1_PreSecondDecision      anim EscapeQTE_Stage05              needs: script enabled
+UM_Kamino_1_SecondDecisionPass     anim EscapeQTE_Stage06              needs: script enabled
+UM_Kamino_1_SecondDecisionFail     anim EscapeQTE_Stage07              needs: script enabled
+QTE_Orlock_1_Start                 anim QTE_Orlock_1_Start             needs: script enabled
+QTE_Orlock_1_Succ                  anim QTE_Orlock_1_Succ              needs: script enabled
+QTE_Orlock_1_Fail                  anim QTE_Orlock_1_Fail              needs: script enabled
+QTE_Orlock_2_Succ                  anim QTE_Orlock_2_Succ              needs: script enabled
+QTE_Orlock_2_Fail                  anim QTE_Orlock_2_Fail              needs: script enabled
+QTE_Orlock_3_Succ                  anim QTE_Orlock_3_Succ              needs: script enabled
+QTE_Orlock_3_Fail                  anim QTE_Orlock_3_Fail              needs: script enabled
+Generic_QTE_Success                anim TowerEscape_ForceGrip          needs: chaining, input Attack1
+Generic_QTE_Fail                   anim TowerEscape_ForceGrip          needs: QTE fail
+HeroGetUpChallengeFront            anim HeroGetUpChallenge_Success     needs: script enabled
+HeroGetUpChallengeBack             anim HeroGetUpChallenge_Success     needs: script enabled
+HeroGetUpChallenge_Success         anim                                needs: QTE success
+HeroGetUpChallenge_GetUpBack       anim                                needs: QTE fail
+HeroGetUpChallenge_GetUpFront      anim                                needs: QTE fail
+REB1_QTE030_1                      anim REB1_QTE030_005                needs: script enabled
+REB1_QTE030_1_S                    anim REB1_QTE030_010                needs: chaining, QTE success
+REB1_QTE030_1_F                    anim REB1_QTE030_010F               needs: chaining, QTE fail
+REB1_QTE030_2                      anim REB1_QTE030_020                needs: chaining
+REB1_QTE030_2_S                    anim REB1_QTE030_030                needs: chaining, QTE success
+REB1_QTE030_2_F                    anim REB1_QTE030_030F               needs: chaining, QTE fail
+REB1_QTE030_3                      anim REB1_QTE030_040                needs: chaining
+REB1_QTE030_4_Success              anim REB1_QTE030_040                needs: chaining, QTE success
+REB1_QTE030_4_Fail                 anim REB1_QTE030_040                needs: chaining, QTE fail
+REB2_LOCK010                       anim REB2_LOCK010                   needs: script enabled
+REB2_LOCK010_S                     anim REB2_LOCK010                   needs: chaining, QTE success
+REB2_LOCK010_F                     anim REB2_LOCK010                   needs: chaining, QTE fail
+CAT1_LOCK010_1                     anim CAT1_SBL10_Lock                needs: script enabled
+CAT1_LOCK010_1_S                   anim CAT1_SBL10_Lock                needs: chaining, QTE success
+CAT1_LOCK010_1_F                   anim CAT1_SBL10_Lock                needs: chaining, QTE fail
+CAT1_QTE015_1                      anim CAT1_QTE015_10start            needs: script enabled
+CAT1_QTE015_1_S                    anim CAT1_QTE015_20success          needs: chaining, QTE success
+CAT1_QTE015_1_F                    anim CAT1_QTE015_30fail             needs: chaining, QTE fail
+CAT1_QTE015_2                      anim CAT1_QTE015_40start            needs: chaining
+CAT1_QTE015_2_S                    anim CAT1_QTE015_50success          needs: chaining, QTE success
+CAT1_QTE015_2_F                    anim CAT1_QTE015_60fail             needs: chaining, QTE fail
+CAT1_QTE020_0                      anim CAT1_QTE020_010                needs: script enabled
+CAT1_QTE020_1_S                    anim CAT1_QTE020_010                needs: chaining, QTE success
+CAT1_QTE020_1_F                    anim CAT1_QTE020_010                needs: chaining, QTE fail
+REB2_QTE20_1                       anim REB2_QTE020_005                needs: script enabled
+REB2_QTE20_1_S                     anim REB2_QTE020_010                needs: chaining, QTE success
+REB2_QTE20_1_F                     anim REB2_QTE020_020                needs: chaining, QTE fail
+REB2_QTE20_2                       anim REB2_QTE020_025                needs: chaining
+REB2_QTE20_2_S                     anim REB2_QTE020_030                needs: chaining, QTE success
+REB2_QTE20_2_F                     anim REB2_QTE020_040                needs: chaining, QTE fail
+REB2_QTE20_UM                      anim REB2_QTE020_050                needs: chaining
+REB2_QTE20_UM_S                    anim REB2_QTE020_050                needs: chaining, QTE success
+REB2_QTE20_UM_F                    anim REB2_QTE020_050                needs: chaining, QTE fail
+KAM2_QTE40_Intro                   anim KAM2_QTE040_Intro              needs: script enabled
+KAM2_QTE40_2                       anim KAM2_QTE040_010                needs: chaining
+KAM2_QTE40_2_S                     anim KAM2_QTE040_020                needs: chaining, QTE success
+KAM2_QTE40_2_F                     anim KAM2_QTE040_030                needs: chaining, QTE fail
+KAM2_QTE40_3                       anim KAM2_QTE040_040                needs: chaining
+KAM2_QTE40_3_S                     anim KAM2_QTE040_050                needs: chaining, QTE success
+KAM2_QTE40_3_F                     anim KAM2_QTE040_060                needs: chaining, QTE fail
+KAM2_QTE40_UM                      anim KAM2_QTE040_070                needs: chaining
+KAM2_QTE40_UM_S                    anim KAM2_QTE040_080                needs: chaining, QTE success
+KAM2_QTE40_UM_F                    anim KAM2_QTE040_090                needs: chaining, QTE fail
+KAM2_QTE40_Outro                   anim KAM2_QTE040_Outro              needs: chaining
+VADR_LOCK030                       anim REB2_LOCK010                   needs: script enabled
+VADR_LOCK030_S                     anim REB2_LOCK010                   needs: chaining, QTE success
+VADR_LOCK030_F                     anim REB2_LOCK010                   needs: chaining, QTE fail
+Force_Push                         anim Force_PushF                    needs: on ground, input AttackTap3, Force Push unlocked
+Force_PushL                        anim Force_PushR                    needs: in air, input AttackTap3, Force Push unlocked
+Force_Push_Jump_L                  anim Force_Push_Jump_R              needs: input AttackPress3, Force Repulse unlocked
