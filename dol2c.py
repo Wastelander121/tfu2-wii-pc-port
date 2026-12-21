@@ -9828,8 +9828,8 @@ static void input_help(void)
            "  that isn't translated yet, it closes, the launcher translates and builds it, and starts the game again.\n"
            "  When a newer version is waiting and nobody has pressed anything for 15 minutes, the same happens.\n"
            "  So it is normal that the window closes and comes back. Just leave the launcher open.\n\n"
-           "For testing, everything the game lets you earn is switched on in your save. To get your old save back,\n"
-           "  write off in DATA/native_unlock.txt (the copy is in TFU2PC_saves/before_unlock).\n\n");
+           "For testing, everything the game lets you earn is unlocked (characters, arenas, costumes, crystals, cheats).\n"
+           "  To play with only what you have earned, write off in DATA/native_unlock.txt.\n\n");
     fflush(stdout);
 }
 /* Your own presses, for the report: which button, and how much new game code ran afterwards
@@ -10988,6 +10988,7 @@ static void bots_tick(uint64_t now)
 
 /* About 100 times a second: connect when the game listens, read the buttons, send reports. */
 static void bots_tick(uint64_t now);
+static void unlock_tick(void);
 static void wm_tick(uint64_t now)
 {
     bots_tick(now);
@@ -11002,6 +11003,7 @@ static void wm_tick(uint64_t now)
     static uint64_t last;
     if (now - last < 60750000u / 100u) return;
     last = now;
+    unlock_tick();
     uint64_t k0 = tb_now();
     uint16_t b = input_read();
     hic_note(5, tb_now() - k0);
@@ -11394,53 +11396,12 @@ static void sysconf_make(const char *path)
 }
 
 /* ---- Everything unlocked, for play tests.
-   The game keeps what the player has earned in its saves (Data0-Data2, 1120 bytes): length, version and a CRC-32 of
-   the whole file (its own field counted as 0), the options, and from 0x28C a table of 130 pairs of bytes: "have it"
-   and a second one that is left alone. Before the game opens a save, every "have it" is switched on. The untouched
-   save goes to TFU2PC_saves/before_unlock first. "off" in native_unlock.txt brings that one back. */
-#define SAVE_N 1120
-#define SAVE_TAB 0x28C
-#define SAVE_PAIRS 130
+   The game has a switch of its own for this, "Remove Cheat Locks" in its debug settings: a byte at 80706700
+   (r13 - 47E0). The menus ask it wherever they ask "has the player earned this?": multiplayer characters and
+   arenas, costumes, lightsaber crystals, cheats, databank, gallery. It is only held on in memory, the save files
+   aren't edited. "off" in native_unlock.txt (or the launcher's box) leaves it alone. */
+#define UNLOCK_BYTE 0x80706700u
 static int unlock_on = -1;                                /* -1: native_unlock.txt not read yet */
-static char unlock_log[3][120];
-static uint32_t save_crc(const uint8_t *d)
-{
-    uint32_t c = 0xFFFFFFFFu;
-    for (int i = 0; i < SAVE_N; i++) {
-        c ^= i >= 8 && i < 12 ? 0 : d[i];
-        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (c & 1 ? 0xEDB88320u : 0);
-    }
-    return ~c;
-}
-static uint32_t save_w(const uint8_t *d, int at) { return (uint32_t)d[at] << 24 | (uint32_t)d[at + 1] << 16 | (uint32_t)d[at + 2] << 8 | d[at + 3]; }
-static int save_good(const uint8_t *d)                    /* exactly the kind of save described above? */
-{
-    if (save_w(d, 0) != 0x448 || save_w(d, 4) != 12 || save_w(d, 8) != save_crc(d)) return 0;
-    if (save_w(d, 0x10) != 0x54520000u || save_w(d, SAVE_TAB - 12) != 0x464F0005u) return 0;
-    for (int i = 0; i < 2 * SAVE_PAIRS; i++) if (d[SAVE_TAB + i] > 1) return 0;   /* only switches in the table */
-    return 1;
-}
-static int save_read(const char *path, uint8_t *d)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) return 0;
-    uint8_t more;
-    int ok = fread(d, 1, SAVE_N, f) == SAVE_N && fread(&more, 1, 1, f) == 0;
-    fclose(f);
-    return ok;
-}
-static int save_write(const char *path, const uint8_t *d) /* a new file first: a save is never left half written */
-{
-    char tmp[1300];
-    snprintf(tmp, sizeof tmp, "%s/before_unlock/new.tmp", nand_root);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) return 0;
-    int ok = fwrite(d, 1, SAVE_N, f) == SAVE_N;
-    ok &= fclose(f) == 0;
-    if (ok) ok = MoveFileExA(tmp, path, 1);               /* 1: in place of the old one */
-    if (!ok) remove(tmp);
-    return ok;
-}
 static void unlock_read_switch(void)
 {
     char path[1200], word[16] = "";
@@ -11448,41 +11409,16 @@ static void unlock_read_switch(void)
     FILE *f = fopen(path, "r");
     if (f) { if (fscanf(f, "%15s", word) != 1) word[0] = 0; fclose(f); }
     else if ((f = fopen(path, "w"))) {
-        fputs("on\n\nThe first word switches it: on = everything is unlocked for testing, off = your save from before comes back.\n", f);
+        fputs("on\n\nThe first word switches it: on = everything is unlocked for testing, off = only what you have earned.\n", f);
         fclose(f);
     }
     unlock_on = !(word[0] == 'o' && word[1] == 'f') && !(word[0] == 'O' && (word[1] == 'f' || word[1] == 'F'));
 }
-static void unlock_save(const char *wii, const char *pc)  /* before the game opens this file */
+static void unlock_tick(void)                             /* 100 times a second: the game clears it while starting up */
 {
-    const char *nm = strrchr(wii, '/');
-    if (strncmp(wii, "/title/00010000/", 16) || !nm || strncmp(nm, "/Data", 5) || nm[5] < '0' || nm[5] > '2' || nm[6]) return;
-    for (int i = 0; i < 32; i++) if (nand_fp[i] && !strcmp(ios_dev[i], wii)) return;   /* the game is busy with it */
-    if (unlock_on < 0) unlock_read_switch();
-    static uint8_t d[SAVE_N], b[SAVE_N];
-    char keep[1300];
-    char *note = unlock_log[nm[5] - '0'];
-    snprintf(keep, sizeof keep, "%s/before_unlock/Data%c", nand_root, nm[5]);
-    if (!save_read(pc, d)) return;
-    if (!save_good(d)) { snprintf(note, 120, "Data%c: not the kind of save I know, left alone", nm[5]); return; }
-    if (!unlock_on) {
-        if (save_read(keep, b) && save_good(b) && save_write(pc, b)) {
-            remove(keep);
-            snprintf(note, 120, "Data%c: your save from before is back", nm[5]);
-        }
-        return;
-    }
-    int had = 0;
-    for (int i = 0; i < SAVE_PAIRS; i++) had += d[SAVE_TAB + 2 * i];
-    if (had == SAVE_PAIRS) { if (!note[0]) snprintf(note, 120, "Data%c: all %d switches are on", nm[5], had); return; }
-    char dir[1200];
-    snprintf(dir, sizeof dir, "%s/before_unlock", nand_root);
-    _mkdir(dir);
-    if (!save_read(keep, b) && !save_write(keep, d)) return;   /* no copy, no change */
-    for (int i = 0; i < SAVE_PAIRS; i++) d[SAVE_TAB + 2 * i] = 1;
-    uint32_t c = save_crc(d);
-    for (int i = 0; i < 4; i++) d[8 + i] = (uint8_t)(c >> (24 - 8 * i));
-    if (save_write(pc, d)) snprintf(note, 120, "Data%c: %d of %d switches were on, now all", nm[5], had, SAVE_PAIRS);
+    if (!nand_root[0]) return;
+    if (unlock_on < 0) { unlock_read_switch(); printf("Everything unlocked for testing: %s (native_unlock.txt)\n", unlock_on ? "on" : "off"); fflush(stdout); }
+    if (unlock_on && !MEM_READ8(UNLOCK_BYTE)) MEM_WRITE8(UNLOCK_BYTE, 1);
 }
 
 static void nand_init(const char *dir)
@@ -11692,7 +11628,6 @@ static void ios_execute(uint32_t phys)
             char wii[64], pc[1200];
             FILE *fp = NULL;
             if (nand_path(arg[0], wii, pc, sizeof pc) && !nand_isdir(pc)) {
-                unlock_save(wii, pc);
                 fp = fopen(pc, (arg[1] & 2) ? "r+b" : "rb");
             }
             int f = 0;
@@ -13031,8 +12966,7 @@ static void rt_stop(const char *fmt, ...)
     out("Threads: %d, thread switches: %llu, interrupts: %llu (timer: %llu), video frames: %llu, slots of ended threads reused: %llu\n",
         g_fib_n, g_switches, g_irqs, dec_fires, vi_frames, g_fib_reused);
     out("Timer: came at most %.1f ms late; waits of over 20 s that ran to their very end: %llu\n", (double)dec_late_max / 60750.0, dec_long_n);
-    if (unlock_on >= 0) out("Unlock everything for testing: %s%s%s%s%s%s%s\n", unlock_on ? "on" : "off", unlock_log[0][0] ? "; " : "", unlock_log[0],
-                            unlock_log[1][0] ? "; " : "", unlock_log[1], unlock_log[2][0] ? "; " : "", unlock_log[2]);
+    if (unlock_on >= 0) out("Unlock everything for testing: %s\n", unlock_on ? "on" : "off");
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
     { int files, never = un_write(&files); if (files) out("Cut content: %d of the %d files were never read in any run so far (list: native_unused.txt)\n", never, files); }
     out("Bluetooth: %llu commands answered, %llu events delivered, %llu data packets in, %llu out\n",
