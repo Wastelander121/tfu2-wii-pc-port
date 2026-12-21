@@ -1098,6 +1098,7 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x80351A00: "rt_dbg_print",      # the game's debug print: the combat system's own notes (which move starts) for the report
              0x80076C50: "rt_hud_qte_icon",
              0x800A6570: "rt_move_event",
+             0x800B22E0: "rt_mind_event",   # the player's input events: action 33 pressed is Mind Trick (the Wii's D-pad Left)
              0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
 QTE_SIGN = ((0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071))
@@ -1472,6 +1473,7 @@ void rt_qte_input(CPUContext *ctx);
 void rt_dbg_print(CPUContext *ctx);                              /* the game's debug print (report: combat notes) */
 void rt_hud_qte_icon(CPUContext *ctx);                           /* the HUD shows a quick-time motion */
 void rt_move_event(CPUContext *ctx);
+void rt_mind_event(CPUContext *ctx);                             /* the player's input events: Mind Trick (action 33) */
 int rt_movie_start(CPUContext *ctx);                             /* a video starts: 1 = leave it out (the company logos) */                             /* the combat system matches moves to an input event */                              /* a quick-time element given an input: any counts as the right one */
 
 /* Every function notes itself: the last 256 for the report, and a bit per address to count
@@ -5861,7 +5863,7 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
        the Stormtroopers were all VCD 1400 or 1E00, the room 5400 / 7E00 / 1FE00. */
     const uint32_t vlo = cp_reg[0x50] & 0x1FFFEu;
     const int skinned = TFU2_PAD && (vlo == 0x1400u || vlo == 0x1E00u) && xf_reg[0x26] == 0 && type <= 4 && n >= 12;
-    const int dlook = TFU2_PAD && xf_reg[0x26] == 0 && type <= 4 && n >= 12;   /* (every 3D draw, for the report: which ones are characters?) */
+    const int dlook = 0;   /* (was: every 3D draw noted for the report, to learn which are characters: done) */
     float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f, bvx = 0, bvy = 0, bvz = 0, bsx = 0, bsy = 0;
     int bn = 0;
     for (unsigned i = 0; i < n; i++, p += vs) {
@@ -10340,7 +10342,9 @@ static void fight_look(void)
 static volatile int pad_force[10];                        /* by power, as in the press log: 1 = Lightning */
 static volatile int pad_owns;                             /* the controller is in the play layout: powers come from its buttons only */
 static volatile uint64_t pw_fake_until;
-static volatile uint64_t tfu2_aim_until;                  /* the pointer is on the screen (middle) until then: Mind Trick aims with it */
+static volatile uint64_t tfu2_aim_until;
+static unsigned long long mt_aims, mt_confirms;           /* Mind Trick: first presses (aim), second presses (Left) */
+                  /* the pointer is on the screen (middle) until then: Mind Trick aims with it */
 static volatile uint64_t qte_live_until;                  /* a quick-time sequence is running until then (its prompt or its ticks seen) */
 static volatile uint32_t qte_hud_cond;                    /* the motion the HUD last asked for (6 up, 7 down, 8 left, 9 right, 10 thrust) */
 static volatile uint64_t qte_hud_at;
@@ -10618,6 +10622,75 @@ void rt_gest_call(uint32_t addr, uint32_t lr, uint32_t r3, uint32_t r4)
 static struct { double t; uint16_t ev, ev_was, pad; uint8_t who; } mev[160];
 static unsigned mev_n;
 static unsigned long long mev_push_dropped, mev_rep_dropped, mev_qte_won, mev_specials, mev_throws, mev_st_asked, mev_st_ev8;
+/* Mind Trick. The player's input event handler (800B22E0, r3 the handler, r4 the event: +12 player, +16 action,
+   +20 1 = pressed) does, for action 33 pressed (the Wii's D-pad Left):
+     fn_802A1090(player) != 0, power component (player +4984) method +136(6) != 0, fn_80381C70(fn_8007FC60(..), 13) != 0,
+   then finds the player's cMindTrickASC (fn_80126BE0) and calls its method +76 with 1: that starts Mind Trick.
+   Here: the three checks are asked and noted for the report, and while LT + Y asked for it (mt_force_until),
+   if one says no, the Mind Trick part is started all the same, as the game itself would. */
+static volatile uint64_t mt_force_until;
+static unsigned long long mt_ev[4], mt_chk_no[3], mt_forced, mt_no_asc, mt_game_did;
+static uint32_t mt_last_chk[3], mt_last_asc;
+static int32_t mt_lvl = -99, mt_on = -99;
+static unsigned long long mt_lvl_given;                 /* the player's abilities list, MindTrick (13): level, switched on */
+static uint32_t mt_game_call(CPUContext *ctx, uint32_t fn, uint32_t r3, uint32_t r4, uint32_t r5)
+{
+    ctx->r[3] = r3; ctx->r[4] = r4; ctx->r[5] = r5; ctx->lr = 0x800B3534u;
+    call_indirect(ctx, fn);
+    return ctx->r[3];
+}
+void rt_mind_event(CPUContext *ctx)
+{
+    const uint32_t ev = ctx->r[4], self = ctx->r[3];
+    if (!qte_addr_ok(ev) || !qte_addr_ok(self)) return;
+    if (MEM_READ32(ev + 16) != 33) return;
+    const uint32_t st = MEM_READ32(ev + 20);
+    mt_ev[st < 3 ? st : 3]++;
+    if (st != 1) return;
+    static CPUContext save;
+    save = *ctx;
+    const uint32_t player = MEM_READ32(self + 24);
+    if (!qte_addr_ok(player)) { *ctx = save; return; }
+    ctx->r[1] = save.r[1] - 128;                          /* room below the game's stack for a word of our own */
+    MEM_WRITE32(ctx->r[1], save.r[1]);
+    const uint32_t pc = MEM_READ32(player + 4984);
+    uint32_t c[3] = {0, 0, 0};
+    c[0] = mt_game_call(ctx, 0x802A1090u, player, 0, 0);
+    if (qte_addr_ok(pc)) c[1] = mt_game_call(ctx, MEM_READ32(MEM_READ32(pc) + 136), pc, 6, 0);
+    {
+        const uint32_t g = MEM_READ32(MEM_READ32(save.r[13] - 18404) + 0x10000u - 21596);
+        const uint32_t o = mt_game_call(ctx, 0x8007FC60u, g, 0, 0);
+        c[2] = o ? mt_game_call(ctx, 0x80381C70u, o, 13, 0) : 0;
+        if (o) { mt_lvl = (int32_t)mt_game_call(ctx, 0x80381620u, o, 13, 0); mt_on = (int32_t)mt_game_call(ctx, 0x80381AA0u, o, 13, 0); }
+        /* Mind Trick at level 0 in the abilities list (o +8: entries of 36 bytes, +0 the name, +12 switched on,
+           +20 the level): the game says no, and started anyway it blows the enemies up. LT + Y gives it level 1,
+           so the game's own check passes and the game starts it itself, as on the Wii once it is learnt. */
+        if (o && tb_now() < mt_force_until && mt_lvl <= 0) {
+            const uint32_t arr = MEM_READ32(o + 8), n = MEM_READ32(o + 12), want = MEM_READ32(0x8059F380u + 13 * 4);
+            for (uint32_t i = 0; i < n && i < 64 && qte_addr_ok(arr); i++) {
+                const uint32_t e = arr + 36 * i, nm = MEM_READ32(e);
+                int same = nm == want;
+                if (!same && qte_addr_ok(nm)) { same = 1; for (int k = 0; k < 10; k++) if (MEM_READ8(nm + k) != MEM_READ8(want + k)) { same = 0; break; } }
+                if (same) { MEM_WRITE32(e + 20, 1); MEM_WRITE8(e + 12, 1); mt_lvl_given++; break; }
+            }
+            c[2] = mt_game_call(ctx, 0x80381C70u, o, 13, 0);
+        }
+    }
+    uint32_t asc = 0;
+    if (qte_addr_ok(pc)) {
+        MEM_WRITE32(ctx->r[1] + 16, MEM_READ32(save.r[13] - 17784));
+        asc = mt_game_call(ctx, 0x80126BE0u, pc, ctx->r[1] + 16, 0);
+    }
+    for (int i = 0; i < 3; i++) { mt_last_chk[i] = c[i]; if (!c[i]) mt_chk_no[i]++; }
+    mt_last_asc = asc;
+    if (c[0] && c[1] && c[2]) mt_game_did++;              /* the game starts it itself */
+    else if (tb_now() < mt_force_until && 0) {               /* (started without the game's checks: it blew enemies up at level 0) */
+        if (qte_addr_ok(asc)) { mt_game_call(ctx, MEM_READ32(MEM_READ32(asc) + 76), asc, 1, 0); mt_forced++; mt_force_until = 0; }
+        else mt_no_asc++;
+    }
+    *ctx = save;
+}
+
 void rt_move_event(CPUContext *ctx)
 {
     const uint32_t ch = ctx->r[3], ev = ctx->r[5];
@@ -10997,7 +11070,7 @@ static uint16_t input_read(void)
                     /* LT: block, and with it the combo powers: LT + B Repulse, LT + X Saber Throw, LT + Y Mind Trick.
                        While LT is held, B, X and Y do only those (no Push, attack or Lightning). */
                     const int l2 = st[6] > 30, r2 = st[7] > 80, back = (x & 0x0020) != 0;
-                    static uint64_t rep_at, left_until, push_until;
+                    static uint64_t rep_at, left_until, left_from, push_until;
                     const uint64_t shake = T * 2 / 5 + T / 20;        /* a Nunchuk shake, and a little more: Z or A stay held that long */
                     if ((x & 0x1000)) b |= WB_B;                              /* A / Cross: jump (B) */
                     if ((x & 0x4000) && !l2) b |= WB_A;
@@ -11015,7 +11088,7 @@ static uint16_t input_read(void)
                     pad_was_r2 = r2;
                     if (x & 0x0100) b |= WB_DOWN;                             /* LB / L1: Force Dash (the Remote's D-pad down) */
                     if ((edge & 0x0100) && !back) TFU2_LOG(14);
-                    const int combo_busy = now < za_until || now < z_until || (rep_at && now < rep_at + shake) || now < left_until;
+                    const int combo_busy = now < za_until || now < z_until || (rep_at && now < rep_at + shake) || now < left_until || now < tfu2_aim_until;
                                                                               /* (Mind Trick too: with the Remote on its side - blocking - the game
                                                                                  takes no aimed power; the reticle was on the enemy and nothing came) */
                     {
@@ -11037,9 +11110,16 @@ static uint16_t input_read(void)
                         if ((edge & 0x4000) && !combo_busy) { z_until = now + T / 2; swing_at = now + T / 10; pw_st_until = now + T * 7 / 10; TFU2_LOG(2); }
                                                                               /* LT + X: Saber Throw: Z held, then A (the game's AltAttack1, event 8;
                                                                                  shown as GripAttack1, 12, to Force_SaberThrow1 - see rt_move_event) */
-                        if (edge & 0x8000) { left_until = now + T * 9 / 10; tfu2_aim_until = now + T * 3 / 2; TFU2_LOG(15); }   /* LT + Y: Mind Trick (the Remote's
-                                                                                 D-pad left, with the pointer in the middle of the screen: it works on
-                                                                                 whoever the camera looks at) */
+                        if (edge & 0x8000) {                                  /* LT + Y: Mind Trick, in two presses. The first: the pointer goes on
+                                                                                 the enemy nearest you and stays there (8 s, or until the second);
+                                                                                 the second: the Remote's D-pad left, "this one" (the Wii: aim, then
+                                                                                 press Left). The game is given time to see the pointer on the target
+                                                                                 first: one press with Left right away didn't take. */
+                            if (now < tfu2_aim_until && now < left_from) { left_from = now; left_until = now + T / 5; tfu2_aim_until = now + T; mt_confirms++; }
+                            else if (now >= tfu2_aim_until) { tfu2_aim_until = now + T * 2; left_from = now + T * 3 / 5; left_until = left_from + T / 5; mt_aims++; }
+                            mt_force_until = now + T * 2;
+                            TFU2_LOG(15);
+                        }
                     } else if ((edge & 0x2000) && now >= z_until && now >= za_until && !(rep_at && now < rep_at + shake)) {   /* B / Circle: Force Push: the game's
                                                                                  own Push check says yes for a quarter of a second (no shake; see rt_gate_probe) */
                         if (x_at && now - x_at < T) {                         /* saber, saber, B: the special attack. On the Wii that's a
@@ -11059,9 +11139,7 @@ static uint16_t input_read(void)
                         if (rep_sw == 2 && now >= rep_at + T * 3 / 10) { wm_swing(1, 1); rep_sw = 3; }
                         if (now >= rep_at + shake) { rep_at = 0; za_until = 0; }
                     }
-                    if (now < left_until && now + T * 45 / 100 >= left_until) b |= WB_LEFT;   /* pressed from 0.45 s on (the block let go of
-                                                                                 and the reticle on the enemy first), held 0.45 s */   /* pressed a quarter second after the pointer shows
-                                                                                 (the game first needs to see it on the screen), for a quarter second */
+                    if (now >= left_from && now < left_until) b |= WB_LEFT;   /* Mind Trick: the Remote's Left (D-pad) */
                     static int back_was;
                     if (back_was && !back) { if (!back_used) { two_until = now + T / 7; TFU2_LOG(12); } back_used = 0; }   /* a plain tap of Back: 2 */
                     back_was = back;
@@ -14100,13 +14178,16 @@ static void rt_stop(const char *fmt, ...)
         }
         if (qte_auto) out("            quick-time: buttons that did the asked motion %llu\n", qte_auto);
         if (aim_found || aim_none) {
+            out("            Mind Trick: %llu aims, %llu confirms with Left\n", mt_aims, mt_confirms);
+            out("            Mind Trick in the game: action 33 events (released, pressed, held, other) %llu %llu %llu %llu; on a press the checks said no: "
+                "802A1090 %llu, power +136(6) %llu, 80381C70(13) %llu (last answers %X %X %X, Mind Trick part %08X); "
+                "the game started it itself %llu times, started by LT + Y %llu times, no Mind Trick part found %llu; "
+                "abilities list: MindTrick level %d, switched on %d, level 1 given %llu times\n",
+                mt_ev[0], mt_ev[1], mt_ev[2], mt_ev[3], mt_chk_no[0], mt_chk_no[1], mt_chk_no[2],
+                mt_last_chk[0], mt_last_chk[1], mt_last_chk[2], mt_last_asc, mt_game_did, mt_forced, mt_no_asc, mt_lvl, mt_on, mt_lvl_given);
             out("            Mind Trick aiming: a character found %llu times, none %llu, last aimed at %.0f %.0f (of 640 x 480); last picture's characters (box x0 y0 x1 y1, view x y distance):", aim_found, aim_none, aim_x, aim_y);
             for (int i = 0; i < blob_last_n && i < 48; i++)
                 out(" [%.0f %.0f %.0f %.0f | %.1f %.1f %.1f]", blob_last[i].x0, blob_last[i].y0, blob_last[i].x1, blob_last[i].y1, blob_last[i].vx, blob_last[i].vy, blob_last[i].vz);
-            out("\n            the last picture's 3D draws (vertex format lo hi, matrix index reg, texture, points, box x0 y0 x1 y1, distance):");
-            for (int i = 0; i < dl_last_n; i++)
-                out("%s%08X %08X %08X %08X %4d [%d %d %d %d] %.1f", i % 2 ? "   " : "\n              ", dl_last[i].vcd0, dl_last[i].vcd1, dl_last[i].mtx, dl_last[i].tex, dl_last[i].n,
-                    dl_last[i].box[0], dl_last[i].box[1], dl_last[i].box[2], dl_last[i].box[3], dl_last[i].w);
             out("\n");
         }
         if (qte_inputs)
