@@ -3629,7 +3629,13 @@ static void gx_pack_find(GxTex *t, uint32_t size)
             return;
         }
     }
-    if (gx_pack_n >= GX_PACK_MAX * 3 / 4) return;         /* table nearly full: leave the rest alone */
+    if (gx_pack_n >= GX_PACK_MAX * 3 / 4) {              /* table nearly full (a video makes a new entry every frame): */
+        static unsigned fresh;                            /* start it afresh; the pictures themselves stay cached */
+        memset(gx_pack, 0, sizeof *gx_pack * GX_PACK_MAX);
+        gx_pack_n = 0;
+        if (!fresh++) { printf("Texture table full (videos): started afresh\n"); fflush(stdout); }
+        slot = (uint32_t)(((uintptr_t)t->data >> 5) ^ (uint32_t)t->fmt * 977u ^ (uint32_t)t->w * 131u ^ (uint32_t)t->h) % GX_PACK_MAX;
+    }
     uint64_t h = gx_fnv(t->data, size, 0xCBF29CE484222325ull);
     if (t->fmt >= 8 && t->fmt <= 10) {                   /* colour-table textures: the table is part of the look */
         uint32_t pn = (t->fmt == 8 ? 16 : 256) * 2;
@@ -3649,26 +3655,35 @@ static void gx_pack_find(GxTex *t, uint32_t size)
     t->blade = e->blade;
     gx_pack_n++;
     snprintf(path, sizeof path, "%s/%s", gx_pack_dir, name);
-    /* The game makes the same picture again for each screen (a new place in memory): the files are read
-       once per fingerprint and kept, not read and kept again each time. */
-    static struct { uint64_t h; int fmt, w, h2, tried, rw, rh, pw, ph; uint32_t *img, *pimg; } seen[256];
-    static int nseen;
+    /* The game makes the same picture again for each screen (a new place in memory), and a video a new one
+       every frame: the pictures that are there are read once per fingerprint and kept, also when the
+       table starts afresh (an HD pack would otherwise be read again, and kept again, after each video). */
+    typedef struct { uint64_t h; int fmt, w, h2, rw, rh, pw, ph; uint32_t *img, *pimg; } PackPic;
+    static PackPic *seen;
+    static int nseen, cap;
     int si = -1;
     for (int i = 0; i < nseen; i++)
         if (seen[i].h == h && seen[i].fmt == t->fmt && seen[i].w == t->w && seen[i].h2 == t->h) { si = i; break; }
-    if (si < 0 && nseen < 256) {
-        si = nseen++;
-        seen[si].h = h; seen[si].fmt = t->fmt; seen[si].w = t->w; seen[si].h2 = t->h;
-        seen[si].img = gx_bmp_load(path, &seen[si].rw, &seen[si].rh);
+    if (si < 0) {
+        PackPic p = {h, t->fmt, t->w, t->h, 0, 0, 0, 0, NULL, NULL};
+        p.img = gx_bmp_load(path, &p.rw, &p.rh);
         char play[1300];                                  /* <name>_play.bmp: another picture while playing (a button means something else there) */
         snprintf(play, sizeof play, "%s/tex_%dx%d_%016llX_%d_play.bmp", gx_pack_dir, t->w, t->h, (unsigned long long)h, t->fmt);
-        seen[si].pimg = gx_bmp_load(play, &seen[si].pw, &seen[si].ph);
-        if (seen[si].img || seen[si].pimg)
-            printf("Texture pack: %s%s used\n", name, seen[si].img ? (seen[si].pimg ? " and its _play picture" : "") : " (_play only)"), fflush(stdout);
+        p.pimg = gx_bmp_load(play, &p.pw, &p.ph);
+        if (p.img || p.pimg) {
+            if (nseen == cap) {
+                PackPic *g = realloc(seen, sizeof *seen * (size_t)(cap ? cap * 2 : 256));
+                if (g) { seen = g; cap = cap ? cap * 2 : 256; }
+            }
+            if (nseen < cap) {
+                seen[si = nseen++] = p;
+                printf("Texture pack: %s%s used\n", name, p.img ? (p.pimg ? " and its _play picture" : "") : " (_play only)");
+                fflush(stdout);
+            } else { free(p.img); free(p.pimg); }
+        }
     }
-    int rw = 0, rh = 0;
-    uint32_t *img = si >= 0 ? seen[si].img : gx_bmp_load(path, &rw, &rh);
-    if (si >= 0) { rw = seen[si].rw; rh = seen[si].rh; }
+    int rw = si >= 0 ? seen[si].rw : 0, rh = si >= 0 ? seen[si].rh : 0;
+    uint32_t *img = si >= 0 ? seen[si].img : NULL;
     if (si >= 0 && seen[si].pimg) {
         e->rep2 = seen[si].pimg; e->rw2 = seen[si].pw; e->rh2 = seen[si].ph;
         if (in_fight) { t->rep = e->rep2; t->rw = e->rw2; t->rh = e->rh2; }
