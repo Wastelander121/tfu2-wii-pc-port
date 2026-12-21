@@ -9142,12 +9142,13 @@ static void hint_say(int which, int press)                /* from the game's thr
         if (t + 5000000u > hint_until) hint_until = t + 5000000u;
     }
 }
+static int help_hidden(void);
 static int hint_alpha(uint64_t t)                         /* 0..256: how clearly it shows right now */
 {
+    static int asked;                                     /* the launcher's "Help bar in the game: Hide" (native_help.txt): as F1's "never" */
+    if (!asked) { asked = 1; if (help_hidden()) hint_mode = 2; }
     if (hint_mode == 2 && hint_now != HINT_CLICK && hint_now < HINT_F6_OFF) return 0;
     if (!hint_now) return 0;
-    if (TFU2_PAD && hint_now != HINT_CLICK && hint_now < HINT_F6_OFF) return 0;   /* TFU2: the bar's texts are Lightsaber Duels' (pointing menus,
-                                                                 strikes): wrong for this game and shown in the middle of play */
     if (hint_mode == 1) return 256;
     if (t >= hint_until || t < hint_from) return 0;
     uint64_t in = t - hint_from, left = hint_until - t;
@@ -10405,6 +10406,18 @@ static int qte_addr_ok(uint32_t a)                        /* the game's objects:
    can't be skipped (made skippable like the story videos, 1, 1, they still couldn't), so they can be left out:
    native_logos.txt (next to native_gpu.txt, set in the launcher's Settings) says "skip" or "play" (the default). */
 static unsigned long long movie_logos_skipped;
+static int help_hidden(void)                              /* native_help.txt (next to the report): "hide" = no help bar */
+{
+    char path[1100], w[16] = {0};
+    snprintf(path, sizeof path, "%s", g_report_path);
+    char *a = strrchr(path, '/'), *b = strrchr(path, '\\');
+    if (!a || (b && b > a)) a = b;
+    const size_t at = a ? (size_t)(a + 1 - path) : 0;
+    snprintf(path + at, sizeof path - at, "native_help.txt");
+    FILE *f = fopen(path, "r");
+    if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
+    return !strncmp(w, "hide", 4);
+}
 static int logos_skip(void)
 {
     static int v = -1;
@@ -11753,14 +11766,12 @@ static int bot_char_slot(const char *w)
 }
 static int bots_want(void)
 {
-    if (TFU2_PAD) return 0;                               /* TFU2: no duel bots. A bot is Wii Remote 2, and TFU2 listened to it: it pressed A
-                                                             in the menus every few seconds (picking, buying, closing by itself) and shook its
-                                                             Nunchuk in fights (Force Pushes nobody made). native_bots.txt had 1. */
     if (bots_n >= 0) return bots_n;
     if (!nand_root[0]) return 0;
     char path[1200];
     snprintf(path, sizeof path, "%s/../native_bots.txt", nand_root);
-    int n = 1;
+    int n = TFU2_PAD ? 0 : 1;                             /* TFU2: none unless the launcher asks (a bot is Wii Remote 2, and the story
+                                                             listens to it: A in the menus, Nunchuk shakes in fights) */
     FILE *f = fopen(path, "rb");
     if (f) {
         char t[4096];
