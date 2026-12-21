@@ -5573,7 +5573,10 @@ static void gx_tri_front(const GxVert *a, const GxVert *b, const GxVert *c)
     float fx0 = fminf(x[0], fminf(x[1], x[2])), fx1 = fmaxf(x[0], fmaxf(x[1], x[2]));
     float fy0 = fminf(y[0], fminf(y[1], y[2])), fy1 = fmaxf(y[0], fmaxf(y[1], y[2]));
     if (!(fx1 >= (float)G.x0 && fy1 >= (float)G.y0 && fx0 <= (float)G.x1 + 1 && fy0 <= (float)G.y1 + 1)) return;
-    if (fx1 - fx0 < 1 || fy1 - fy0 < 1) {                 /* small: between two pixel middles? (a little room for rounding) */
+    if ((fx1 - fx0 < 1 || fy1 - fy0 < 1) && !(gpu_want && __atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE))) {
+                                                          /* small: between two pixel middles? (a little room for rounding). Not for the card:
+                                                             it draws finer than the Wii's 640 x 480, so a thin triangle that covers no Wii pixel
+                                                             still covers some of its pixels (faces had see-through lines where they were left out) */
         if (floorf(fx1 - 0.499f) < ceilf(fx0 - 0.501f) || floorf(fy1 - 0.499f) < ceilf(fy0 - 0.501f)) return;
     }
     if (!gx_nw) { gx_raster(a, b, c); return; }
