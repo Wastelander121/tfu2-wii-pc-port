@@ -1097,7 +1097,8 @@ def hook_power(text, start, log=print):
 QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt_qte_input",
              0x80351A00: "rt_dbg_print",      # the game's debug print: the combat system's own notes (which move starts) for the report
              0x80076C50: "rt_hud_qte_icon",
-             0x800A6570: "rt_move_event"}     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
+             0x800A6570: "rt_move_event",
+             0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
 QTE_SIGN = ((0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071))
 
@@ -1111,6 +1112,8 @@ def hook_qte(text, start, log=print):
         log("Note: couldn't hook function %08X (quick-time prompts on buttons)" % start)
         return text
     text = text.replace(head, "static void game_%08X(CPUContext *ctx)\n{" % start, 1)
+    if start == 0x801F3DC0:                               # the video start: the hook may leave it out altogether
+        return text + "void fn_%08X(CPUContext *ctx)\n{\n    if (%s(ctx)) return;\n    game_%08X(ctx);\n}\n" % (start, QTE_HOOKS[start], start)
     return text + "void fn_%08X(CPUContext *ctx)\n{\n    %s(ctx);\n    game_%08X(ctx);\n}\n" % (start, QTE_HOOKS[start], start)
 
 
@@ -1468,7 +1471,8 @@ void rt_qte_top(CPUContext *ctx);                                /* a whole quic
 void rt_qte_input(CPUContext *ctx);
 void rt_dbg_print(CPUContext *ctx);                              /* the game's debug print (report: combat notes) */
 void rt_hud_qte_icon(CPUContext *ctx);                           /* the HUD shows a quick-time motion */
-void rt_move_event(CPUContext *ctx);                             /* the combat system matches moves to an input event */                              /* a quick-time element given an input: any counts as the right one */
+void rt_move_event(CPUContext *ctx);
+int rt_movie_start(CPUContext *ctx);                             /* a video starts: 1 = leave it out (the company logos) */                             /* the combat system matches moves to an input event */                              /* a quick-time element given an input: any counts as the right one */
 
 /* Every function notes itself: the last 256 for the report, and a bit per address to count
    how much of the game's code has run. It also looks at the game's stack: the word at the
@@ -5573,7 +5577,9 @@ static void gx_tri_front(const GxVert *a, const GxVert *b, const GxVert *c)
     float fx0 = fminf(x[0], fminf(x[1], x[2])), fx1 = fmaxf(x[0], fmaxf(x[1], x[2]));
     float fy0 = fminf(y[0], fminf(y[1], y[2])), fy1 = fmaxf(y[0], fmaxf(y[1], y[2]));
     if (!(fx1 >= (float)G.x0 && fy1 >= (float)G.y0 && fx0 <= (float)G.x1 + 1 && fy0 <= (float)G.y1 + 1)) return;
-    if ((fx1 - fx0 < 1 || fy1 - fy0 < 1) && !(gpu_want && __atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE))) {
+    if ((fx1 - fx0 < 1 || fy1 - fy0 < 1) && !(gpu_want && __atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE) && xf_reg[0x26] == 0)) {
+                                                          /* (only 3D is drawn finer: flat pictures like the health bar stay exactly as the
+                                                             Wii draws them - their thin edges are left out there too) */
                                                           /* small: between two pixel middles? (a little room for rounding). Not for the card:
                                                              it draws finer than the Wii's 640 x 480, so a thin triangle that covers no Wii pixel
                                                              still covers some of its pixels (faces had see-through lines where they were left out) */
@@ -5795,6 +5801,43 @@ static void scr_vert(const GxVert *v, int first, int last)   /* a picture's corn
 typedef struct { uint64_t key[2]; uint32_t when; const GxVert *v; } GxSeen;
 static GxSeen gx_vc[256];
 static unsigned long long gx_vc_hits;
+#define TFU2_PAD 1                                        /* TFU2's own plain controller layout (no motion); 0 = the Lightsaber Duels one */
+/* Characters on the screen, for aiming (Mind Trick at the nearest enemy): every skinned draw (its points carry a
+   matrix index: animated bodies) in a perspective view, as a box in the picture's pixels and its middle in the
+   view (x, y and w: sideways, up, distance). Draws that follow each other and overlap are one character. The
+   list of the last whole picture is kept for the controller code. */
+typedef struct { float x0, y0, x1, y1, vx, vy, vz; int n; float mx, my; } ScrBlob;   /* mx, my: the middle of its points on the screen */
+static ScrBlob blob_cur[48], blob_last[48];
+static int blob_cur_n, blob_last_n;
+static volatile unsigned blob_seq;
+static void blob_add(float x0, float y0, float x1, float y1, float vx, float vy, float vz, int n, float mx, float my)
+{
+    if (blob_cur_n) {
+        ScrBlob *b = &blob_cur[blob_cur_n - 1];
+        if (x0 <= b->x1 && x1 >= b->x0 && y0 <= b->y1 && y1 >= b->y0 && fabsf(vz - b->vz) < 0.25f * (vz > b->vz ? vz : b->vz) + 1.f) {
+            const float t = (float)b->n + (float)n;
+            b->vx = (b->vx * (float)b->n + vx * (float)n) / t; b->vy = (b->vy * (float)b->n + vy * (float)n) / t; b->vz = (b->vz * (float)b->n + vz * (float)n) / t;
+            b->mx = (b->mx * (float)b->n + mx * (float)n) / t; b->my = (b->my * (float)b->n + my * (float)n) / t;
+            if (x0 < b->x0) b->x0 = x0; if (y0 < b->y0) b->y0 = y0; if (x1 > b->x1) b->x1 = x1; if (y1 > b->y1) b->y1 = y1;
+            b->n += n;
+            return;
+        }
+    }
+    if (blob_cur_n == 48) return;
+    ScrBlob *b = &blob_cur[blob_cur_n++];
+    b->x0 = x0; b->y0 = y0; b->x1 = x1; b->y1 = y1; b->vx = vx; b->vy = vy; b->vz = vz; b->n = n; b->mx = mx; b->my = my;
+}
+typedef struct { uint32_t vcd0, vcd1, mtx, tex; int n; short box[4]; float w; } DrawLook;
+static DrawLook dl_cur[160], dl_last[160];
+static int dl_cur_n, dl_last_n;
+static void blob_frame(void)                              /* the picture is complete */
+{
+    memcpy(dl_last, dl_cur, sizeof dl_cur); dl_last_n = dl_cur_n; dl_cur_n = 0;
+    memcpy(blob_last, blob_cur, sizeof blob_cur);
+    __atomic_store_n(&blob_last_n, blob_cur_n, __ATOMIC_RELEASE);
+    blob_seq++;
+    blob_cur_n = 0;
+}
 static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
 {
     int f = op & 7, type = (op >> 3) & 7;               /* quads, quads, triangles, strip, fan, lines, line strip, points */
@@ -5813,6 +5856,14 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
     gx_plan_make(f);
     const unsigned vs = gx_pl.bytes;
     const GxVert *v, *q[4] = {0};
+    /* TFU2 animates bodies on the processor: what sets them apart is their points: position and normal only, no
+       colours (they're lit as they move; scenery has its lighting in colours). The report's list of a fight: you and
+       the Stormtroopers were all VCD 1400 or 1E00, the room 5400 / 7E00 / 1FE00. */
+    const uint32_t vlo = cp_reg[0x50] & 0x1FFFEu;
+    const int skinned = TFU2_PAD && (vlo == 0x1400u || vlo == 0x1E00u) && xf_reg[0x26] == 0 && type <= 4 && n >= 12;
+    const int dlook = TFU2_PAD && xf_reg[0x26] == 0 && type <= 4 && n >= 12;   /* (every 3D draw, for the report: which ones are characters?) */
+    float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f, bvx = 0, bvy = 0, bvz = 0, bsx = 0, bsy = 0;
+    int bn = 0;
     for (unsigned i = 0; i < n; i++, p += vs) {
         /* neighbouring strips share many points: the same bytes (with nothing else changed in
            between) give the same point */
@@ -5832,6 +5883,11 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
             if (c) c->v = w;
         }
     have:
+        if ((skinned || dlook) && v->p[3] > 0.05f) {
+            const float iw = 1.0f / v->p[3], sx = v->p[0] * iw * G.wd + G.xo - G.offx, sy = v->p[1] * iw * G.ht + G.yo - G.offy;
+            if (sx < bx0) bx0 = sx; if (sx > bx1) bx1 = sx; if (sy < by0) by0 = sy; if (sy > by1) by1 = sy;
+            bvx += v->p[0]; bvy += v->p[1]; bvz += v->p[3]; bsx += sx; bsy += sy; bn++;
+        }
         if (scr_look) { if (type < 2) scr_vert(v, (i & 3) == 0, (i & 3) == 3); else scr_vert(v, i == 0, i == n - 1); }
         switch (type) {
         case 0: case 1: q[i & 3] = v; if ((i & 3) == 3) { gx_tri(q[0], q[1], q[2]); gx_tri(q[0], q[2], q[3]); } break;
@@ -5845,6 +5901,14 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         default: gx_point(v); break;
         }
     }
+    if (skinned && bn > 8 && bx0 > -200 && by0 > -200 && bx1 < EFB_W + 200 && by1 < EFB_H + 200 && bx1 - bx0 < 400 && by1 - by0 < 400 &&
+        bx1 > 0 && by1 > 0 && bx0 < EFB_W && by0 < EFB_H) blob_add(bx0, by0, bx1, by1, bvx / (float)bn, bvy / (float)bn, bvz / (float)bn, bn, bsx / (float)bn, bsy / (float)bn);
+    if (dlook && bn > 8 && bx1 > 0 && by1 > 0 && bx0 < EFB_W && by0 < EFB_H && dl_cur_n < 160) {
+        DrawLook *d = &dl_cur[dl_cur_n++];
+        d->vcd0 = cp_reg[0x50]; d->vcd1 = cp_reg[0x60]; d->mtx = xf_reg[0x18]; d->n = (int)n;
+        d->box[0] = (short)bx0; d->box[1] = (short)by0; d->box[2] = (short)bx1; d->box[3] = (short)by1; d->w = bvz / (float)bn;
+        d->tex = (uint32_t)G.tex[0].id;
+    }
     if (gx_nw) return;                                    /* the helper threads draw it later */
     gx_pixels += gx_px_local;
     gx_px_local = 0;
@@ -5856,7 +5920,7 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
 /* The game copies the picture: to the screen (shown in the window), or into a texture. */
 static void gx_copy(uint32_t val)
 {
-    if ((val >> 14) & 1) { gx_mix_frame(); if (chip_on) scr_picture(); else if (scr_on && !gx_drop) scr_pics++; }
+    if ((val >> 14) & 1) { blob_frame(); gx_mix_frame(); if (chip_on) scr_picture(); else if (scr_on && !gx_drop) scr_pics++; }
     int *const ph = chip_on ? &chip_phase : &g_phase;
     uint32_t r0 = bp_reg[0x49], r1 = bp_reg[0x4A];
     int x0 = (int)(r0 & 0x3FF), y0 = (int)((r0 >> 10) & 0x3FF), w = (int)(r1 & 0x3FF) + 1, h = (int)((r1 >> 10) & 0x3FF) + 1;
@@ -9037,7 +9101,6 @@ static void pic_hand_over(void)                           /* from the drawing he
     SetEvent(pic_bell);
 }
 static void gx_window_blit(void) { if (gx_shown_w) pic_show(gx_shown, gx_shown_w, gx_shown_h, 0); }
-#define TFU2_PAD 1                                        /* TFU2's own plain controller layout (no motion); 0 = the Lightsaber Duels one */
 /* ---- The help bar: which keys do something on this screen, drawn into the picture's lower edge ----
    [key] is drawn as a key, the rest as plain text. It shows up when the screen changes its way of playing and
    when you press something in a menu, then fades away. F1: always, never, by itself. */
@@ -10074,6 +10137,78 @@ static void mv_run(uint8_t *cz)                           /* button first, the s
     else { nc_swing_t0 = tb_now(); nc_swings++; mv_done = 1; }
 }
 static int pad_ptr_on, pad_help_shown;
+/* The character nearest to you on the screen (from the last picture's characters), as a pointer position.
+   You: the biggest character near the middle of the lower half (the camera follows you). The others are
+   weighed by their distance to you in the view. 1: found. */
+static unsigned long long aim_found, aim_none;
+static float aim_x, aim_y;                                /* where it last aimed, in the picture's pixels (report) */
+static int aim_nearest(float *px, float *py)
+{
+    ScrBlob b[48];
+    int n = __atomic_load_n(&blob_last_n, __ATOMIC_ACQUIRE);
+    memcpy(b, blob_last, sizeof b);
+    /* one character is drawn in many pieces (the report: your body came as nine): join pieces at about the same
+       distance whose boxes touch (8 pixels of room), until nothing joins any more */
+    for (int joined = 1; joined;) {
+        joined = 0;
+        for (int i = 0; i < n && !joined; i++)
+            for (int j = i + 1; j < n && !joined; j++) {
+                const float zi = b[i].vz, zj = b[j].vz, zm = zi > zj ? zi : zj;
+                if (fabsf(zi - zj) > 0.15f * zm + 1.5f) continue;
+                if (b[j].x0 > b[i].x1 + 8 || b[i].x0 > b[j].x1 + 8 || b[j].y0 > b[i].y1 + 8 || b[i].y0 > b[j].y1 + 8) continue;
+                const float t = (float)(b[i].n + b[j].n);
+                b[i].vx = (b[i].vx * (float)b[i].n + b[j].vx * (float)b[j].n) / t; b[i].vy = (b[i].vy * (float)b[i].n + b[j].vy * (float)b[j].n) / t;
+                b[i].vz = (b[i].vz * (float)b[i].n + b[j].vz * (float)b[j].n) / t;
+                b[i].mx = (b[i].mx * (float)b[i].n + b[j].mx * (float)b[j].n) / t; b[i].my = (b[i].my * (float)b[i].n + b[j].my * (float)b[j].n) / t;
+                if (b[j].x0 < b[i].x0) b[i].x0 = b[j].x0; if (b[j].y0 < b[i].y0) b[i].y0 = b[j].y0;
+                if (b[j].x1 > b[i].x1) b[i].x1 = b[j].x1; if (b[j].y1 > b[i].y1) b[i].y1 = b[j].y1;
+                b[i].n += b[j].n;
+                b[j] = b[--n];
+                joined = 1;
+            }
+    }
+    int me = -1; float best = 1e30f;
+    for (int i = 0; i < n; i++) {                         /* you: the character nearest the camera (it follows you), not off to the edge */
+        const float cx = (b[i].x0 + b[i].x1) * 0.5f;
+        if (b[i].n < 200 || cx < EFB_W * 0.15f || cx > EFB_W * 0.85f) continue;
+        if (b[i].vz < best) { best = b[i].vz; me = i; }
+    }
+    int pick = -1; best = 1e30f;
+    for (int i = 0; i < n; i++) {
+        if (i == me || b[i].y1 - b[i].y0 < 12.f || b[i].n < 150) continue;
+        if (b[i].mx < 16.f || b[i].mx > EFB_W - 16.f || b[i].my < 16.f || b[i].my > EFB_H - 16.f) continue;   /* (the pointer must land on the screen) */
+        if (b[i].y1 < EFB_H * 0.4f) continue;             /* standing on the floor: its feet below the top 40% (the report: cables overhead,
+                                                             drawn like a character, were aimed at) */
+        float d;
+        {                                                 /* the distance in the room: the middle of its points taken back from the screen
+                                                             at its distance (about 400 pixels per unit of distance sideways) */
+            const float F = 1.f / 400.f, xi = (b[i].mx - EFB_W * 0.5f) * b[i].vz * F, yi = (b[i].my - EFB_H * 0.5f) * b[i].vz * F;
+            if (me >= 0) {
+                const float xm = (b[me].mx - EFB_W * 0.5f) * b[me].vz * F, ym = (b[me].my - EFB_H * 0.5f) * b[me].vz * F;
+                const float dx = xi - xm, dy = yi - ym, dz = b[i].vz - b[me].vz;
+                d = dx * dx + dy * dy * 0.25f + dz * dz;
+            } else d = b[i].vz * b[i].vz + xi * xi;
+        }
+        if (me >= 0) {                                    /* not you: nothing whose middle lies on you, at any distance (the report: a second
+                                                             drawing of you - its shadow or a glow pass - was aimed at, right on your waist) */
+            if (b[i].mx > b[me].x0 - 10 && b[i].mx < b[me].x1 + 10 && b[i].my > b[me].y0 - 10 && b[i].my < b[me].y1 + 10) continue;
+            const float ox = fminf(b[i].x1, b[me].x1) - fmaxf(b[i].x0, b[me].x0), oy = fminf(b[i].y1, b[me].y1) - fmaxf(b[i].y0, b[me].y0);
+            if (ox > 0 && oy > 0 && ox * oy > 0.5f * (b[i].x1 - b[i].x0) * (b[i].y1 - b[i].y0)) continue;
+        }
+        if (d < best) { best = d; pick = i; }
+    }
+    if (pick < 0) { aim_none++; return 0; }
+    aim_found++;
+    /* the middle of its points (its box can take in a cable or a beam nearby), as a screen position -1..1; then turned
+       into the pointer TFU2 needs for it. TFU2 reads the pointer with its own scale and with the sensor bar's offset:
+       the report and screenshot had the pointer set to (0.46, -0.15) and the game's reticle at (0.77, -0.74) of the
+       screen. Taken as 1.68 times bigger and half a screen higher: pointer = (screen + (0, 0.5)) / 1.68. */
+    const float sx = b[pick].mx / (EFB_W * 0.5f) - 1.f, sy = b[pick].my / (EFB_H * 0.5f) - 1.f;
+    *px = sx / 1.68f;
+    *py = (sy + 0.5f) / 1.68f;
+    aim_x = b[pick].mx; aim_y = b[pick].my;
+    return 1;
+}
 static void input_help(void)
 {
     if (pad_help_shown++) return;
@@ -10205,6 +10340,7 @@ static void fight_look(void)
 static volatile int pad_force[10];                        /* by power, as in the press log: 1 = Lightning */
 static volatile int pad_owns;                             /* the controller is in the play layout: powers come from its buttons only */
 static volatile uint64_t pw_fake_until;
+static volatile uint64_t tfu2_aim_until;                  /* the pointer is on the screen (middle) until then: Mind Trick aims with it */
 static volatile uint64_t qte_live_until;                  /* a quick-time sequence is running until then (its prompt or its ticks seen) */
 static volatile uint32_t qte_hud_cond;                    /* the motion the HUD last asked for (6 up, 7 down, 8 left, 9 right, 10 thrust) */
 static volatile uint64_t qte_hud_at;
@@ -10260,6 +10396,35 @@ void rt_hud_qte_icon(CPUContext *ctx)
 static int qte_addr_ok(uint32_t a)                        /* the game's objects: first memory, or the second one (0x90000000) */
 {
     return (a >= 0x80000000u && a < 0x81800000u - 256u) || (a >= 0x90000000u && a < 0x94000000u - 256u);
+}
+/* 801F3DC0 (r3 the video player, r4 the name, r5 -1, r6 / r7): the company logos at the start ("LEC", "RedFly")
+   can't be skipped (made skippable like the story videos, 1, 1, they still couldn't), so they can be left out:
+   native_logos.txt (next to native_gpu.txt, set in the launcher's Settings) says "skip" or "play" (the default). */
+static unsigned long long movie_logos_skipped;
+static int logos_skip(void)
+{
+    static int v = -1;
+    if (v >= 0) return v;
+    char path[1100], w[16] = {0};
+    snprintf(path, sizeof path, "%s", g_report_path);
+    char *a = strrchr(path, '/'), *b = strrchr(path, '\\');
+    if (!a || (b && b > a)) a = b;
+    const size_t at = a ? (size_t)(a + 1 - path) : 0;
+    snprintf(path + at, sizeof path - at, "native_logos.txt");
+    FILE *f = fopen(path, "r");
+    if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
+    v = !strncmp(w, "skip", 4);
+    return v;
+}
+int rt_movie_start(CPUContext *ctx)
+{
+    const uint32_t a = ctx->r[4];
+    if (!qte_addr_ok(a) || !logos_skip()) return 0;
+    char nm[8];
+    for (int i = 0; i < 7; i++) nm[i] = (char)MEM_READ8(a + (uint32_t)i);
+    nm[7] = 0;
+    if (!strcmp(nm, "LEC") || !strcmp(nm, "RedFly") || !strcmp(nm, "LEC_ws")) { movie_logos_skipped++; return 1; }
+    return 0;
 }
 /* 80357610 (r3 = the element, r4 = what the player did: a button 0-5, a motion 6-13). The game passes the
    element when r4 is the one it waits for (+0). With a controller in use, whatever came counts as that one. */
@@ -10757,7 +10922,11 @@ static uint16_t input_read(void)
                 grip_was = grip_now;
                 pad_ptr_on = 1; kp_on = 0;
                 wm_ptr_x = pad_px; wm_ptr_y = pad_py;
-                mouse_ptr = grip_now;                             /* the Remote points away from the screen (no cursor) unless you grip */
+                mouse_ptr = grip_now || tb_now() < tfu2_aim_until;
+                if (!grip_now && tb_now() < tfu2_aim_until) {       /* Mind Trick: at the enemy nearest to you */
+                    float tx, ty;
+                    if (aim_nearest(&tx, &ty)) { wm_ptr_x = tx; wm_ptr_y = ty; }
+                }   /* (and while Mind Trick aims: it needs the pointer on the screen) */                             /* the Remote points away from the screen (no cursor) unless you grip */
             } else if (wm_ir_on) {                                            /* pointing: the stick moves the pointer */
                 float fx = (rx > 7849 || rx < -7849) ? (float)rx / 32768.f : 0.f;
                 float fy = (ry > 7849 || ry < -7849) ? (float)ry / 32768.f : 0.f;
@@ -10846,7 +11015,9 @@ static uint16_t input_read(void)
                     pad_was_r2 = r2;
                     if (x & 0x0100) b |= WB_DOWN;                             /* LB / L1: Force Dash (the Remote's D-pad down) */
                     if ((edge & 0x0100) && !back) TFU2_LOG(14);
-                    const int combo_busy = now < za_until || now < z_until || (rep_at && now < rep_at + shake);
+                    const int combo_busy = now < za_until || now < z_until || (rep_at && now < rep_at + shake) || now < left_until;
+                                                                              /* (Mind Trick too: with the Remote on its side - blocking - the game
+                                                                                 takes no aimed power; the reticle was on the enemy and nothing came) */
                     {
                         const int blk = l2 && !combo_busy;                    /* LT / L2: block = the Remote held on its side (let go while a combo runs) */
                         if (blk != tfu2_block) { tfu2_block = blk; wm_pose_rest = blk ? 2 : 0; }
@@ -10866,7 +11037,9 @@ static uint16_t input_read(void)
                         if ((edge & 0x4000) && !combo_busy) { z_until = now + T / 2; swing_at = now + T / 10; pw_st_until = now + T * 7 / 10; TFU2_LOG(2); }
                                                                               /* LT + X: Saber Throw: Z held, then A (the game's AltAttack1, event 8;
                                                                                  shown as GripAttack1, 12, to Force_SaberThrow1 - see rt_move_event) */
-                        if (edge & 0x8000) { left_until = now + T / 7; TFU2_LOG(15); }        /* LT + Y: Mind Trick (the Remote's D-pad left) */
+                        if (edge & 0x8000) { left_until = now + T * 9 / 10; tfu2_aim_until = now + T * 3 / 2; TFU2_LOG(15); }   /* LT + Y: Mind Trick (the Remote's
+                                                                                 D-pad left, with the pointer in the middle of the screen: it works on
+                                                                                 whoever the camera looks at) */
                     } else if ((edge & 0x2000) && now >= z_until && now >= za_until && !(rep_at && now < rep_at + shake)) {   /* B / Circle: Force Push: the game's
                                                                                  own Push check says yes for a quarter of a second (no shake; see rt_gate_probe) */
                         if (x_at && now - x_at < T) {                         /* saber, saber, B: the special attack. On the Wii that's a
@@ -10886,7 +11059,9 @@ static uint16_t input_read(void)
                         if (rep_sw == 2 && now >= rep_at + T * 3 / 10) { wm_swing(1, 1); rep_sw = 3; }
                         if (now >= rep_at + shake) { rep_at = 0; za_until = 0; }
                     }
-                    if (now < left_until) b |= WB_LEFT;
+                    if (now < left_until && now + T * 45 / 100 >= left_until) b |= WB_LEFT;   /* pressed from 0.45 s on (the block let go of
+                                                                                 and the reticle on the enemy first), held 0.45 s */   /* pressed a quarter second after the pointer shows
+                                                                                 (the game first needs to see it on the screen), for a quarter second */
                     static int back_was;
                     if (back_was && !back) { if (!back_used) { two_until = now + T / 7; TFU2_LOG(12); } back_used = 0; }   /* a plain tap of Back: 2 */
                     back_was = back;
@@ -13924,6 +14099,16 @@ static void rt_stop(const char *fmt, ...)
             out("\n");
         }
         if (qte_auto) out("            quick-time: buttons that did the asked motion %llu\n", qte_auto);
+        if (aim_found || aim_none) {
+            out("            Mind Trick aiming: a character found %llu times, none %llu, last aimed at %.0f %.0f (of 640 x 480); last picture's characters (box x0 y0 x1 y1, view x y distance):", aim_found, aim_none, aim_x, aim_y);
+            for (int i = 0; i < blob_last_n && i < 48; i++)
+                out(" [%.0f %.0f %.0f %.0f | %.1f %.1f %.1f]", blob_last[i].x0, blob_last[i].y0, blob_last[i].x1, blob_last[i].y1, blob_last[i].vx, blob_last[i].vy, blob_last[i].vz);
+            out("\n            the last picture's 3D draws (vertex format lo hi, matrix index reg, texture, points, box x0 y0 x1 y1, distance):");
+            for (int i = 0; i < dl_last_n; i++)
+                out("%s%08X %08X %08X %08X %4d [%d %d %d %d] %.1f", i % 2 ? "   " : "\n              ", dl_last[i].vcd0, dl_last[i].vcd1, dl_last[i].mtx, dl_last[i].tex, dl_last[i].n,
+                    dl_last[i].box[0], dl_last[i].box[1], dl_last[i].box[2], dl_last[i].box[3], dl_last[i].w);
+            out("\n");
+        }
         if (qte_inputs)
             out("            quick-time inputs: %llu given to a prompt, %llu of them made the right one (a controller in use)\n", qte_inputs, qte_inputs_made_right);
         if (qte_tl_n) {

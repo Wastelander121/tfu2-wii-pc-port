@@ -65,7 +65,7 @@ static int focus = -1, pad_mode;          /* the button a controller or the arro
 
 static int gpu_sel;                       /* 0 processor, 1 Intel chip, 2 other card (set by hand) */
 static int gpu_crashed;                   /* the game switched the card off after a bad run */
-static int full_sel, shape_sel, unlock_sel, log_sel = 1, bots_sel = 1;
+static int full_sel, shape_sel, unlock_sel, log_sel = 1, bots_sel = 1, logos_sel;   /* logos_sel (TFU2): 1 = skip the company videos */
 static wchar_t last_when[64], last_why[200], cpu_name[128], built_when[64], version[32];
 static int has_avx2, built, update_waiting;
 
@@ -90,7 +90,8 @@ static const struct { int x, y, w, h, page, only; } box[B_N] = {
     {MX, 240, 214, 40, 1, 0}, {MX + 226, 240, 214, 40, 1, 0},
     {MX, 326, 138, 40, 1, 0}, {MX + 150, 326, 138, 40, 1, 0}, {MX + 300, 326, 138, 40, 1, 0},
     {MX, 412, 214, 40, 1, LSD}, {MX + 226, 412, 214, 40, 1, LSD},
-    {MX, 412, 100, 40, 1, TFU}, {MX + 112, 412, 100, 40, 1, TFU}, {MX + 224, 412, 100, 40, 1, TFU}, {MX + 336, 412, 100, 40, 1, TFU},
+    {MX, 412, 214, 40, 1, TFU}, {MX + 226, 412, 214, 40, 1, TFU}, {MX + 224, 412, 100, 40, 1, 3}, {MX + 336, 412, 100, 40, 1, 3},   /* TFU2: the logo choice
+                                                                                       (B_BOT0 / B_BOT1); 3: shown for no game */
     {MX, 100, 160, 34, 2, LSD}, {MX + 168, 100, 160, 34, 2, LSD}, {MX + 336, 100, 160, 34, 2, LSD}, {MX + 504, 100, 160, 34, 2, LSD},
     {MX, 510, 210, 34, 2, LSD},
 };
@@ -288,6 +289,13 @@ static void write_bots(int n)             /* the first line only: the character:
     write_text(L"native_bots.txt", t);
 }
 
+static void write_logos(int skip)
+{
+    char t[400];
+    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: skip = the LucasArts and Red Fly logo videos at the start are left out,\nplay = they play as on the Wii.\n", skip ? "skip" : "play", G_TITLE);
+    write_text(L"native_logos.txt", t);
+}
+
 static void save_menu(void)
 {
     char t[100];
@@ -303,6 +311,7 @@ static void load_settings(void)
     gpu_crashed = !strncmp(b, "off (", 5);
     unlock_sel = read_text(L"native_unlock.txt", b, sizeof b) ? !(b[0] && (b[0] | 32) == 'o' && (b[1] | 32) == 'f') : 1;
     bots_sel = read_text(L"native_bots.txt", b, sizeof b) && b[0] >= '0' && b[0] <= '3' ? b[0] - '0' : 1;
+    logos_sel = read_text(L"native_logos.txt", b, sizeof b) && !strncmp(b, "skip", 4);
     if (read_text(L"native_menu.txt", b, sizeof b)) {
         const char *p = strstr(b, "full=");
         if (p) full_sel = p[5] == '1';
@@ -656,7 +665,11 @@ static void click(int b)
     case B_SH0: case B_SH1: case B_SH2: shape_sel = b - B_SH0; save_menu(); break;
     case B_UN1: unlock_sel = 1; write_unlock(1); break;
     case B_UN0: unlock_sel = 0; write_unlock(0); break;
+#if HAS_CONTROLS
     case B_BOT0: case B_BOT1: case B_BOT2: case B_BOT3: bots_sel = b - B_BOT0; write_bots(bots_sel); break;
+#else
+    case B_BOT0: case B_BOT1: logos_sel = b == B_BOT1; write_logos(logos_sel); break;   /* TFU2: the logo choice */
+#endif
     }
     InvalidateRect(wnd, NULL, FALSE);
 }
@@ -853,9 +866,9 @@ static void page_settings(HDC dc)
         button(dc, B_UN1, L"On", unlock_sel, 15);
         button(dc, B_UN0, L"Off", !unlock_sel, 15);
     } else {
-        ONE(MX, 388, L"Duel bots in multiplayer  (experimental: the PC plays Wii Remotes 2 to 4)", 14, 600, MID);
-        static const wchar_t *n[4] = {L"None", L"1", L"2", L"3"};
-        for (int i = 0; i < 4; i++) button(dc, B_BOT0 + i, n[i], bots_sel == i, 15);
+        ONE(MX, 388, L"Company logos at the start  (LucasArts, Red Fly)", 14, 600, MID);
+        button(dc, B_BOT0, L"Play", !logos_sel, 15);
+        button(dc, B_BOT1, L"Skip", logos_sel, 15);
     }
 }
 
