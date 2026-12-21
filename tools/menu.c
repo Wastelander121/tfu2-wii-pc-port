@@ -65,13 +65,16 @@ static int focus = -1, pad_mode;          /* the button a controller or the arro
 
 static int gpu_sel;                       /* 0 processor, 1 Intel chip, 2 other card (set by hand) */
 static int gpu_crashed;                   /* the game switched the card off after a bad run */
-static int full_sel, shape_sel, unlock_sel, log_sel = 1, bots_sel = 1;
+static int full_sel, shape_sel, unlock_sel, log_sel = 1, bots_sel = 1, logos_sel, help_sel, debug_sel;   /* logos_sel (TFU2): 1 = skip the company videos;
+                                                                                          help_sel: 1 = the help bar in the game hidden;
+                                                                                          debug_sel (TFU2): 1 = the developer menus, Back + Start */
 static wchar_t last_when[64], last_why[200], cpu_name[128], built_when[64], version[32];
 static int has_avx2, built, update_waiting;
 
 enum { B_NPLAY, B_NSET, B_NCTL, B_NREL, B_MIN, B_CLOSE,
        B_PLAY, B_LOG, B_FULLCHK, B_UNLCHK, B_REPORT, B_FOLDER,
        B_GPU0, B_GPU1, B_WIN, B_FULL, B_SH0, B_SH1, B_SH2, B_UN1, B_UN0, B_BOT0, B_BOT1, B_BOT2, B_BOT3,
+       B_LOGO0, B_LOGO1, B_HELP0, B_HELP1, B_DBG0, B_DBG1,
        B_TAB0, B_TAB1, B_TAB2, B_TAB3, B_RESET, B_N };
 #define LSD 1
 #define TFU 2
@@ -91,6 +94,9 @@ static const struct { int x, y, w, h, page, only; } box[B_N] = {
     {MX, 326, 138, 40, 1, 0}, {MX + 150, 326, 138, 40, 1, 0}, {MX + 300, 326, 138, 40, 1, 0},
     {MX, 412, 214, 40, 1, LSD}, {MX + 226, 412, 214, 40, 1, LSD},
     {MX, 412, 100, 40, 1, TFU}, {MX + 112, 412, 100, 40, 1, TFU}, {MX + 224, 412, 100, 40, 1, TFU}, {MX + 336, 412, 100, 40, 1, TFU},
+    {MX, 498, 76, 40, 1, TFU}, {MX + 84, 498, 76, 40, 1, TFU},                    /* TFU2: the company logos: play / skip */
+    {MX + 244, 498, 76, 40, 1, 0}, {MX + 328, 498, 76, 40, 1, 0},                 /* the help bar in the game: show / hide */
+    {MX + 488, 498, 76, 40, 1, TFU}, {MX + 572, 498, 76, 40, 1, TFU},             /* TFU2: the developer (debug) menu: on / off */
     {MX, 100, 160, 34, 2, LSD}, {MX + 168, 100, 160, 34, 2, LSD}, {MX + 336, 100, 160, 34, 2, LSD}, {MX + 504, 100, 160, 34, 2, LSD},
     {MX, 510, 210, 34, 2, LSD},
 };
@@ -288,6 +294,27 @@ static void write_bots(int n)             /* the first line only: the character:
     write_text(L"native_bots.txt", t);
 }
 
+static void write_debug(int on)
+{
+    char t[500];
+    snprintf(t, sizeof t, "%s\n\nThe first word switches it: on = TFU2's developer menus (Tweak, Cheats, Select Level) are shown, off = the retail menus.\nWith a controller, Back + Start together open the developer menu (the Wii's 1 button).\n", on ? "on" : "off");
+    write_text(L"native_debug.txt", t);
+}
+
+static void write_help(int hide)
+{
+    char t[400];
+    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: hide = the help bar at the bottom of the game (which keys and buttons do what)\nis never shown; show = it comes up by itself as before. F1 in the game still switches it.\n", hide ? "hide" : "show", G_TITLE);
+    write_text(L"native_help.txt", t);
+}
+
+static void write_logos(int skip)
+{
+    char t[400];
+    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: skip = the LucasArts and Red Fly logo videos at the start are left out,\nplay = they play as on the Wii.\n", skip ? "skip" : "play", G_TITLE);
+    write_text(L"native_logos.txt", t);
+}
+
 static void save_menu(void)
 {
     char t[100];
@@ -302,7 +329,11 @@ static void load_settings(void)
     gpu_sel = !strncmp(b, "intel", 5) ? 1 : !strncmp(b, "on", 2) ? 2 : 0;
     gpu_crashed = !strncmp(b, "off (", 5);
     unlock_sel = read_text(L"native_unlock.txt", b, sizeof b) ? !(b[0] && (b[0] | 32) == 'o' && (b[1] | 32) == 'f') : 1;
-    bots_sel = read_text(L"native_bots.txt", b, sizeof b) && b[0] >= '0' && b[0] <= '3' ? b[0] - '0' : 1;
+    bots_sel = read_text(L"native_bots.txt", b, sizeof b) && b[0] >= '0' && b[0] <= '3' ? b[0] - '0' : THIS_GAME == TFU ? 0 : 1;   /* TFU2: none
+                                                                                              unless asked (a bot is Wii Remote 2, and the story listens to it) */
+    logos_sel = read_text(L"native_logos.txt", b, sizeof b) && !strncmp(b, "skip", 4);
+    help_sel = read_text(L"native_help.txt", b, sizeof b) && !strncmp(b, "hide", 4);
+    debug_sel = read_text(L"native_debug.txt", b, sizeof b) && !strncmp(b, "on", 2);
     if (read_text(L"native_menu.txt", b, sizeof b)) {
         const char *p = strstr(b, "full=");
         if (p) full_sel = p[5] == '1';
@@ -657,6 +688,9 @@ static void click(int b)
     case B_UN1: unlock_sel = 1; write_unlock(1); break;
     case B_UN0: unlock_sel = 0; write_unlock(0); break;
     case B_BOT0: case B_BOT1: case B_BOT2: case B_BOT3: bots_sel = b - B_BOT0; write_bots(bots_sel); break;
+    case B_LOGO0: case B_LOGO1: logos_sel = b == B_LOGO1; write_logos(logos_sel); break;   /* TFU2: the company logos */
+    case B_HELP0: case B_HELP1: help_sel = b == B_HELP1; write_help(help_sel); break;
+    case B_DBG0: case B_DBG1: debug_sel = b == B_DBG0; write_debug(debug_sel); break;   /* TFU2: the developer menu */
     }
     InvalidateRect(wnd, NULL, FALSE);
 }
@@ -856,7 +890,16 @@ static void page_settings(HDC dc)
         ONE(MX, 388, L"Duel bots in multiplayer  (experimental: the PC plays Wii Remotes 2 to 4)", 14, 600, MID);
         static const wchar_t *n[4] = {L"None", L"1", L"2", L"3"};
         for (int i = 0; i < 4; i++) button(dc, B_BOT0 + i, n[i], bots_sel == i, 15);
+        text(dc, MX, 474, 236, 26, L"Company logos at the start", 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        button(dc, B_LOGO0, L"Play", !logos_sel, 15);
+        button(dc, B_LOGO1, L"Skip", logos_sel, 15);
+        text(dc, MX + 488, 474, 236, 26, L"Debug menu  (Back + Start)", 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        button(dc, B_DBG0, L"On", debug_sel, 15);
+        button(dc, B_DBG1, L"Off", !debug_sel, 15);
     }
+    text(dc, MX + 244, 474, 236, 26, L"Help bar in the game", 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    button(dc, B_HELP0, L"Show", !help_sel, 15);
+    button(dc, B_HELP1, L"Hide", help_sel, 15);
 }
 
 static void page_controls(HDC dc)
