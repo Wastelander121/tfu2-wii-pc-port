@@ -3162,6 +3162,8 @@ static _Thread_local int gx_band_id, gx_band_n;           /* which rows this thr
 static _Thread_local unsigned long long gx_px_local;
 static int gx_nw;                                         /* drawing threads (0 = draw at once) */
 static void gx_save_screen(void);
+static volatile int gx_shot_test;                         /* test runs: a picture now (native_screen_test.bmp) */
+static void gx_save_screen_as(const char *name);
 
 __declspec(dllimport) int __stdcall QueryPerformanceCounter(long long *count);
 __declspec(dllimport) int __stdcall QueryPerformanceFrequency(long long *freq);
@@ -5604,6 +5606,7 @@ static void gx_copy(uint32_t val)
         if (!chip_on) hic_note(3, tb_now() - w0);
         *ph = was;
         if (gx_presents && gx_presents % 600 == 1) gx_save_screen();
+        if (gx_shot_test) { const int k = gx_shot_test; gx_shot_test = 0; gx_save_screen_as(k == 1 ? "native_screen_test1.bmp" : "native_screen_test2.bmp"); }
     } else if (((val >> 14) & 1) && gx_skip) {            /* not drawn: keep showing the last picture */
         gx_skipped++;
         if (gx_show && gx_hwnd) gx_pump();
@@ -5614,6 +5617,7 @@ static void gx_copy(uint32_t val)
         gx_presents++;
         if (gx_show) gx_window_show();
         if (gx_presents % 600 == 1) gx_save_screen();
+        if (gx_shot_test) { const int k = gx_shot_test; gx_shot_test = 0; gx_save_screen_as(k == 1 ? "native_screen_test1.bmp" : "native_screen_test2.bmp"); }
     } else {                                              /* into a texture in memory */
         GxCopy k = {x0, y0, w, h, val, (bp_reg[0x4B] & 0xFFFFFFu) << 5, (bp_reg[0x4D] & 0x3FFu) << 5, bp_reg[0x43] & 7, {0, 64, 0}};
         uint32_t f0 = bp_reg[0x53], f1 = bp_reg[0x54];
@@ -7694,7 +7698,7 @@ static void wm_output(const uint8_t *d, int n)                        /* an outp
     wm_last_out_at = tb_now();
     wm_seq_add(1, d, n);
     if (n > 1) wm_rumble = p[0] & 1;
-    ios_note("Controller: game sent report %02X", id);
+    ios_note("Controller %d: game sent report %02X", wm_cur + 1, id);
     {
         unsigned k = wm_log_n < 24 ? wm_log_n++ : (memmove(wm_log, wm_log + 1, 23 * sizeof wm_log[0]),
                                                     memmove(wm_log_t, wm_log_t + 1, 23 * sizeof wm_log_t[0]), 23u);
@@ -7718,7 +7722,7 @@ static void wm_output(const uint8_t *d, int n)                        /* an outp
             uint32_t a = (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
             int k = p[4] > 16 ? 16 : p[4];
             if (p[0] & 0x04) {
-                ios_note("Controller: game writes register %06X (%d bytes, first %02X)", a, k, p[5]);
+                ios_note("Controller %d: game writes register %06X (%d bytes, first %02X)", wm_cur + 1, a, k, p[5]);
                 if ((a & 0xFF0000u) == 0xA40000u && wm_ext)
                     for (int i = 0; i < k && 5 + i < n - 1; i++) {
                         uint8_t at = (uint8_t)(a + (uint32_t)i);
@@ -8999,7 +9003,8 @@ static void pic_show(const uint32_t *px, int w, int h, int ready)   /* Windows a
     w_ReleaseDC(gx_hwnd, dc);
 }
 static void gx_put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
-static void gx_save_screen(void)                          /* native_screen.bmp next to the report */
+static void gx_save_screen(void) { gx_save_screen_as("native_screen.bmp"); }
+static void gx_save_screen_as(const char *name)          /* native_screen.bmp next to the report */
 {
     if (!gx_shown_w || !gx_shown_h) return;
     char path[1100];
@@ -9007,7 +9012,7 @@ static void gx_save_screen(void)                          /* native_screen.bmp n
     char *s = strrchr(path, '/'), *s2 = strrchr(path, '\\');
     if (!s || (s2 && s2 > s)) s = s2;
     size_t at = s ? (size_t)(s + 1 - path) : 0;
-    snprintf(path + at, sizeof path - at, "native_screen.bmp");
+    snprintf(path + at, sizeof path - at, "%s", name);
     FILE *f = fopen(path, "wb");
     if (!f) return;
     int w = gx_shown_w, h = gx_shown_h, row = (w * 3 + 3) & ~3;
@@ -10779,19 +10784,22 @@ typedef struct {
        out in the world. Two guesses: turned by an angle (world = stick + r), or turned and mirrored
        (world = q - stick); the one whose samples agree more wins. */
     float rx, ry, qx, qy, refx, refz, said; uint64_t ref_t, say_t; int ref_sx, ref_sy, foe;
-    float ax, ay; uint64_t aim_t, press_t; int picked;     /* the pointer on the character select */
+    float ax, ay; uint64_t aim_t, press_t; int picked, was_sel, slot;   /* the cursor on the character select */
 } BotMind;
 static BotMind bot_m[WM_DEVS];
 static unsigned long long bot_reports, bot_acts[6], bot_chase;
+static int unlock_on;                                     /* (further down) everything unlocked */
 static uint32_t bot_rand(BotMind *m) { m->rng = m->rng * 1664525u + 1013904223u; return m->rng >> 8; }
 static int ram_ok(uint32_t a, uint32_t n);
 /* Where fighter k stands: the game's hero table (script getHero) at 80605088, 12 bytes each, the actor
-   at +4; the actor's +0C holds its place in the scene, the position at +3C (script getPos). */
+   at +4; the actor's +0C holds its place in the scene, the position at +3C (script getPos).
+   In a multiplayer duel the entry is the player itself ("RFC_Player1" at +08), the position right at
+   its +3C: x along the arena, y up (about 100), z the arena's plane (stays put). */
 static int hero_pos(int k, float p[3])
 {
     const uint32_t act = MEM_READ32(0x80605088u + 12u * (uint32_t)k + 4u);
-    if (!ram_ok(act, 0x10)) return 0;
-    const uint32_t node = MEM_READ32(act + 0x0Cu);
+    if (!ram_ok(act, 0x48)) return 0;
+    const uint32_t node = MEM_READ32(act + 0x08u) == 0x5246435Fu ? act : MEM_READ32(act + 0x0Cu);   /* "RFC_" */
     if (!ram_ok(node, 0x48)) return 0;
     for (int j = 0; j < 3; j++) {
         const uint32_t w = MEM_READ32(node + 0x3Cu + 4u * (uint32_t)j);
@@ -10841,42 +10849,51 @@ static void bot_think(int i, uint64_t now)
     uint16_t b = 0;
     uint8_t cz = 0;
     const uint64_t hu = host_us();
-    const int charsel = charsel_seen_us[0] && charsel_seen_us[1] && hu - charsel_seen_us[0] < 500000u &&
-                        hu - charsel_seen_us[1] < 500000u;   /* both its pictures were drawn just now */
-    if (!in_fight && wm_ir_on && !charsel) {              /* some other pointer screen: hands off */
+    const uint64_t s0 = charsel_seen_us[0], s1 = charsel_seen_us[1];   /* stamped by the drawing thread, maybe after hu */
+    const int charsel = s0 && s1 && (int64_t)(hu - s0) < 2000000 && (int64_t)(hu - s1) < 2000000;   /* both its pictures drawn lately */
+    if (charsel != m->was_sel) {
+        m->was_sel = charsel;
+        printf("Duel bot %d: %s the character select (t %.1f s)\n", i, charsel ? "on" : "off", (double)hu / 1e6);
+        fflush(stdout);
+    }
+    if (!in_fight && charsel) {                   /* the character select */
+        /* With a Nunchuk the game gives this player a cursor that the stick moves (the pointer camera is off):
+           the stick sets its speed, about 5.4 px/s per step past a dead zone of 14, so 40 gives ~140 px/s.
+           Push it into the top left corner (it stops at about 0,6), then right and down for the time the
+           distance needs, rest, press A once. Only once: A again on the same portrait takes the pick back.
+           (The game writes the choice, portrait - 1, to mp_char when the screen ends.) */
+        static const float px[9] = {50, 127, 193, 258, 325, 392, 457, 522, 587};   /* portraits, 640x480; y 117 */
+        if (!m->aim_t) {                                  /* "random": a new roll each time, from the portraits that are open */
+            static const char *const who[9] = {"?", "apprentice", "vader", "ventress", "maris", "kota", "proxy", "trooper", "boba"};
+            m->rng ^= (uint32_t)hu * 0x9E3779B9u;
+            m->slot = bot_pick[i] > 0 && bot_pick[i] < 9 ? bot_pick[i] : 1 + (int)(bot_rand(m) % (unlock_on > 0 ? 8u : 4u));
+            printf("Duel bot %d: %s pick: %s\n", i, bot_pick[i] > 0 ? "set" : "random", who[m->slot]);
+            fflush(stdout);
+        }
+        const int slot = m->slot;
+        const uint64_t tx = (uint64_t)(px[slot] / 140.0f * (float)T), ty = (uint64_t)((117.0f - 6.0f) / 140.0f * (float)T);
+        const uint64_t t_corner = T / 2, t_x = t_corner + 2 * T, t_y = t_x + tx, t_rest = t_y + ty,
+                       t_a = t_rest + T * 2 / 5, t_done = t_a + T * 3 / 20;
+        wm_ptr_vis = 0;
+        m->sx = m->sy = 0;
+        if (!m->aim_t) m->aim_t = now;
+        const uint64_t el = now - m->aim_t;
+        if (m->picked) {                                  /* pressed: hands off */
+        } else if (el < t_corner) {
+        } else if (el < t_x) { m->sx = -90; m->sy = 90; }
+        else if (el < t_y) m->sx = 40;
+        else if (el < t_rest) m->sy = -40;
+        else if (el < t_a) {}
+        else if (el < t_done) b |= WB_A;
+        else {
+            m->picked = 1;
+            printf("Duel bot %d: picked portrait %d\n", i, slot);
+            fflush(stdout);
+        }
+        wm_pose_rest = 0;
+    } else if (!in_fight) {                               /* other screens: hands off (A only on the character select) */
         wm_ptr_vis = 0;
         m->aim_t = 0; m->press_t = 0; m->picked = 0;
-        m->sx = m->sy = 0;
-        wm_pose_rest = 0;
-    } else if (!in_fight && wm_ir_on) {                   /* the character select */
-        /* point at the chosen portrait, rest there a moment, press A once; then wait for the fight */
-        static const float px[9] = {50, 127, 193, 258, 325, 392, 457, 522, 587};
-        const int slot = bot_pick[i] >= 0 && bot_pick[i] < 9 ? bot_pick[i] : 0;
-        const float tx = px[slot] / 320.0f - 1.0f, ty = 117.0f / 240.0f - 1.0f;
-        if (!m->aim_t) { m->aim_t = now; m->ax = 0; m->ay = 0.2f; }
-        const float k = 0.06f;                            /* glide there, like a hand */
-        m->ax += (tx - m->ax) * k; m->ay += (ty - m->ay) * k;
-        wm_ptr_vis = 1; wm_ptr_x = m->ax; wm_ptr_y = m->ay;
-        const int there = fabsf(tx - m->ax) < 0.01f && fabsf(ty - m->ay) < 0.01f;
-        if (there && !m->picked && now - m->aim_t > T * 3 / 2) {
-            if (!m->press_t) m->press_t = now;
-            if (now - m->press_t < T * 3 / 20) b |= WB_A;
-            else {
-                m->picked = 1;
-                printf("Duel bot %d: picked portrait %d (%s)\n", i, slot, slot ? "as set in native_bots.txt" : "random");
-                fflush(stdout);
-            }
-        }
-        if (m->picked && now - m->press_t > 10 * T) {   /* the game didn't take it: try again */
-            m->picked = 0; m->press_t = 0; m->aim_t = now;
-        }
-        m->sx = m->sy = 0;
-        wm_pose_rest = 0;
-    } else if (!in_fight) {                               /* other menus: A now and then, 0.15 s long */
-        wm_ptr_vis = 0;
-        m->aim_t = 0; m->press_t = 0;
-        if (now >= m->next_a) m->next_a = now + T * 5 / 2 + bot_rand(m) % (T / 2);
-        if (m->next_a - now > T * 5 / 2 - T * 3 / 20) b |= WB_A;
         m->sx = m->sy = 0;
         wm_pose_rest = 0;
     } else {
@@ -10971,7 +10988,7 @@ static void bots_tick(uint64_t now)
             BotMind *m = &bot_m[i];
             bot_think(i, now);
             const uint32_t nc = (uint32_t)nc_x << 16 | (uint32_t)nc_y << 8 | nc_cz;
-            if (wm_buttons != m->sent_b || nc != m->sent_nc || wm_swing_kind || now - nc_swing_t0 < 60750000u / 4 ||
+            if (wm_buttons != m->sent_b || nc != m->sent_nc || wm_swing_kind || now - nc_swing_t0 < 60750000u / 4 || wm_ptr_vis ||
                 (wm_cont && now >= wm_next_report)) {
                 m->sent_b = wm_buttons; m->sent_nc = nc;
                 wm_sent_buttons = wm_buttons;
@@ -11120,7 +11137,9 @@ static void wm_tick(uint64_t now)
     }
     uint8_t auto_cz = 0;
     int auto_sx = 0, auto_sy = 0;
-    if (!wm_user_presses && g_idle_since && now - g_idle_since > 3 * T && wm_reporting) {
+    static int test_presser = -1, test_sx, test_sy;                         /* NATIVE_TEST_PRESSER=1: test runs go to Multiplayer (below), not exploring */
+    if (test_presser < 0) test_presser = getenv("NATIVE_TEST_PRESSER") != NULL;
+    if (!wm_user_presses && !test_presser && g_idle_since && now - g_idle_since > 3 * T && wm_reporting) {
         int go = -3;
         if (now >= auto_next && (go = map_step(now, npt, ntries)) == -2) { auto_next = now + 2 * T / 5; goto auto_wait; }
         if (now >= auto_next) {
@@ -11251,9 +11270,45 @@ static void wm_tick(uint64_t now)
             }
         }
     }
+    if (test_presser && now > 10 * T) {                  /* to the multiplayer character select, for testing the duel bots: */
+        const uint64_t ph = now % (4 * T);               /* every 4 s: bring the pointer in, glide onto MULTIPLAYER, A */
+        if (wm_ir_on) {                                   /* the pointer stays up (a hidden one may make the game turn the camera off) */
+            const float f = ph < 2 * T ? 0.f : ph >= 3 * T ? 1.f : (float)(ph - 2 * T) / (float)T;
+            wm_ptr_vis = 1; wm_ptr_x = 0.f; wm_ptr_y = 0.4f + (0.05f - 0.4f) * f;
+        }
+        const uint64_t hu = host_us(), s0 = charsel_seen_us[0];
+        const int on_sel = s0 && (int64_t)(hu - s0) < 2000000, sel = s0 && (int64_t)(hu - s0) < 20000000;
+        static uint64_t sel_t0, nx_t0;                    /* on the character select: P1 picks Starkiller like the bots do, */
+        static int p1_picked;                             /* then Next (top right) until the fight */
+        if (in_fight) p1_picked = 0;
+        if (!on_sel) sel_t0 = 0;
+        else if (!sel_t0) sel_t0 = now;
+        if (p1_picked) {
+            if (!nx_t0) nx_t0 = now;
+            const uint64_t el = (now - nx_t0) % (5 * T), t_x = T / 2 + 2 * T, t_y = t_x + T * 127 / 140, t_a = t_y + T * 48 / 140 + T * 3 / 10;
+            test_sx = test_sy = 0;
+            if (el >= T / 2 && el < t_x) { test_sx = 90; test_sy = 90; }
+            else if (el >= t_x && el < t_y) test_sx = -40;
+            else if (el >= t_y && el < t_a - T * 3 / 10) test_sy = -40;
+            else if (el >= t_a - T / 5 && el < t_a - T / 10) gx_shot_test = 2;
+            else if (el >= t_a && el < t_a + T * 3 / 20) b |= WB_A;
+        } else if (on_sel) {
+            const uint64_t el = now - sel_t0, t_x = T / 2 + 2 * T, t_y = t_x + T * 127 / 140, t_a = t_y + T * 111 / 140 + T * 2 / 5;
+            test_sx = test_sy = 0;
+            if (el >= T / 2 && el < t_x) { test_sx = -90; test_sy = 90; }
+            else if (el >= t_x && el < t_y) test_sx = 40;
+            else if (el >= t_y && el < t_a - T * 2 / 5) test_sy = -40;
+            else if (el >= t_a - T / 5 && el < t_a - T / 10) gx_shot_test = 1;
+            else if (el >= t_a && el < t_a + T * 3 / 20) b |= WB_A;
+            else if (el >= t_a + T * 3 / 20 && !p1_picked) { p1_picked = 1; nx_t0 = 0; }   /* (after the press: held 0.15 s) */
+        } else test_sx = test_sy = 0;
+        if (!sel && !p1_picked && !wm_ir_on && ph >= 3 * T && ph < 3 * T + T / 5) b |= WB_DOWN;   /* main menu: Story Mode -> Multiplayer */
+        if (!sel && !p1_picked && ph >= 3 * T + T / 2 && ph < 3 * T + T / 2 + T / 5) b |= WB_A;
+    }
     nc_cz |= auto_cz;
     wm_pose_now = (cur.pose && auto_at && now < auto_next) ? cur.pose - 1 : wm_pose_rest;
     if (auto_sx || auto_sy) { nc_x = (uint8_t)(0x80 + auto_sx); nc_y = (uint8_t)(0x80 + auto_sy); }
+    if (test_sx || test_sy) { nc_x = (uint8_t)(0x80 + test_sx); nc_y = (uint8_t)(0x80 + test_sy); }
     wm_buttons = b;
     if (!wm_reporting || !wm_open(1) || bt_acl_n > 32) return;
     static uint32_t sent_nc;
