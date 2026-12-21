@@ -11065,6 +11065,10 @@ static uint16_t input_read(void)
                                                                                  left stick moves (native_report showed it: "1" with nobody pressing) */
                 if ((x & 0x0020) && !pad_play) b |= TFU2_PAD ? WB_B : WB_TWO;  /* Create / Back: 2 (in play: on a tap, below). TFU2's menus: B,
                                                                                  "back" as the screen says (its 2 acts in some menus) */
+                const int dbg_combo = dbg_menus > 0 && (x & 0x0030) == 0x0030;   /* Back + Start together: the Wii's 1, the developer menu
+                                                                                 (only with the launcher's "Debug menu: On", native_debug.txt);
+                                                                                 both at once, so it can't open by a stray press */
+                if (dbg_combo && !pad_play) { b &= ~(WB_PLUS | WB_B); b |= WB_ONE; }
                 if (pad_play) {
                     /* While you play with the controller, the Wii gets the controller and nothing else: whatever
                        else set a button or C / Z this time (keyboard code, a key from outside) is dropped, so no
@@ -11074,6 +11078,7 @@ static uint16_t input_read(void)
                                                                                      LB, left (Mind Trick) on LT + Y; Back held: quick-time swings, below */
                     if (x & 0x0010) b |= WB_PLUS;                                 /* Start: + (in play the Wii's 1 is a Force power, and some
                                                                                      controllers or their tools report Start by themselves now and then) */
+                    if (dbg_combo) { b &= ~WB_PLUS; b |= WB_ONE; }                /* Back + Start: the developer menu (1), see above */
                     if (pad_act(C_HOME, st)) b |= WB_HOME;
                     /* TFU1's PlayStation layout (one button for each Force power), sent as TFU2's own Wii
                        controls: jump B, attack A, block = the Remote on its side, Push = Nunchuk shake,
