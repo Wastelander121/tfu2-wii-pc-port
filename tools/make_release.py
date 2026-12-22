@@ -71,7 +71,7 @@ def main(game_dir, out):
         # [window exe][builder][8 bytes builder size][b"NATIVELA"]. The window puts the builder in the update folder.
         exe = os.path.join(out, prefix + ".exe")
         subprocess.run(["zig", "cc", "-target", "x86_64-windows-gnu", "-O2", "-municode", "-Wl,--subsystem,windows",
-                        *g["menu_flags"], src(g["menu"]), "-lgdi32", "-luser32", "-lshell32", "-ladvapi32", "-o", exe], check=True)
+                        *g["menu_flags"], src(g["menu"]), "-lgdi32", "-luser32", "-lshell32", "-ladvapi32", "-lole32", "-o", exe], check=True)
         if os.path.isfile(exe[:-4] + ".pdb"):
             os.remove(exe[:-4] + ".pdb")
         with open(os.path.join(tmp, prefix + "_launcher.exe"), "rb") as f:

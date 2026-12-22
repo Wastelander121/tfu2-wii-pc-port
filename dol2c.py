@@ -1101,11 +1101,12 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x800B22E0: "rt_mind_event",   # the player's input events: action 33 pressed is Mind Trick (the Wii's D-pad Left)
              0x802E81E0: "rt_sel_screen",     # the multiplayer select screen (r3) looks up which characters are open
              0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
+             0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
              0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
-QTE_SIGN = ((0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
+QTE_SIGN = ((0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
-QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960)      # the runtime may answer these itself: 1 = the game's function is left out
+QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 def hook_qte(text, start, log=print):
@@ -1484,6 +1485,7 @@ void rt_move_event(CPUContext *ctx);
 void rt_sel_screen(CPUContext *ctx);                             /* the multiplayer select screen */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
 void rt_mind_event(CPUContext *ctx);                             /* the player's input events: Mind Trick (action 33) */
+int rt_strap_make(CPUContext *ctx);                              /* the Wii strap screen is made: 1 = left out (native_strap.txt "skip") */
 int rt_movie_start(CPUContext *ctx);                             /* a video starts: 1 = leave it out (the company logos) */                             /* the combat system matches moves to an input event */                              /* a quick-time element given an input: any counts as the right one */
 
 /* Every function notes itself: the last 256 for the report, and a bit per address to count
@@ -3185,6 +3187,8 @@ static uint64_t tb_now(void)
 /* Video: the display interrupts DI0-DI3 (CC002030-3F). Bit 28 = enabled,
    bit 31 = happened. Here they happen once per frame, 60 times a second. */
 static uint32_t vi_di[4];
+static unsigned vi_hz = 60;                               /* the display interrupts a second: 60 as on a Wii; 120 for the launcher's
+                                                             "Frame Rate: 60 (Experimental)" (the game waits for two of them a picture) */
 static uint64_t vi_frame;
 static unsigned long long vi_frames;
 static int is_vi_di(uint32_t a) { return (a & 0xFFFFFFF0u) == 0xCC002030u; }
@@ -3329,6 +3333,7 @@ enum { HINT_NONE, HINT_CLICK, HINT_POINT, HINT_MENU, HINT_FIGHT, HINT_PAD_POINT,
        HINT_Q_DIR, HINT_Q_SHAKE, HINT_Q_PRS, HINT_QP_DIR, HINT_QP_SHAKE, HINT_QP_PRS,
        HINT_F6_OFF, HINT_F6_BODY, HINT_F6_ALL, HINT_F6_NO, HINT_N };
 static int hint_mode;                                     /* help bar: 0 by itself, 1 always, 2 never (F1) */
+static int hint_off = -1;                                 /* the launcher's "Help bar in the game: Hide": never at all, F1 included (-1: not read yet) */
 static int shape_mode;                                    /* F7: 0 as the game draws, 1 always 4:3, 2 always 16:9 */
 static int pic_nice = 1;                                  /* smooth and sharp picture; F9 switches it off and on */
 static void gx_window_blit(void);
@@ -5263,20 +5268,33 @@ static void gx_run_frame(const GxFrame *f)
 static volatile int gpu_left_out;                         /* 1: native_gpu.txt says off; F8 starts the card all the same */
 static int gpu_have, gpu_want = 1;                        /* gpu_have: 1 = the card is ready */
 static int gpu_fine = 4;                                  /* inner pixels per Wii pixel, each way */
+static int res_w, res_h;                                  /* the launcher's Render Resolution (0: none chosen) */
 static char gpu_note[400] = "not started";
 static unsigned long long gpu_pics, gpu_us, gpu_wait_us, gpu_odd[5];   /* odd: copy not known, other size, other format, colour table on a copy, no room */
 static uint32_t *gpu_px;                                  /* room to unpack one texture */
 static size_t gpu_px_n;
 static uint32_t *pic_big(int *w, int *h);                 /* where the window-sized picture goes */
 static int pic_fresh;                                     /* ... and it is the newest one */
+static char disc_dir[1024];
+/* A settings file the launcher window writes: in the game's folder (where the window puts it), or else beside the
+   report (testing from the repository, the report is in the repository folder). */
+static void cfg_path(char *path, size_t n, const char *name)
+{
+    if (disc_dir[0]) {
+        snprintf(path, n, "%s/%s", disc_dir, name);
+        FILE *f = fopen(path, "r");
+        if (f) { fclose(f); return; }
+    }
+    snprintf(path, n, "%s", g_report_path);
+    char *a = strrchr(path, '/'), *b = strrchr(path, '\\');
+    if (!a || (b && b > a)) a = b;
+    const size_t at = a ? (size_t)(a + 1 - path) : 0;
+    snprintf(path + at, n - at, "%s", name);
+}
 static void gpu_switch_file(int write, const char *text, char *got, size_t n)
 {
     char path[1100];
-    snprintf(path, sizeof path, "%s", g_report_path);
-    char *a = strrchr(path, '/'), *b = strrchr(path, '\\');
-    if (!a || (b && b > a)) a = b;
-    size_t at = a ? (size_t)(a + 1 - path) : 0;
-    snprintf(path + at, sizeof path - at, "native_gpu.txt");
+    cfg_path(path, sizeof path, "native_gpu.txt");
     FILE *f = fopen(path, write ? "w" : "r");
     if (!write) got[0] = 0;
     if (!f) return;
@@ -5313,6 +5331,13 @@ static unsigned long __stdcall gpu_init_thread(void *arg)
     gpu_after = intel ? 2 : !strncmp(got, "on", 2);
     gpu_chip = gpu_after != 1;                            /* F8 on its own only ever starts the Intel chip */
     gpu_fine = gpu_chip ? 2 : 4;
+    if (res_h) {                                          /* Render Resolution: steps of the Wii's 480 lines, at least that tall */
+        int k = (res_h + 479) / 480;
+        if (k < 1) k = 1;
+        if (k > 8) k = 8;
+        if (gpu_chip && k > 2) k = 2;                     /* (the Intel chip: twice at most) */
+        gpu_fine = k;
+    }
     gpu_switch_file(1, "drawing", NULL, 0);               /* stays in the file if this run ends badly */
     int ok = gpu_start(gpu_fine, gpu_note, sizeof gpu_note);
     if (!ok) gpu_ended_well();
@@ -8988,7 +9013,7 @@ static void gx_toggle_full(void *h)
 static intptr_t __stdcall gx_wndproc(void *h, unsigned m, uintptr_t w, intptr_t l)
 {
     if (m == 0x0010) { gx_closed = 1; return 0; }        /* WM_CLOSE: stop at the next safe moment */
-    if (m == 0x0100 && w == 0x70) { if (!(l >> 30 & 1)) hint_mode = (hint_mode + 1) % 3; return 0; }   /* F1 */
+    if (m == 0x0100 && w == 0x70) { if (!(l >> 30 & 1) && hint_off != 1) hint_mode = (hint_mode + 1) % 3; return 0; }   /* F1 (not when hidden in the launcher) */
     if (m == 0x0100 && w == 0x75) { if (!(l >> 30 & 1)) ins_key(); return 0; }   /* F6 */
     if (m == 0x0100 && w == 0x76) { if (!(l >> 30 & 1)) { shape_mode = (shape_mode + 1) % 3; gx_dirty = 1; } return 0; }   /* F7 */
     if (m == 0x0100 && w == 0x78) { if (!(l >> 30 & 1)) pic_nice = !pic_nice; return 0; }   /* F9 */
@@ -9031,6 +9056,10 @@ static void gx_window_open(void)
     int hh = metric ? metric(1) * 4 / 5 : 720;            /* four fifths of the screen's height */
     if (hh < 480) hh = 480;
     if (hh > 1600) hh = 1600;
+    if (res_h) {                                          /* Render Resolution: the window at that size, if the screen has room */
+        const int room = metric ? metric(1) * 9 / 10 : 0;
+        hh = room && res_h > room ? room : res_h;
+    }
     RtRect r = {0, 0, hh * 4 / 3, hh};
     shape_cw = hh * 4 / 3; shape_ch = hh;
     w_AdjustWindowRect(&r, 0x00CF0000u, 0);              /* a normal window */
@@ -9277,8 +9306,8 @@ static void hint_say(int which, int press)                /* from the game's thr
 static int help_hidden(void);
 static int hint_alpha(uint64_t t)                         /* 0..256: how clearly it shows right now */
 {
-    static int asked;                                     /* the launcher's "Help bar in the game: Hide" (native_help.txt): as F1's "never" */
-    if (!asked) { asked = 1; if (help_hidden()) hint_mode = 2; }
+    if (hint_off < 0) hint_off = help_hidden();           /* the launcher's "Help bar in the game: Hide" (native_help.txt) */
+    if (hint_off) return 0;                               /* hidden there: never shows, and F1 can't bring it back */
     if (hint_mode == 2 && hint_now != HINT_CLICK && hint_now < HINT_F6_OFF) return 0;
     if (!hint_now) return 0;
     if (hint_mode == 1) return 256;
@@ -10545,11 +10574,7 @@ static unsigned long long movie_logos_skipped;
 static int help_hidden(void)                              /* native_help.txt (next to the report): "hide" = no help bar */
 {
     char path[1100], w[16] = {0};
-    snprintf(path, sizeof path, "%s", g_report_path);
-    char *a = strrchr(path, '/'), *b = strrchr(path, '\\');
-    if (!a || (b && b > a)) a = b;
-    const size_t at = a ? (size_t)(a + 1 - path) : 0;
-    snprintf(path + at, sizeof path - at, "native_help.txt");
+    cfg_path(path, sizeof path, "native_help.txt");
     FILE *f = fopen(path, "r");
     if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
     return !strncmp(w, "hide", 4);
@@ -10559,19 +10584,38 @@ static int logos_skip(void)
     static int v = -1;
     if (v >= 0) return v;
     char path[1100], w[16] = {0};
-    snprintf(path, sizeof path, "%s", g_report_path);
-    char *a = strrchr(path, '/'), *b = strrchr(path, '\\');
-    if (!a || (b && b > a)) a = b;
-    const size_t at = a ? (size_t)(a + 1 - path) : 0;
-    snprintf(path + at, sizeof path - at, "native_logos.txt");
+    cfg_path(path, sizeof path, "native_logos.txt");
     FILE *f = fopen(path, "r");
     if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
     v = strncmp(w, "play", 4) != 0;
     return v;
 }
+static volatile int movie_seen;                           /* a video has started (the first is LucasArts' logo) */
+static int strap_skip(void)                               /* native_strap.txt (next to the report): "skip" = the Wii strap screen is passed */
+{
+    static int v = -1;
+    if (v >= 0) return v;
+    char path[1100], w[16] = {0};
+    cfg_path(path, sizeof path, "native_strap.txt");
+    FILE *f = fopen(path, "r");
+    if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
+    v = !strncmp(w, "skip", 4);
+    return v;
+}
+/* 800FB1B0 makes the Wii strap screen (kept at r13-21820; every use checks for none). Left out when native_strap.txt
+   says "skip": the screen, its pictures and its wait never happen, the same as the company logos. */
+static unsigned long long strap_skipped;
+int rt_strap_make(CPUContext *ctx)
+{
+    (void)ctx;
+    if (!strap_skip()) return 0;
+    strap_skipped++;
+    return 1;
+}
 int rt_movie_start(CPUContext *ctx)
 {
     const uint32_t a = ctx->r[4];
+    movie_seen = 1;
     if (!qte_addr_ok(a) || !logos_skip()) return 0;
     char nm[8];
     for (int i = 0; i < 7; i++) nm[i] = (char)MEM_READ8(a + (uint32_t)i);
@@ -12529,6 +12573,9 @@ static void wm_tick(uint64_t now)
     wm_pose_now = (cur.pose && auto_at && now < auto_next) ? cur.pose - 1 : wm_pose_rest;
     if (auto_sx || auto_sy) { nc_x = (uint8_t)(0x80 + auto_sx); nc_y = (uint8_t)(0x80 + auto_sy); }
     if (test_sx || test_sy) { nc_x = (uint8_t)(0x80 + test_sx); nc_y = (uint8_t)(0x80 + test_sy); }
+    /* The launcher's "Wii strap screen: Skip": before the first video (LucasArts' logo) the game shows the Wii Remote
+       strap screen, which waits for A. A is pressed for you, a tenth of a second every half second, until a video starts
+       (at most for the first 30 seconds). */
     wm_buttons = b;
     if (!wm_reporting || !wm_open(1) || bt_acl_n > 32) return;
     static uint32_t sent_nc;
@@ -13730,11 +13777,21 @@ static void frz_sample(void *th, uint64_t hi, unsigned ms, int tag)
     uint32_t flags = 0x00100003u;                         /* control + integer registers */
     uint64_t rip = 0, rsp = 0;
     size_t got = 0;
-    if (!th || !hi || SuspendThread(th) == 0xFFFFFFFFu) return;
+    static int (__stdcall *rpm)(void *, const void *, void *, size_t, size_t *);
+    if (!rpm) { void *k = GetModuleHandleA("kernel32.dll"); *(void **)&rpm = k ? GetProcAddress(k, "ReadProcessMemory") : NULL; if (!rpm) return; }
+    (void)hi;
+    if (!th || SuspendThread(th) == 0xFFFFFFFFu) return;
     memcpy(c + 0x30, &flags, 4);
     if (GetThreadContext(th, c)) {
         memcpy(&rip, c + 0xF8, 8); memcpy(&rsp, c + 0x98, 8);
-        if (rsp && rsp < hi) { got = hi - rsp; if (got > sizeof stk) got = sizeof stk; memcpy(stk, (const void *)(uintptr_t)rsp, got); }
+        /* its stack, page by page, as far as it can be read: the game's thread runs on fibers (stacks of their own),
+           so where a stack ends isn't known here; a read that fails just stops (a plain copy crashed the game) */
+        for (uint64_t a = rsp; rsp && got < sizeof stk; ) {
+            size_t want = (size_t)(((a | 0xFFFu) + 1) - a), n = 0;
+            if (want > sizeof stk - got) want = sizeof stk - got;
+            if (!rpm(GetCurrentProcess(), (const void *)(uintptr_t)a, stk + got, want, &n) || n != want) break;
+            got += want; a += want;
+        }
     }
     ResumeThread(th);                                     /* (nothing between the two may wait for anything) */
     if (!rip) return;
@@ -14023,11 +14080,11 @@ static void timers_update(void)
         if (gx_show) { gx_window_open(); gx_pump(); }
         hic_note(3, tb_now() - w0); g_phase = 4;
     }
-    uint64_t frame = now / (60750000u / 60u);
+    uint64_t frame = now / (60750000u / vi_hz);
     if (frame != vi_frame) {
         vi_frame = frame;
         vi_frames++;
-        if (vi_frames % 30 == 0) show_status();
+        if (vi_frames % (vi_hz / 2) == 0) show_status();
         for (int i = 0; i < 4; i++) if (vi_di[i] & 0x10000000u) vi_di[i] |= 0x80000000u;
         irq_update();
     }
@@ -15546,7 +15603,32 @@ int main(int argc, char **argv)
     wm_cur = 0;
     gx_show = 1;                /* the picture goes into a window */
     const char *shape = getenv("LSD_SHAPE");              /* the picture shape chosen in the start menu */
+    const char *res = getenv("LSD_RES");                  /* and the Render Resolution, "1920x1080" */
+    char menu[400] = "";
+    if (!shape || !res) {                                 /* not started from the launcher window: its settings file */
+        char mp[1200];
+        snprintf(mp, sizeof mp, "%s/native_menu.txt", dir);
+        FILE *mf = fopen(mp, "rb");
+        if (mf) { size_t got = fread(menu, 1, sizeof menu - 1, mf); menu[got] = 0; fclose(mf); }
+        const char *q;
+        if (!shape && (q = strstr(menu, "shape="))) shape = q + 6;
+        if (!res && (q = strstr(menu, "res="))) res = q + 4;
+    }
+    const char *fps = getenv("LSD_FPS");                  /* Frame Rate: 30 (default) or 60 (experimental) */
+    if (!fps) { const char *q = strstr(menu, "fps="); if (q) fps = q + 4; }
+    if (!fps && !menu[0]) {                               /* (started from the launcher window: its file was not read above) */
+        char mp[1200];
+        snprintf(mp, sizeof mp, "%s/native_menu.txt", dir);
+        FILE *mf = fopen(mp, "rb");
+        if (mf) { size_t got = fread(menu, 1, sizeof menu - 1, mf); menu[got] = 0; fclose(mf); }
+        const char *q = strstr(menu, "fps=");
+        if (q) fps = q + 4;
+    }
+    if (fps && fps[0] == '6' && fps[1] == '0') { vi_hz = 120; printf("Frame rate: 60 (experimental)\n"); }
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
+    if (res && sscanf(res, "%dx%d", &res_w, &res_h) == 2 && res_w >= 320 && res_h >= 240 && res_w <= 7680 && res_h <= 4320) {
+        if (!shape_mode) shape_mode = res_w * 3 >= res_h * 4 + res_h / 2 ? 2 : 1;   /* (16:9 or 4:3, as the resolution is) */
+    } else res_w = res_h = 0;
     gx_threads_init();          /* drawn on helper threads */
     if (gx_nw) CreateThread(NULL, 0, gpu_init_thread, NULL, 0, NULL);   /* ... or by the graphics card, once it is ready */
     if (getenv("NATIVE_GX_CHECK")) {

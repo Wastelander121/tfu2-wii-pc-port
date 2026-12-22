@@ -390,6 +390,44 @@ def play(args):
         return code
 
 
+def open_window():
+    """Run plainly (not from the window, no --play): the launcher window (tools/menu.c) comes first, as with the exe,
+    unless its "This launcher at every start" says Skip. True: it is open (it plays through this file, --play)."""
+    if getattr(sys, "frozen", False):
+        return False
+    try:
+        with open(os.path.join(DISC, "native_menu.txt"), encoding="ascii", errors="replace") as f:
+            if "menu=0" in f.read():
+                return False
+    except OSError:
+        pass
+    src = os.path.join(here(), "menu.c")
+    if not os.path.isfile(src) or os.name != "nt":
+        return False
+    os.makedirs(BUILD, exist_ok=True)
+    exe = os.path.join(BUILD, PREFIX + "_window.exe")
+    if not os.path.isfile(exe) or os.path.getmtime(exe) < os.path.getmtime(src):
+        say("Building the launcher window...")
+        flags = ["-DGAME_TFU2"] if PREFIX == "TFU2PC" else []
+        p = subprocess.run([find_zig(), "cc", "-target", "x86_64-windows-gnu", "-O2", "-municode", "-Wl,--subsystem,windows", *flags, src,
+                            "-lgdi32", "-luser32", "-lshell32", "-ladvapi32", "-lole32", "-o", exe], capture_output=True, text=True)
+        if p.returncode:
+            say("The launcher window didn't build (playing straight away):\n" + (p.stderr or p.stdout)[-2000:])
+            return False
+        try:
+            os.remove(exe[:-4] + ".pdb")
+        except OSError:
+            pass
+    env = dict(os.environ, NATIVE_GAME_DIR=DISC,
+               NATIVE_BUILDER_CMD=f'"{sys.executable}" "{os.path.abspath(__file__)}" --play')
+    if REPO:                                   # the window shows this build (the exe and translator here), not the game folder's
+        env["NATIVE_BUILD_DIR"] = BASE
+    if REPO:
+        env["NATIVE_DISC_PATH_FILE"] = os.path.join(BASE, "disc_path.txt")
+    subprocess.Popen([exe], env=env, cwd=DISC)
+    return True
+
+
 def main(argv):
     os.system("")                              # ANSI on in the Windows console
     if os.name == "nt":
@@ -401,6 +439,8 @@ def main(argv):
             return 0 if build() else 1
         if "--clean" in argv:
             return 0 if build(clean=True) else 1
+        if not argv and open_window():
+            return 0
         return play([a for a in argv if a not in ("--play", "--native", "--auto")])   # (--native, --auto: the old launcher's names)
     except SystemExit as e:
         say(str(e))
