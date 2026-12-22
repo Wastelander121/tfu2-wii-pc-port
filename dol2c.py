@@ -6104,6 +6104,20 @@ static size_t gx_cmd(const uint8_t *p, size_t n, int in_dl)
     return 1;
 }
 
+/* For the search for a fault (NATIVE_GX_CHECK=1): the first 8 MB of commands as the game sent them and as
+   the chip read them, and the first bytes that made no sense. The two must be the same. */
+#define GXK_N (8u << 20)
+static uint8_t *gxk_cpu, *gxk_chip;
+static size_t gxk_cpu_n, gxk_chip_n;
+static struct { int cmd; size_t at, pos, len; uint32_t rptr; double t; uint8_t b[96]; } gxk_bad[4];
+static int gxk_bad_n;
+static int gxk_late, gxk_nofix;                          /* NATIVE_GX_CHECK=2: the chip is late at the start; 3: and nothing is done about it */
+static void gxk_put(uint8_t *to, size_t *n, const uint8_t *b, size_t k)
+{
+    if (!to || *n + k > GXK_N) return;
+    memcpy(to + *n, b, k);
+    *n += k;
+}
 static void gx_dlist(uint32_t addr, uint32_t size)
 {
     uint32_t a = addr | 0x80000000u, ph = a & 0x3FFFFFFFu;
@@ -6128,8 +6142,22 @@ static void gx_feed(const uint8_t *b, size_t k)
     }
     memcpy(gx_buf + gx_len, b, k);
     gx_len += k;
+    gxk_put(gxk_chip, &gxk_chip_n, b, k);
     size_t pos = 0, c;
-    while (pos < gx_len && (c = gx_cmd(gx_buf + pos, gx_len - pos, 0)) != 0) pos += c;
+    const unsigned long long unk = gx_unknown;
+    size_t last = 0;
+    while (pos < gx_len && (c = gx_cmd(gx_buf + pos, gx_len - pos, 0)) != 0) {
+        if (gx_unknown != unk && gxk_chip && gxk_bad_n < 4) {   /* note it, with the command before it */
+            gxk_bad[gxk_bad_n].cmd = gx_buf[pos]; gxk_bad[gxk_bad_n].at = gxk_chip_n; gxk_bad[gxk_bad_n].pos = pos; gxk_bad[gxk_bad_n].len = gx_len;
+            gxk_bad[gxk_bad_n].t = (double)host_us() / 1e6;
+            const size_t left = gx_len - last;
+            memcpy(gxk_bad[gxk_bad_n].b, gx_buf + last, left < 96 ? left : 96);
+            gxk_bad_n++;
+            while (pos < gx_len && (c = gx_cmd(gx_buf + pos, gx_len - pos, 0)) != 0) pos += c;
+            break;
+        }
+        last = pos; pos += c;
+    }
     if (pos) { memmove(gx_buf, gx_buf + pos, gx_len - pos); gx_len -= pos; }
     *ph = was;
 }
@@ -6221,6 +6249,7 @@ static unsigned long __stdcall chip_thread(void *arg)
     (void)arg;
     SetThreadPriority(GetCurrentThread(), 1);             /* before the drawing helpers: they wait for its work */
     for (;;) {
+        if (gxk_late && cp_blocks < 200 && cp_ready()) Sleep(60);   /* test: the chip wakes up late at the start */
         __atomic_store_n(&chip_busy, 1, __ATOMIC_SEQ_CST);
         if (__atomic_load_n(&chip_hold, __ATOMIC_SEQ_CST)) {
             __atomic_store_n(&chip_busy, 0, __ATOMIC_SEQ_CST);
@@ -6276,6 +6305,7 @@ static void pipe_block(void)                              /* 32 bytes are full: 
 {
     uint32_t w = pi_fifo_wptr & 0x1FFFFFE0u;
     if (gx_mem_ok(w)) memcpy(mem_ptr(w | 0x80000000u), wgp, 32);
+    if (cp_ctrl & 0x10) gxk_put(gxk_cpu, &gxk_cpu_n, wgp, 32);
     wgp_n -= 32;
     memcpy(wgp, wgp + 32, 8);
     /* Back to the start only exactly AT the end, like the chip. Games also point the pipe at a
@@ -6342,10 +6372,41 @@ static uint32_t cp_read16(uint32_t off)
     return (off & 2) ? last >> 16 : last & 0xFFFFu;
 }
 
+/* Games empty the ring by setting its count to 0 and the reading place to the writing place (after the start,
+   and to give up a picture). The real chip has read the few commands before that long ago; this one runs on a
+   thread that may not have woken up yet. Then the game's basic settings were lost: a black picture for the
+   whole run, in about one start of four. So first it reads what it was allowed to read. */
+static uint32_t cp_live, cp_live_base, cp_live_end;      /* the settings when reading was last switched on (0: nothing owed) */
+static unsigned cp_owed_n;
+static unsigned long long cp_owed_bytes;
+static void cp_finish(void)                               /* (the chip is held) */
+{
+    const uint32_t c = cp_live;
+    cp_live = 0;
+    if (!(c & 1) || cp_dist < 32 || gxk_nofix) return;
+    uint32_t at = cp_rptr, left = cp_dist & ~31u;
+    cp_owed_n++;
+    while (left && !((c & 2) && at == cp_bp) && gx_mem_ok(at)) {
+        gx_feed(mem_ptr(at | 0x80000000u), 32);
+        at = at == cp_live_end ? cp_live_base : at + 32;
+        left -= 32; cp_owed_bytes += 32; cp_blocks++;
+    }
+    cp_rptr = at; cp_dist = left;
+    if (!left) gx_len = 0;                                /* half a command at the end: the rest never comes */
+}
+
 static void cp_write16(uint32_t off, uint32_t val)
 {
     val &= 0xFFFFu;
-    if (off == 2) { chip_quiet(); cp_ctrl = (uint16_t)val; cp_run(); chip_free(); return; }
+    if (off == 2) {
+        chip_quiet();
+        cp_ctrl = (uint16_t)val;
+        if (val & 1) { cp_live = val; cp_live_base = cp_base; cp_live_end = cp_end; }
+        cp_run();
+        chip_free();
+        return;
+    }
+    if (off == 0x30 && !(val & 0xFFE0u) && chip_on && !(cp_ctrl & 1)) { chip_quiet(); cp_finish(); chip_free(); }
     uint32_t *v = off >= 0x20 ? cp_var(off) : NULL;
     if (!v) return;
     chip_quiet();
@@ -14485,6 +14546,21 @@ static void rt_stop(const char *fmt, ...)
             gx_fifo_bytes, gx_draws, gx_dlists, gx_done, gx_tokens, gx_frames,
             gx_unknown || gx_lost ? " - some bytes not understood" : "",
             cp_blocks, cp_dist, cp_bp_hits, cp_ctrl, cp_status(), cp_base, cp_end, cp_rptr, cp_wptr, pi_fifo_wptr);
+    if (cp_owed_n) out("          ring emptied by the game %u times with commands still unread: read them first (%llu bytes)\n", cp_owed_n, cp_owed_bytes);
+    if (gxk_cpu && gxk_chip) {
+        size_t i = 0;
+        const size_t n = gxk_cpu_n < gxk_chip_n ? gxk_cpu_n : gxk_chip_n;
+        while (i < n && gxk_cpu[i] == gxk_chip[i]) i++;
+        out("Command check: game sent %zu bytes, chip read %zu, the same for the first %zu%s\n", gxk_cpu_n, gxk_chip_n, i, i == n ? " (all)" : "");
+        for (int k = 0; k < gxk_bad_n; k++) {
+            out("  not understood: %02X at %zu (piece %zu of %zu) %.3f s:", gxk_bad[k].cmd, gxk_bad[k].at, gxk_bad[k].pos, gxk_bad[k].len, gxk_bad[k].t);
+            for (int j = 0; j < 96; j++) out(" %02X", gxk_bad[k].b[j]);
+            out("\n");
+        }
+        FILE *f = fopen("native_gx_cpu.bin", "wb");
+        if (f) { fwrite(gxk_cpu, 1, gxk_cpu_n, f); fclose(f); }
+        if ((f = fopen("native_gx_chip.bin", "wb")) != NULL) { fwrite(gxk_chip, 1, gxk_chip_n, f); fclose(f); }
+    }
     if (gx_fifo_bytes) {
         static const char *tf[16] = {"I4", "I8", "IA4", "IA8", "RGB565", "RGB5A3", "RGBA8", "?7", "C4", "C8", "C14X2", "?11", "?12", "?13", "CMPR", "?15"};
         double lit; unsigned ncol;
@@ -14964,6 +15040,9 @@ int main(int argc, char **argv)
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
     gx_threads_init();          /* drawn on helper threads */
     if (gx_nw) CreateThread(NULL, 0, gpu_init_thread, NULL, 0, NULL);   /* ... or by the graphics card, once it is ready */
+    if (getenv("NATIVE_GX_CHECK")) {
+        const char *q = getenv("NATIVE_GX_CHECK");
+        gxk_late = q[0] == '2' || q[0] == '3'; gxk_nofix = q[0] == '3'; gxk_cpu = (uint8_t *)malloc(GXK_N); gxk_chip = (uint8_t *)malloc(GXK_N); }
     chip_init();                /* its commands are read on another one */
     signal(SIGINT, on_ctrl_c);
 
