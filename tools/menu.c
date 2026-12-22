@@ -1086,7 +1086,7 @@ static void page_settings(HDC dc)
         LABEL(MX + 330, 322, L"This launcher at every start");
         button(dc, B_MENU0, L"Show", menu_sel, 15);
         button(dc, B_MENU1, L"Skip", !menu_sel, 15);
-        if (!menu_sel) text(dc, MX + 330, 392, 330, 40, L"Skipped: starting goes straight into the game. Hold Shift while starting to see this window.",
+        if (!menu_sel) text(dc, MX + 330, 392, 330, 40, L"Skipped: starting goes straight into the game.",
                             12, 400, DIM, DT_LEFT | DT_WORDBREAK);
 #undef LABEL
     } else {
