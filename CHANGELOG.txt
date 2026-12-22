@@ -3,6 +3,12 @@
 Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0). Each release raises the last number
 (0.1.1, 0.1.2 ...); the middle one goes up only for a big step (0.2.0).
 
+## Next (not released yet)
+
+- No more stop when the game reaches new code: it runs that code at once in a small PowerPC interpreter and
+  goes on, with no restart from the start. The address is saved as before, and the launcher builds it in as C
+  when you close the game, so it runs at full speed next time. The report lists what the interpreter ran.
+
 ## 0.1.2
 
 **Fixes**

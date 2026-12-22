@@ -1343,7 +1343,8 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
     disp += [f"    {{0x{s.addr:08X}u, 0x{s.end:08X}u}},\n" for s in dol.text_sections()]
     disp += ["};\n", f"const unsigned g_text_n = {len(dol.text_sections())}u;\n",
              f"const uint32_t g_entry_point = 0x{dol.entry:08X}u;\n",
-             f"const uint32_t g_func_count = {len(table)}u;\n\n", DISPATCH_C]
+             f"const uint32_t g_func_count = {len(table)}u;\n",
+             "const uint32_t g_save_ctx_fns[] = {" + "".join(f"0x{a:08X}u, " for a in sorted(save_ctx)) + "0};\n\n", DISPATCH_C]
     files["dispatch.c"] = "".join(disp)
 
     probe = dol.text_sections()
@@ -1458,6 +1459,7 @@ void *rt_savepoint(CPUContext *ctx, uint32_t context_addr, uint32_t resume_pc);
 void rt_save_context(CPUContext *ctx);
 void rt_load_context(CPUContext *ctx);
 int rt_has_function(uint32_t addr);
+void (*rt_lookup_fn(uint32_t addr))(CPUContext *);
 void rt_psq_load_int(CPUContext *ctx, int fd, uint32_t ea, int w, int i);
 void rt_psq_store_int(CPUContext *ctx, int fs, uint32_t ea, int w, int i);
 extern uint32_t g_spr[1024];
@@ -1718,6 +1720,23 @@ uint32_t rt_nearest_function(const void *at, uintptr_t *off)
         if ((uintptr_t)at >= (uintptr_t)g_funcs[i].fn && d < *off) { *off = d; best = g_funcs[i].addr; }
     }
     return best;
+}
+
+/* The translated function for this address (NULL: none): the interpreter calls known code natively */
+void (*rt_lookup_fn(uint32_t addr))(CPUContext *)
+{
+    size_t lo = 0, hi = sizeof g_funcs / sizeof g_funcs[0];
+    while (lo < hi) {
+        size_t mid = (lo + hi) / 2;
+        if (g_funcs[mid].addr == addr) {
+            while (mid > 0 && g_funcs[mid - 1].addr == addr) mid--;
+            for (; mid < sizeof g_funcs / sizeof g_funcs[0] && g_funcs[mid].addr == addr; mid++)
+                if (func_matches(&g_funcs[mid])) return g_funcs[mid].fn;
+            return NULL;
+        }
+        if (g_funcs[mid].addr < addr) lo = mid + 1; else hi = mid;
+    }
+    return NULL;
 }
 
 int rt_has_function(uint32_t addr)
@@ -2413,6 +2432,8 @@ extern const uint32_t g_func_count;
 
 static char g_report_path[1024] = "native_report.txt";
 static char g_learned_path[1024] = "native_learned.txt";
+static unsigned long long it_instr, it_runs;              /* the interpreter (new code run at once): instructions, runs */
+static uint32_t it_addr[64]; static unsigned it_n;         /* addresses it ran this session (for the report) */
 static FILE *g_report;
 
 static void out(const char *fmt, ...)
@@ -6243,9 +6264,13 @@ static int chip_step(void)                                /* the chip's thread: 
 __declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *h, unsigned long ms);
 __declspec(dllimport) int __stdcall SetThreadPriority(void *t, int p);
 __declspec(dllimport) void *__stdcall GetCurrentThread(void);
+static void *frz_chip; static uint64_t frz_chip_hi;      /* the graphics chip's thread, for the freeze finder (it draws and shows the pictures) */
+__declspec(dllimport) void *__stdcall OpenThread(unsigned long what, int inherit, unsigned long id);
+__declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
 static unsigned long __stdcall chip_thread(void *arg)
 {
     thr_name = "the graphics chip";
+    { uint64_t hi; __asm__ volatile("movq %%gs:8, %0" : "=r"(hi)); frz_chip_hi = hi; frz_chip = OpenThread(0x4A, 0, GetCurrentThreadId()); }
     (void)arg;
     SetThreadPriority(GetCurrentThread(), 1);             /* before the drawing helpers: they wait for its work */
     for (;;) {
@@ -13464,6 +13489,11 @@ static void show_status(void)
     uint64_t idle_from = idle_start(since);
     g_snap = 1;
     if (snapped) {}
+    else if (idle_watch && tb_now() - idle_from >= idle_limit && still_playing(tb_now(), wm_user_presses, wm_last_user))
+        snapped = 1;                                      /* someone is playing: no snapshot. Writing it (the whole report, on the game's
+                                                             thread) froze the game for half a second every time 20 s went by without
+                                                             new game code, which in normal play is all the time. The report is still
+                                                             written when the game closes. */
     else if (idle_watch && tb_now() - idle_from >= idle_limit && gx_frames > idle_frames + 60 &&
              (wm_stuck_stop = wm_reporting && !wm_user_presses,
               (wm_stuck_stop && wm_auto_worked[0]) ? wm_dead_add_stuck() : (void)0, 1))   /* it ended where nothing worked */
@@ -13670,6 +13700,116 @@ static uint32_t spd_running(void)                         /* stops the game's th
     seen[h].at = at; seen[h].fn = fn;
     return fn;
 }
+/* ---- Freezes: where is the game's thread when it stops for a while? ----
+   The clock tick (timers_update) is timed. If one runs over 60 ms, this thread looks at the game's thread
+   every 5 ms: where it is and what called it (return addresses on its stack). Each freeze is written
+   to native_speed.txt with names (from the .pdb), and the most common places go into the report. */
+static volatile uint64_t frz_t0;                          /* when the clock tick now running began (0: none) */
+static uint64_t frz_stack_hi;                             /* the game thread's stack top */
+#define FRZ_DEPTH 10
+typedef struct { uint64_t at[FRZ_DEPTH]; int n; unsigned samples; unsigned ms; int tag; } FrzSig;
+static const char *const frz_tag[] = {"clock tick, game's thread", "no new picture, chip's thread", "no new picture, game's thread"};
+static FrzSig frz_sig[16]; static int frz_nsig;
+static FrzSig frz_now; static unsigned frz_now_ms;         /* the longest freeze of these 10 seconds */
+static int frz_called_from(uint64_t v)                    /* is v a return address (right after a call)? */
+{
+    uint64_t base = 0;
+    if (v < 0x10000 || !RtlLookupFunctionEntry(v, &base, NULL)) return 0;
+    const uint8_t *p = (const uint8_t *)(uintptr_t)v;
+    return p[-5] == 0xE8 || (p[-6] == 0xFF && (p[-5] & 0x38) == 0x10) || (p[-2] == 0xFF && (p[-1] & 0xF8) == 0xD0)
+        || (p[-3] == 0xFF && (p[-2] & 0x38) == 0x10) || (p[-7] == 0xFF && (p[-6] & 0x38) == 0x10);
+}
+static void frz_sample(void *th, uint64_t hi, unsigned ms, int tag)
+{
+    static _Alignas(16) uint8_t c[1232 + 16];
+    static uint8_t stk[24576];
+    uint32_t flags = 0x00100003u;                         /* control + integer registers */
+    uint64_t rip = 0, rsp = 0;
+    size_t got = 0;
+    if (!th || !hi || SuspendThread(th) == 0xFFFFFFFFu) return;
+    memcpy(c + 0x30, &flags, 4);
+    if (GetThreadContext(th, c)) {
+        memcpy(&rip, c + 0xF8, 8); memcpy(&rsp, c + 0x98, 8);
+        if (rsp && rsp < hi) { got = hi - rsp; if (got > sizeof stk) got = sizeof stk; memcpy(stk, (const void *)(uintptr_t)rsp, got); }
+    }
+    ResumeThread(th);                                     /* (nothing between the two may wait for anything) */
+    if (!rip) return;
+    FrzSig s = {{rip}, 1, 1, ms, tag};
+    for (size_t o = 0; o + 8 <= got && s.n < FRZ_DEPTH; o += 8) {
+        uint64_t v; memcpy(&v, stk + o, 8);
+        if (frz_called_from(v)) s.at[s.n++] = v;
+    }
+    int k;                                                /* same place as before (top 4)? */
+    for (k = 0; k < frz_nsig; k++) if (frz_sig[k].tag == tag && !memcmp(frz_sig[k].at, s.at, sizeof(uint64_t) * (size_t)(s.n < 4 ? s.n : 4))) break;
+    if (k < frz_nsig) { frz_sig[k].samples++; if (ms > frz_sig[k].ms) frz_sig[k].ms = ms; }
+    else if (frz_nsig < 16) frz_sig[frz_nsig++] = s;
+    if (ms >= frz_now_ms) { frz_now = s; frz_now_ms = ms; }
+}
+static void frz_check(void)                               /* every 5 ms, on the speed thread */
+{
+    const uint64_t t0 = frz_t0, now = tb_now();
+    if (t0 && now > t0 && now - t0 > 60u * 60750u) frz_sample(spd_game, frz_stack_hi, (unsigned)((now - t0) / 60750u), 0);
+    /* the pictures: none shown for over 100 ms (the game shows 30 a second), and under 3 s (not a pause) */
+    static unsigned long long seen; static uint64_t since;
+    const unsigned long long p = __atomic_load_n(&gx_presents, __ATOMIC_RELAXED);
+    if (p != seen || !since) { seen = p; since = now; return; }
+    if (p > 100 && now - since > 100u * 60750u && now - since < 3u * 60750000u) {
+        const unsigned ms = (unsigned)((now - since) / 60750u);
+        frz_sample(frz_chip, frz_chip_hi, ms, 1);
+        frz_sample(spd_game, frz_stack_hi, ms, 2);
+    }
+}
+static void frz_name(uint64_t a, char *o, size_t n)       /* module!function+offset */
+{
+    static int ready;
+    static void *proc;
+    static int (__stdcall *init)(void *, const char *, int);
+    static unsigned (__stdcall *opts)(unsigned);
+    static int (__stdcall *from)(void *, uint64_t, uint64_t *, void *);
+    static int (__stdcall *modex)(unsigned long, const void *, void **);
+    if (!ready) {
+        ready = -1;
+        void *k = GetModuleHandleA("kernel32.dll"), *dh = LoadLibraryA("dbghelp.dll");
+        *(void **)&modex = k ? GetProcAddress(k, "GetModuleHandleExA") : NULL;
+        if (dh) {
+            *(void **)&init = GetProcAddress(dh, "SymInitialize"); *(void **)&opts = GetProcAddress(dh, "SymSetOptions");
+            *(void **)&from = GetProcAddress(dh, "SymFromAddr");
+            proc = GetCurrentProcess();
+            if (init && opts && from) { opts(0x2 | 0x4); if (init(proc, NULL, 1)) ready = 1; }   /* undecorated names, deferred loads */
+        }
+    }
+    char mod[260] = "?";
+    void *m = NULL;
+    if (modex && modex(0x4 | 0x2, (const void *)(uintptr_t)a, &m) && m) {   /* from an address, refcount unchanged */
+        char full[260];
+        if (GetModuleFileNameA(m, full, sizeof full)) { const char *b = strrchr(full, '\\'); snprintf(mod, sizeof mod, "%s", b ? b + 1 : full); char *dot = strrchr(mod, '.'); if (dot) *dot = 0; }
+    }
+    if (ready > 0) {
+        static _Alignas(8) uint8_t si[sizeof(uint32_t) * 20 + 2 * 8 + 300];
+        memset(si, 0, sizeof si);
+        *(uint32_t *)si = 88;                             /* SYMBOL_INFO: SizeOfStruct, MaxNameLen at 80 */
+        *(uint32_t *)(si + 80) = 256;
+        uint64_t disp = 0;
+        if (from(proc, a, &disp, si)) { snprintf(o, n, "%s!%s+%llX", mod, (const char *)(si + 84), (unsigned long long)disp); return; }
+    }
+    snprintf(o, n, "%s+%llX", mod, (unsigned long long)(a - (uint64_t)(uintptr_t)m));
+}
+static void frz_text(char *o, size_t n, const FrzSig *s)
+{
+    char nm[400];
+    size_t at = 0;
+    o[0] = 0;
+    for (int i = 0; i < s->n && at + 1 < n; i++) { frz_name(s->at[i], nm, sizeof nm); at += (size_t)snprintf(o + at, n - at, "%s%s", i ? " <- " : "", nm); }
+}
+static void frz_close(FILE *f)                            /* at each 10-second line: the longest freeze in it */
+{
+    if (!f || !frz_now_ms) return;
+    static char t[4400];
+    frz_text(t, sizeof t, &frz_now);
+    fprintf(f, "           freeze (%u ms and more, %s) at: %s\n", frz_now_ms, frz_tag[frz_now.tag], t);
+    fflush(f);
+    frz_now_ms = 0;
+}
 static unsigned spd_chip;                                 /* how often the chip's thread was found working */
 static void spd_sample(void)
 {
@@ -13779,11 +13919,17 @@ static void spd_close(void)                               /* 10 seconds are over
     d.made = secs > 0 ? (unsigned)(d.made * 10 / secs + 0.5) : 0; d.shown = secs > 0 ? (unsigned)(d.shown * 10 / secs + 0.5) : 0;   /* tenths a second */
     spd_row[spd_rows++ % SPD_N] = d;
     spd_write(&d);
+    frz_close(spd_file);
     memset(spd_fn, 0, sizeof spd_fn);
     spd_chip = 0;
     spd_base = n;
 }
-static void spd_watch(void) { spd_game = OpenThread(0x4A, 0, GetCurrentThreadId()); }   /* called on the game's thread */
+static void spd_watch(void)                               /* called on the game's thread */
+{
+    spd_game = OpenThread(0x4A, 0, GetCurrentThreadId());
+    uint64_t hi; __asm__ volatile("movq %%gs:8, %0" : "=r"(hi));   /* its stack's top (TEB StackBase) */
+    frz_stack_hi = hi;
+}
 static unsigned long __stdcall spd_thread(void *arg)
 {
     (void)arg;
@@ -13792,6 +13938,7 @@ static unsigned long __stdcall spd_thread(void *arg)
     for (int n = 0;; n++) {
         Sleep(5);
         spd_sample();
+        frz_check();
         if (n % 32 == 0) side_jobs();
         if (n % 64 == 7 && (pad_slot < 0 || pad_slot == 4)) pad_look();
         if ((double)tb_now() / 60750000.0 - spd_base.at >= 10) spd_close();
@@ -13861,6 +14008,7 @@ static void timers_update(void)
 {
     int was = g_phase; g_phase = 4;
     uint64_t now = tb_now();
+    frz_t0 = now;
     static uint64_t before;
     if (before && now - before > 8u * 60750u) { hic_n++; if ((now - before) / 6075u > hic_max) hic_max = (unsigned)((now - before) / 6075u); }
     before = now;
@@ -13907,6 +14055,7 @@ static void timers_update(void)
         }
     }
     hic_note(4, tb_now() - now);
+    frz_t0 = 0;
     g_phase = was;
 }
 
@@ -14229,6 +14378,16 @@ static void rt_stop(const char *fmt, ...)
     out("Timer: came at most %.1f ms late; waits of over 20 s that ran to their very end: %llu\n", (double)dec_late_max / 60750.0, dec_long_n);
     if (unlock_on >= 0) out("Unlock everything for testing: %s\n", unlock_on ? "on" : "off");
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
+    if (frz_nsig) {
+        static char t[4400];
+        out("Freezes (a clock tick over 60 ms, or no new picture for over 100 ms): where the thread was (samples, longest):\n");
+        for (int k = 0; k < frz_nsig; k++) { frz_text(t, sizeof t, &frz_sig[k]); out("  %4u x, %5u ms, %s: %s\n", frz_sig[k].samples, frz_sig[k].ms, frz_tag[frz_sig[k].tag], t); }
+    }
+    if (it_runs) {
+        out("New code run by the interpreter (built in as C at the next launch): %u address(es), %llu runs, %llu instructions:", it_n, it_runs, it_instr);
+        for (unsigned i = 0; i < it_n; i++) out(" %08X", it_addr[i]);
+        out("\n");
+    }
     { int files, never = un_write(&files); if (files) out("Cut content: %d of the %d files were never read in any run so far (list: native_unused.txt)\n", never, files); }
     out("Bluetooth: %llu commands answered, %llu events delivered, %llu data packets in, %llu out\n",
         bt_cmds, bt_events, bt_acl_in, bt_acl_out);
@@ -14795,19 +14954,365 @@ static const char *module_save(uint32_t addr)
     return msg;
 }
 
+/* ---- New code, run at once: the PowerPC interpreter ----
+   When the game reaches code that wasn't translated yet (a new function, code it loaded, a thread's resume point),
+   it isn't stopped any more: this runs that code one instruction at a time, exactly as the translated C would,
+   and the game goes on. The address goes into native_learned.txt all the same, so the launcher builds it in
+   (fast, as C) the next time. Calls into known code go to the translated functions; it returns at the blr. */
+static uint32_t it_learned[512]; static unsigned it_learned_n;  /* already written to native_learned.txt */
+extern const uint32_t g_save_ctx_fns[];
+static int it_save_ctx(uint32_t t) { for (int i = 0; g_save_ctx_fns[i]; i++) if (g_save_ctx_fns[i] == t) return 1; return 0; }
+static inline int it_cond(CPUContext *ctx, uint32_t bo, uint32_t bi)
+{
+    int ok = 1;
+    if (!(bo & 4)) { ctx->ctr--; ok = (bo & 2) ? ctx->ctr == 0 : ctx->ctr != 0; }
+    if (!(bo & 0x10)) { const int bit = CR_GET(ctx, bi); ok = ok && ((bo & 8) ? bit : !bit); }
+    return ok;
+}
+static inline uint32_t it_mask(uint32_t mb, uint32_t me)
+{
+    uint32_t m = 0, i = mb;
+    for (;;) { m |= 1u << (31 - i); if (i == me) return m; i = (i + 1) & 31; }
+}
+#define ITR(n) ctx->r[n]
+#define ITF(n) ctx->f[n]
+#define ITP(n) ctx->ps1[n]
+#define IT_EAD(a, disp) ((a) ? ITR(a) + (uint32_t)(disp) : (uint32_t)(disp))
+#define IT_EAX(a, b) ((a) ? ITR(a) + ITR(b) : ITR(b))
+#define IT_CR0(v) (ctx->cr[0] = cmp_s((int32_t)(v), 0))
+static void it_bad(CPUContext *ctx, uint32_t pc, uint32_t w)
+{
+    char what[80];
+    snprintf(what, sizeof what, "the interpreter has no opcode %u (sub-opcode %u)", w >> 26, (w >> 1) & 0x3FF);
+    rt_unimplemented(ctx, pc, w, what);
+}
+/* Leaves through a jump: to known code (a tail call: run it, then return), or on here (inside the new code). */
+#define IT_JUMP(t) do { const uint32_t t_ = (t); \
+        if (!(t_ >= start && t_ <= pc) && rt_lookup_fn(t_)) { call_indirect(ctx, t_); return; } \
+        if (t_ <= pc) RT_POLL(ctx); pc = t_; goto next; } while (0)
+static void rt_interpret(CPUContext *ctx, uint32_t start)
+{
+    uint32_t pc = start;
+    TRACE_FN(start);
+    RT_POLL(ctx);
+    it_runs++;
+    for (;;) {
+        const uint32_t w = MEM_READ32(pc);
+        const uint32_t op = w >> 26, d = (w >> 21) & 31, a = (w >> 16) & 31, b = (w >> 11) & 31;
+        const uint32_t uimm = w & 0xFFFF, rc = w & 1, nxt = pc + 4;
+        const int32_t simm = (int16_t)(w & 0xFFFF);
+        g_pc = pc;
+        it_instr++;
+        switch (op) {
+        case 18: case 16: {
+            uint32_t t;
+            if (op == 18) { int32_t li = (int32_t)(w & 0x03FFFFFC); if (li & 0x02000000) li -= 0x04000000; t = (w & 2) ? (uint32_t)li : pc + (uint32_t)li; }
+            else { const int32_t bd = (int16_t)(w & 0xFFFC); t = (w & 2) ? (uint32_t)bd : pc + (uint32_t)bd; }
+            if (op == 16 && !it_cond(ctx, d, a)) break;
+            if (w & 1) {
+                ctx->lr = nxt;
+                if (op == 18 && it_save_ctx(t)) {
+                    volatile uint32_t resume = nxt;
+                    if (!RT_SETJMP(rt_savepoint(ctx, ctx->r[3], nxt))) call_indirect(ctx, t);
+                    pc = resume; continue;
+                }
+                call_indirect(ctx, t);
+                break;
+            }
+            IT_JUMP(t);
+        }
+        case 19: {
+            const uint32_t xo = (w >> 1) & 0x3FF;
+            if (xo == 16 || xo == 528) {
+                if (!it_cond(ctx, d, a)) break;
+                if (xo == 16) {
+                    if (w & 1) { const uint32_t t = ctx->lr; ctx->lr = nxt; call_indirect(ctx, t); break; }
+                    return;                                                     /* blr */
+                }
+                if (w & 1) { ctx->lr = nxt; call_indirect(ctx, ctx->ctr); break; }
+                IT_JUMP(ctx->ctr);
+            }
+            if (xo == 50) { const uint32_t t = rt_rfi(ctx); if (t == ctx->lr) return; call_indirect(ctx, t); return; }
+            if (xo == 150) break;                                               /* isync */
+            if (xo == 0) { ctx->cr[d >> 2] = ctx->cr[a >> 2]; break; }          /* mcrf */
+            {
+                const int x = CR_GET(ctx, a), y = CR_GET(ctx, b);
+                int v;
+                switch (xo) {
+                case 257: v = x & y; break;  case 449: v = x | y; break;  case 193: v = x ^ y; break;
+                case 33: v = !(x | y); break;  case 289: v = !(x ^ y); break;
+                case 129: v = x & !y; break;  case 417: v = x | !y; break;  case 225: v = !(x & y); break;
+                default: it_bad(ctx, pc, w); return;
+                }
+                CR_SET(ctx, d, v);
+            }
+            break;
+        }
+        case 14: ITR(d) = a ? ITR(a) + (uint32_t)simm : (uint32_t)simm; break;
+        case 15: ITR(d) = a ? ITR(a) + (uimm << 16) : uimm << 16; break;
+        case 12: case 13: ITR(d) = add_carry(ctx, ITR(a), (uint32_t)simm, 0); if (op == 13) IT_CR0(ITR(d)); break;
+        case 8: ITR(d) = add_carry(ctx, ~ITR(a), (uint32_t)simm, 1); break;
+        case 7: ITR(d) = ITR(a) * (uint32_t)simm; break;
+        case 10: ctx->cr[d >> 2] = cmp_u(ITR(a), uimm); break;
+        case 11: ctx->cr[d >> 2] = cmp_s((int32_t)ITR(a), simm); break;
+        case 24: ITR(a) = ITR(d) | uimm; break;
+        case 25: ITR(a) = ITR(d) | (uimm << 16); break;
+        case 26: ITR(a) = ITR(d) ^ uimm; break;
+        case 27: ITR(a) = ITR(d) ^ (uimm << 16); break;
+        case 28: ITR(a) = ITR(d) & uimm; IT_CR0(ITR(a)); break;
+        case 29: ITR(a) = ITR(d) & (uimm << 16); IT_CR0(ITR(a)); break;
+        case 20: case 21: case 23: {
+            const uint32_t m = it_mask((w >> 6) & 31, (w >> 1) & 31);
+            const uint32_t rot = rotl32(ITR(d), op == 23 ? (ITR(b) & 31) : b);
+            ITR(a) = op == 20 ? (rot & m) | (ITR(a) & ~m) : rot & m;
+            if (rc) IT_CR0(ITR(a));
+            break;
+        }
+        case 32: case 33: { const uint32_t ea = op == 33 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); ITR(d) = MEM_READ32(ea); if (op == 33) ITR(a) = ea; else if (d == 1 && a != 1) rt_sp_load(ctx, pc); break; }
+        case 34: case 35: { const uint32_t ea = op == 35 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); ITR(d) = MEM_READ8(ea); if (op == 35) ITR(a) = ea; break; }
+        case 40: case 41: { const uint32_t ea = op == 41 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); ITR(d) = MEM_READ16(ea); if (op == 41) ITR(a) = ea; break; }
+        case 42: case 43: { const uint32_t ea = op == 43 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); ITR(d) = (uint32_t)(int32_t)(int16_t)MEM_READ16(ea); if (op == 43) ITR(a) = ea; break; }
+        case 36: case 37: { const uint32_t ea = op == 37 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); MEM_WRITE32(ea, ITR(d)); if (op == 37) ITR(a) = ea; break; }
+        case 38: case 39: { const uint32_t ea = op == 39 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); MEM_WRITE8(ea, ITR(d)); if (op == 39) ITR(a) = ea; break; }
+        case 44: case 45: { const uint32_t ea = op == 45 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); MEM_WRITE16(ea, ITR(d)); if (op == 45) ITR(a) = ea; break; }
+        case 48: case 49: { const uint32_t ea = op == 49 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); ITF(d) = mem_read_f32(ea); ITP(d) = ITF(d); if (op == 49) ITR(a) = ea; break; }
+        case 50: case 51: { const uint32_t ea = op == 51 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); ITF(d) = mem_read_f64(ea); if (op == 51) ITR(a) = ea; break; }
+        case 52: case 53: { const uint32_t ea = op == 53 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); mem_write_f32(ea, ITF(d)); if (op == 53) ITR(a) = ea; break; }
+        case 54: case 55: { const uint32_t ea = op == 55 ? ITR(a) + (uint32_t)simm : IT_EAD(a, simm); mem_write_f64(ea, ITF(d)); if (op == 55) ITR(a) = ea; break; }
+        case 56: case 57: case 60: case 61: {
+            int32_t disp = (int32_t)(w & 0xFFF); if (disp & 0x800) disp -= 0x1000;
+            const int wb = (w >> 15) & 1, i = (w >> 12) & 7;
+            const uint32_t ea = (op == 57 || op == 61) ? ITR(a) + (uint32_t)disp : IT_EAD(a, disp);
+            if (op < 60) rt_psq_load(ctx, (int)d, ea, wb, i); else rt_psq_store(ctx, (int)d, ea, wb, i);
+            if (op == 57 || op == 61) ITR(a) = ea;
+            break;
+        }
+        case 46: { uint32_t ea = IT_EAD(a, simm); for (uint32_t i = d; i < 32; i++, ea += 4) ITR(i) = MEM_READ32(ea); break; }
+        case 47: { uint32_t ea = IT_EAD(a, simm); for (uint32_t i = d; i < 32; i++, ea += 4) MEM_WRITE32(ea, ITR(i)); break; }
+        case 17: rt_syscall(ctx); break;
+        case 4: {                                                               /* paired singles */
+            const uint32_t xo5 = (w >> 1) & 0x1F, xo6 = (w >> 1) & 0x3F, xo10 = (w >> 1) & 0x3FF, c = (w >> 6) & 31;
+            const double a0 = ITF(a), a1 = ITP(a), b0 = ITF(b), b1 = ITP(b), c0 = ITF(c), c1 = ITP(c);
+            double t0, t1;
+            switch (xo5) {
+            case 18: t0 = (double)((float)a0 / (float)b0); t1 = (double)((float)a1 / (float)b1); goto ps_out;
+            case 20: t0 = (double)((float)a0 - (float)b0); t1 = (double)((float)a1 - (float)b1); goto ps_out;
+            case 21: t0 = (double)((float)a0 + (float)b0); t1 = (double)((float)a1 + (float)b1); goto ps_out;
+            case 23: t0 = a0 >= 0.0 ? c0 : b0; t1 = a1 >= 0.0 ? c1 : b1; goto ps_out;
+            case 24: t0 = (double)(float)(1.0 / b0); t1 = (double)(float)(1.0 / b1); goto ps_out;
+            case 25: t0 = (double)((float)a0 * (float)c0); t1 = (double)((float)a1 * (float)c1); goto ps_out;
+            case 26: t0 = (double)(float)(1.0 / sqrt(b0)); t1 = (double)(float)(1.0 / sqrt(b1)); goto ps_out;
+            case 28: t0 = (double)MSUBS_F(a0, c0, b0); t1 = (double)MSUBS_F(a1, c1, b1); goto ps_out;
+            case 29: t0 = (double)MADDS_F(a0, c0, b0); t1 = (double)MADDS_F(a1, c1, b1); goto ps_out;
+            case 30: t0 = (double)NMSUBS_F(a0, c0, b0); t1 = (double)NMSUBS_F(a1, c1, b1); goto ps_out;
+            case 31: t0 = (double)NMADDS_F(a0, c0, b0); t1 = (double)NMADDS_F(a1, c1, b1); goto ps_out;
+            case 10: t0 = (double)(float)(a0 + b1); t1 = (double)(float)c1; goto ps_out;
+            case 11: t0 = (double)(float)c0; t1 = (double)(float)(a0 + b1); goto ps_out;
+            case 12: t0 = (double)((float)a0 * (float)c0); t1 = (double)((float)a1 * (float)c0); goto ps_out;
+            case 13: t0 = (double)((float)a0 * (float)c1); t1 = (double)((float)a1 * (float)c1); goto ps_out;
+            case 14: t0 = (double)MADDS_F(a0, c0, b0); t1 = (double)MADDS_F(a1, c0, b1); goto ps_out;
+            case 15: t0 = (double)MADDS_F(a0, c1, b0); t1 = (double)MADDS_F(a1, c1, b1); goto ps_out;
+            default: break;
+            }
+            if (xo6 == 6 || xo6 == 7 || xo6 == 38 || xo6 == 39) {
+                const int wb = (w >> 10) & 1, i = (w >> 7) & 7;
+                const uint32_t ea = (xo6 >= 38) ? ITR(a) + ITR(b) : IT_EAX(a, b);
+                if (xo6 == 6 || xo6 == 38) rt_psq_load(ctx, (int)d, ea, wb, i); else rt_psq_store(ctx, (int)d, ea, wb, i);
+                if (xo6 >= 38) ITR(a) = ea;
+                break;
+            }
+            switch (xo10) {
+            case 40: t0 = -b0; t1 = -b1; goto ps_out;
+            case 72: t0 = b0; t1 = b1; goto ps_out;
+            case 136: t0 = -fabs(b0); t1 = -fabs(b1); goto ps_out;
+            case 264: t0 = fabs(b0); t1 = fabs(b1); goto ps_out;
+            case 528: t0 = a0; t1 = b0; goto ps_out;
+            case 560: t0 = a0; t1 = b1; goto ps_out;
+            case 592: t0 = a1; t1 = b0; goto ps_out;
+            case 624: t0 = a1; t1 = b1; goto ps_out;
+            case 0: case 32: ctx->cr[d >> 2] = fcmp(a0, b0); break;
+            case 64: case 96: ctx->cr[d >> 2] = fcmp(a1, b1); break;
+            case 1014: mem_clear(IT_EAX(a, b) & ~31u, 32); break;
+            default: it_bad(ctx, pc, w); return;
+            }
+            break;
+        ps_out:
+            ITF(d) = t0; ITP(d) = t1;
+            break;
+        }
+        case 59: case 63: {
+            const uint32_t xo10 = (w >> 1) & 0x3FF, xo5 = (w >> 1) & 0x1F, c = (w >> 6) & 31;
+            if (op == 63) {
+                int done = 1;
+                switch (xo10) {
+                case 72: ITF(d) = ITF(b); break;
+                case 40: ITF(d) = -ITF(b); break;
+                case 264: ITF(d) = fabs(ITF(b)); break;
+                case 136: ITF(d) = -fabs(ITF(b)); break;
+                case 12: ITF(d) = ITP(d) = (double)(float)ITF(b); break;
+                case 14: ITF(d) = fctiw(ITF(b)); break;
+                case 15: ITF(d) = fctiwz(ITF(b)); break;
+                case 583: ITF(d) = 0.0; break;                                   /* mffs: FPSCR not tracked */
+                case 711: case 70: case 38: case 134: break;                     /* mtfsf, mtfsb0/1, mtfsfi */
+                case 0: case 32: ctx->cr[d >> 2] = fcmp(ITF(a), ITF(b)); break;
+                default: done = 0;
+                }
+                if (done) break;
+            }
+            {
+                const double fa = ITF(a), fb = ITF(b), fc = ITF(c);
+                double v;
+                if (op == 59 && xo5 >= 28 && xo5 <= 31) {
+                    v = xo5 == 28 ? MSUBS(fa, fc, fb) : xo5 == 29 ? MADDS(fa, fc, fb) : xo5 == 30 ? NMSUBS(fa, fc, fb) : NMADDS(fa, fc, fb);
+                    ITF(d) = ITP(d) = v;
+                    break;
+                }
+                switch (xo5) {
+                case 21: v = fa + fb; break;  case 20: v = fa - fb; break;  case 25: v = fa * fc; break;  case 18: v = fa / fb; break;
+                case 29: v = fa * fc + fb; break;  case 28: v = fa * fc - fb; break;
+                case 31: v = -(fa * fc + fb); break;  case 30: v = -(fa * fc - fb); break;
+                case 23: v = fa >= 0.0 ? fc : fb; break;  case 24: v = 1.0 / fb; break;  case 26: v = 1.0 / sqrt(fb); break;
+                default: it_bad(ctx, pc, w); return;
+                }
+                if (op == 59) ITF(d) = ITP(d) = (double)(float)v; else ITF(d) = v;
+            }
+            break;
+        }
+        case 31: {
+            const uint32_t xo = (w >> 1) & 0x3FF, x9 = xo & 0x1FF;
+            if (xo == 20) { const uint32_t ea = IT_EAX(a, b); g_reservation_addr = ea & 0x3FFFFFFFu; g_reservation_valid = 1; ITR(d) = MEM_READ32(ea); break; }
+            if (xo == 150) {
+                const uint32_t ea = IT_EAX(a, b); const int ok = g_reservation_valid && g_reservation_addr == (ea & 0x3FFFFFFFu);
+                g_reservation_valid = 0; if (ok) MEM_WRITE32(ea, ITR(d));
+                ctx->cr[0] = (uint8_t)((ok ? CR_EQ : 0) | ((ctx->xer >> 31) & 1u));
+                break;
+            }
+            switch (x9) {                                                       /* carry arithmetic */
+            case 10: ITR(d) = add_carry(ctx, ITR(a), ITR(b), 0); goto c_rc;
+            case 138: ITR(d) = add_carry(ctx, ITR(a), ITR(b), get_ca(ctx)); goto c_rc;
+            case 202: ITR(d) = add_carry(ctx, ITR(a), 0, get_ca(ctx)); goto c_rc;
+            case 234: ITR(d) = add_carry(ctx, ITR(a), 0xFFFFFFFFu, get_ca(ctx)); goto c_rc;
+            case 8: ITR(d) = add_carry(ctx, ~ITR(a), ITR(b), 1); goto c_rc;
+            case 136: ITR(d) = add_carry(ctx, ~ITR(a), ITR(b), get_ca(ctx)); goto c_rc;
+            case 200: ITR(d) = add_carry(ctx, ~ITR(a), 0, get_ca(ctx)); goto c_rc;
+            case 232: ITR(d) = add_carry(ctx, ~ITR(a), 0xFFFFFFFFu, get_ca(ctx)); goto c_rc;
+            default: break;
+            c_rc: if (rc) IT_CR0(ITR(d));
+                goto next_pc;
+            }
+            switch (xo) {                                                       /* loads and stores */
+            case 55: case 119: case 311: case 375: case 183: case 247: case 439: case 567: case 631: case 695: case 759: {
+                const uint32_t ea = ITR(a) + ITR(b);
+                switch (xo) {
+                case 55: ITR(d) = MEM_READ32(ea); break;  case 119: ITR(d) = MEM_READ8(ea); break;
+                case 311: ITR(d) = MEM_READ16(ea); break;  case 375: ITR(d) = (uint32_t)(int32_t)(int16_t)MEM_READ16(ea); break;
+                case 183: MEM_WRITE32(ea, ITR(d)); break;  case 247: MEM_WRITE8(ea, ITR(d)); break;  case 439: MEM_WRITE16(ea, ITR(d)); break;
+                case 567: ITF(d) = mem_read_f32(ea); ITP(d) = ITF(d); break;  case 631: ITF(d) = mem_read_f64(ea); break;
+                case 695: mem_write_f32(ea, ITF(d)); break;  default: mem_write_f64(ea, ITF(d)); break;
+                }
+                ITR(a) = ea;
+                goto next_pc;
+            }
+            case 534: ITR(d) = bswap32(MEM_READ32(IT_EAX(a, b))); goto next_pc;
+            case 790: ITR(d) = bswap16(MEM_READ16(IT_EAX(a, b))); goto next_pc;
+            case 662: MEM_WRITE32(IT_EAX(a, b), bswap32(ITR(d))); goto next_pc;
+            case 918: MEM_WRITE16(IT_EAX(a, b), bswap16(ITR(d))); goto next_pc;
+            case 983: MEM_WRITE32(IT_EAX(a, b), (uint32_t)double_bits(ITF(d))); goto next_pc;
+            case 144: { const uint32_t crm = (w >> 12) & 0xFF; for (int i = 0; i < 8; i++) if (crm & (0x80u >> i)) ctx->cr[i] = (uint8_t)((ITR(d) >> (28 - 4 * i)) & 0xF); goto next_pc; }
+            case 597: rt_lswi(ctx, (int)d, a ? ITR(a) : 0u, b ? (int)b : 32); goto next_pc;
+            case 725: rt_stswi(ctx, (int)d, a ? ITR(a) : 0u, b ? (int)b : 32); goto next_pc;
+            case 512: ctx->cr[d >> 2] = (uint8_t)(ctx->xer >> 28); ctx->xer &= 0x0FFFFFFFu; goto next_pc;
+            default: break;
+            }
+            switch (x9) {                                                       /* arithmetic */
+            case 266: ITR(d) = ITR(a) + ITR(b); goto a_rc;
+            case 40: ITR(d) = ITR(b) - ITR(a); goto a_rc;
+            case 104: ITR(d) = 0u - ITR(a); goto a_rc;
+            case 235: ITR(d) = ITR(a) * ITR(b); goto a_rc;
+            case 75: ITR(d) = (uint32_t)(((int64_t)(int32_t)ITR(a) * (int32_t)ITR(b)) >> 32); goto a_rc;
+            case 11: ITR(d) = (uint32_t)(((uint64_t)ITR(a) * ITR(b)) >> 32); goto a_rc;
+            case 491: ITR(d) = div_s(ITR(a), ITR(b)); goto a_rc;
+            case 459: ITR(d) = ITR(b) ? ITR(a) / ITR(b) : 0; goto a_rc;
+            default: break;
+            a_rc: if (rc) IT_CR0(ITR(d));
+                goto next_pc;
+            }
+            {                                                                   /* logic and shifts: rA = f(rS, rB) */
+                const uint32_t s = ITR(d), rb = ITR(b);
+                uint32_t v;
+                int logic = 1;
+                switch (xo) {
+                case 28: v = s & rb; break;  case 60: v = s & ~rb; break;  case 444: v = s | rb; break;  case 412: v = s | ~rb; break;
+                case 124: v = ~(s | rb); break;  case 316: v = s ^ rb; break;  case 284: v = ~(s ^ rb); break;  case 476: v = ~(s & rb); break;
+                case 24: v = (rb & 0x20) ? 0 : s << (rb & 0x1F); break;
+                case 536: v = (rb & 0x20) ? 0 : s >> (rb & 0x1F); break;
+                case 792: v = sra_carry(ctx, s, rb & 0x3F); break;
+                case 824: v = sra_carry(ctx, s, b); break;
+                case 922: v = (uint32_t)(int32_t)(int16_t)s; break;
+                case 954: v = (uint32_t)(int32_t)(int8_t)s; break;
+                case 26: v = clz32(s); break;
+                default: logic = 0; v = 0;
+                }
+                if (logic) { ITR(a) = v; if (rc) IT_CR0(v); goto next_pc; }
+            }
+            switch (xo) {
+            case 0: ctx->cr[d >> 2] = cmp_s((int32_t)ITR(a), (int32_t)ITR(b)); break;
+            case 32: ctx->cr[d >> 2] = cmp_u(ITR(a), ITR(b)); break;
+            case 23: ITR(d) = MEM_READ32(IT_EAX(a, b)); break;
+            case 87: ITR(d) = MEM_READ8(IT_EAX(a, b)); break;
+            case 279: ITR(d) = MEM_READ16(IT_EAX(a, b)); break;
+            case 343: ITR(d) = (uint32_t)(int32_t)(int16_t)MEM_READ16(IT_EAX(a, b)); break;
+            case 151: MEM_WRITE32(IT_EAX(a, b), ITR(d)); break;
+            case 215: MEM_WRITE8(IT_EAX(a, b), ITR(d)); break;
+            case 407: MEM_WRITE16(IT_EAX(a, b), ITR(d)); break;
+            case 535: ITF(d) = mem_read_f32(IT_EAX(a, b)); ITP(d) = ITF(d); break;
+            case 599: ITF(d) = mem_read_f64(IT_EAX(a, b)); break;
+            case 663: mem_write_f32(IT_EAX(a, b), ITF(d)); break;
+            case 727: mem_write_f64(IT_EAX(a, b), ITF(d)); break;
+            case 339: case 467: {
+                const int spr = (int)(a | (b << 5));
+                uint32_t *reg = spr == 8 ? &ctx->lr : spr == 9 ? &ctx->ctr : spr == 1 ? &ctx->xer : NULL;
+                if (xo == 339) ITR(d) = reg ? *reg : rt_mfspr(ctx, spr);
+                else if (reg) *reg = ITR(d); else rt_mtspr(ctx, spr, ITR(d));
+                break;
+            }
+            case 83: ITR(d) = ctx->msr; break;
+            case 146: ctx->msr = ITR(d); break;
+            case 371: ITR(d) = rt_mftb((int)(a | (b << 5))); break;
+            case 19: ITR(d) = CR_PACK(ctx); break;
+            case 1014: mem_clear(IT_EAX(a, b) & ~31u, 32); break;
+            case 86: case 54: case 470: case 246: case 278: case 982: case 598: case 854: break;   /* cache control, sync */
+            default: it_bad(ctx, pc, w); return;
+            }
+            break;
+        }
+        default:
+            it_bad(ctx, pc, w);
+            return;
+        }
+    next_pc:
+        pc = nxt;
+    next:;
+    }
+}
+
 void rt_missing_function(CPUContext *ctx, uint32_t addr)
 {
-    (void)ctx;
-    const char *mod = module_save(addr);
-    g_exit_code = LEARN_CODE;                         /* the launcher: build it in and start again */
-    FILE *f = fopen(g_learned_path, "a");          /* the launcher adds these and rebuilds */
-    if (f) { fprintf(f, "%08X\n", addr); fclose(f); }
-    uint32_t before = (addr & 0x80000000u) && !IS_HW(addr - 4) ? MEM_READ32(addr - 4) : 0;
-    int after_call = (before >> 26) == 18 && (before & 1);
-    rt_stop("the game jumped to %08X, which isn't a known function start.\n"
-            "It was saved to native_learned.txt; the launcher adds it and rebuilds by itself.%s%s", addr,
-            after_call ? "\nThat address comes right after a call, so it is a return point: the game\n"
-                         "switched threads or jumped back to a saved spot (threads milestone)." : "", mod);
+    unsigned k;
+    for (k = 0; k < it_learned_n && it_learned[k] != addr; k++) {}
+    if (k == it_learned_n) {                              /* new this session: saved for the next build */
+        const char *mod = module_save(addr);
+        (void)mod;
+        FILE *f = fopen(g_learned_path, "a");
+        if (f) { fprintf(f, "%08X\n", addr); fclose(f); }
+        if (it_learned_n < 512) it_learned[it_learned_n++] = addr;
+        if (it_n < 64) it_addr[it_n++] = addr;
+    }
+    if ((addr & 3) || !ram_ok(addr, 4)) {                 /* not code at all: stop as before */
+        g_exit_code = LEARN_CODE;
+        rt_stop("the game jumped to %08X, which isn't code.\nIt was saved to native_learned.txt.", addr);
+    }
+    rt_interpret(ctx, addr);
 }
 
 /* ---- The program itself crashed on this PC (bad memory access and so on): write the report all the same. */

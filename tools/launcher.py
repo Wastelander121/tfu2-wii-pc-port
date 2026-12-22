@@ -1,4 +1,4 @@
-"""PC launcher for the native ports (TFU2 and Lightsaber Duels): builds the game from its own main.dol
+r"""PC launcher for the native ports (TFU2 and Lightsaber Duels): builds the game from its own main.dol
 and keeps learning. When the game reaches code that wasn't translated yet, it saves the address
 (native_learned.txt) or the loaded code (native_modules) and closes; the launcher translates that too,
 builds, and starts the game again. A newer translator in the update folder is built in the same way.
@@ -10,6 +10,11 @@ From the source: put the update folder next to the extracted disc (sys/main.dol)
   --build    only build
   --clean    build everything again from scratch
   (--native and --auto, the old launcher's switches the start menu uses, mean --play)
+
+Testing from the repository: put the path of your extracted disc (the folder with sys\main.dol, or the one with
+DATA in it) in disc_path.txt in the repository's own folder, and run  python tools\launcher.py  from there. The
+translator is the repository's dol2c.py, and the build, the game exe and everything it writes (native_*.txt,
+native_modules, the report) stay in the repository folder. The disc itself is only read.
 """
 import concurrent.futures as cf
 import hashlib
@@ -68,9 +73,35 @@ def find_base():
              "right-click the disc > Extract Entire Disc.")
 
 
-BASE, PREFIX, EXE, NAME = find_base()
+def find_repo():
+    """Testing from the repository: tools/launcher.py with dol2c.py and disc_path.txt one folder up.
+    Returns (repo folder, disc folder with sys/main.dol) or None."""
+    if getattr(sys, "frozen", False):
+        return None
+    repo = os.path.dirname(here())
+    cfg = os.path.join(repo, "disc_path.txt")
+    if not (os.path.isfile(os.path.join(repo, "dol2c.py")) and os.path.isfile(cfg)):
+        return None
+    with open(cfg, encoding="utf-8-sig") as f:
+        lines = [l.strip().strip('"') for l in f if l.strip() and not l.lstrip().startswith("#")]
+    disc = os.environ.get("TFU2_DISC") or (lines[0] if lines else "")
+    for d in (disc, os.path.join(disc, "DATA")):
+        if d and os.path.isfile(os.path.join(d, "sys", "main.dol")):
+            return repo, os.path.abspath(d)
+    sys.exit(f"disc_path.txt says the disc is in {disc or '(nothing)'}, but there's no sys\\main.dol there (or in DATA under it).")
+
+
+REPO = find_repo()
+if REPO:   # everything is built and written in the repository; the disc is only read
+    BASE, DISC = REPO
+    PREFIX, EXE, NAME = GAMES[0]
+    UPDATE = BASE
+else:
+    BASE, PREFIX, EXE, NAME = find_base()
+    DISC, UPDATE = BASE, os.path.join(BASE, PREFIX + "_update")
 J = lambda *p: os.path.join(BASE, *p)
-TRANSLATOR, RECOMP, BUILD = J(PREFIX + "_update", "dol2c.py"), J(PREFIX + "_recomp"), J(PREFIX + "_build")
+U = lambda *p: os.path.join(UPDATE, *p)
+TRANSLATOR, RECOMP, BUILD = U("dol2c.py"), J(PREFIX + "_recomp"), J(PREFIX + "_build")
 STATE, LEARNED, MODULES = os.path.join(BUILD, "state.json"), J("native_learned.txt"), J("native_modules")
 
 
@@ -78,7 +109,7 @@ def unpack_bundled():
     """The released exe carries the translator (and TFU2's font): it puts them beside the game the first time,
     and again when the exe is a newer version than the files there. Your own newer translator stays."""
     src = bundled()
-    if not src:
+    if not src or REPO:
         return
     have, new = version_of(J(PREFIX + "_update", "VERSION.txt")), version_of(os.path.join(src, "VERSION.txt"))
     fresh = not os.path.isfile(TRANSLATOR) or (new and new > have)
@@ -138,7 +169,7 @@ def read_modules():
 
 def what_it_knows():
     """Everything the build depends on besides the C compiler: changes mean a new build."""
-    with open(J("sys", "main.dol"), "rb") as f:
+    with open(os.path.join(DISC, "sys", "main.dol"), "rb") as f:
         dol = f.read()
     with open(TRANSLATOR, "rb") as f:
         tr = f.read()
@@ -149,16 +180,16 @@ def what_it_knows():
 
 def find_zig():
     """The Zig compiler: the one the exe carries (unpacked into the update folder once), or an installed one."""
-    mine = J(PREFIX + "_update", "zig", "zig.exe")
-    packed = J(PREFIX + "_update", "zig.zip")
+    mine = U("zig", "zig.exe")
+    packed = U("zig.zip")
     if os.path.isfile(packed):
         say("Unpacking the Zig compiler that came with the exe (once, about a minute)...")
-        tmp = J(PREFIX + "_update", "zig.unpacking")
+        tmp = U("zig.unpacking")
         shutil.rmtree(tmp, ignore_errors=True)
         with zipfile.ZipFile(packed) as z:
             z.extractall(tmp)
-        shutil.rmtree(J(PREFIX + "_update", "zig"), ignore_errors=True)
-        os.replace(tmp, J(PREFIX + "_update", "zig"))
+        shutil.rmtree(U("zig"), ignore_errors=True)
+        os.replace(tmp, U("zig"))
         os.remove(packed)
     if os.path.isfile(mine):
         return mine
@@ -277,6 +308,10 @@ def build(clean=False):
         return True
     say("3/3 Linking...")
     new = exe[:-4] + ".new.exe"
+    try:
+        os.remove(new[:-4] + ".pdb")        # (a name for the last build's debug file, see below)
+    except OSError:
+        pass
     objfiles = sorted(os.path.join(BUILD, c[:-2] + ".o") for c in sources)
     p = subprocess.run([zig, "cc", *LINKFLAGS, *objfiles, "-o", new], capture_output=True, text=True, creationflags=BELOW_NORMAL)
     if p.returncode:
@@ -288,6 +323,10 @@ def build(clean=False):
             pdb = new[:-4] + ".pdb"
             if os.path.isfile(pdb):
                 os.replace(pdb, exe[:-4] + ".pdb")
+                try:                        # the exe names its debug file by the name it was built under: keep that name
+                    os.link(exe[:-4] + ".pdb", pdb)   # too (a second name, no copy), so crash and freeze reports get names
+                except OSError:
+                    pass
             break
         except OSError:
             if i == 0:
@@ -324,11 +363,17 @@ def play(args):
         say(f"\n=== {NAME} ===" + (f"  (learning round {rounds})" if rounds else ""))
         env = dict(os.environ, NATIVE_LAUNCHER="1")
         try:
-            code = subprocess.run([J(EXE), *args], cwd=BASE, env=env).returncode
+            code = subprocess.run([J(EXE), *([DISC] if REPO else []), *args], cwd=BASE, env=env).returncode
         except KeyboardInterrupt:
             return 0
         code &= 0xFFFFFFFF
         learned_now = (read_learned(), [m[2] for m in read_modules()]) != before
+        if learned_now and code != LEARN_CODE and (code in (0, 0xC000013A) or closed_by_you()):
+            # New code was found while you played: the game ran it at once (the interpreter) and went on.
+            # Build it in now, for next time, and don't start the game again: you closed it.
+            say("\n=== The game found new code while you played (it ran it as it went). Building it in for next time ===")
+            build()
+            return 0
         if learned_now or code == LEARN_CODE:
             rounds += 1
             say(f"\n=== The game reached code that wasn't known yet. Adding it and building again (round {rounds}) ===")
@@ -349,7 +394,7 @@ def main(argv):
     os.system("")                              # ANSI on in the Windows console
     if os.name == "nt":
         os.system(f"title {PREFIX} launcher")
-    say(f"{NAME} - native PC port  (folder {BASE})\n")
+    say(f"{NAME} - native PC port  (folder {BASE})" + (f"\n  testing from the repository, disc read from {DISC}" if REPO else "") + "\n")
     try:
         unpack_bundled()
         if "--build" in argv:
