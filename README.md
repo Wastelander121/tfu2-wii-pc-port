@@ -29,7 +29,7 @@ The launcher builds the game and starts it, and builds again by itself whenever 
 
 ## Features
 
-- Keyboard and mouse, and controllers with PlayStation-style button prompts. Force powers use a layout like The Force Unleashed on PS2, with one button per power.
+- Keyboard and mouse, and controllers with PlayStation-style button prompts. The controller layout is like the Xbox 360 version, with a button for each Force power.
 - Duel bots: virtual Wii Remotes 2 to 4, played by the runtime in multiplayer (`native_bots.txt` sets how many and which characters).
 - A texture pack folder for replacement textures, and an in-game help bar.
 
@@ -57,6 +57,7 @@ sharpening. The pack is made from the game's data: keep it to yourself, and don'
 
 ## Credits
 
+- **Wastelander121**: working saves and movies, the Xbox 360 style controller layout, and the launcher's logo, help bar and debug menu settings, from the fork https://github.com/Wastelander121/tfu2-wii-pc-port
 - The launcher window's layout (side bar, LAUNCH button, controller hints) and the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y version
   numbers follow **xbenjames**' Star Wars Battlefront III PC port: https://github.com/xbenjames/SWBF3-PC
   No code from it is used here.

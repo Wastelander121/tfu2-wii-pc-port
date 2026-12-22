@@ -3,10 +3,37 @@
 Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0). Each release raises the last number
 (0.1.1, 0.1.2 ...); the middle one goes up only for a big step (0.2.0).
 
-## Next (not released yet)
+## 0.1.2
 
-- Nothing to install any more: the exe carries the Zig C compiler (MIT licence, ZIG_LICENSE.txt beside it) and
-  unpacks it once into TFU2PC_update\zig. "winget install zig.zig" isn't needed. The exe is about 85 MB now.
+**Fixes**
+- The black picture is fixed: in about one start of four the game's first graphics commands were lost, and the picture
+  stayed black for the whole run. 0.1.0 and 0.1.1 most likely have this fault.
+- Saves work: the game's save folder is made, as the Wii does. (by Wastelander121)
+- Movies play right, and thin triangles on faces are drawn. (by Wastelander121)
+- Texture packs keep loading after a video has played.
+
+**Controls**
+- A new controller layout like the Xbox 360 version: every button starts its Force power directly, and quick-time
+  prompts take any button. The help bar shows the new buttons. (layout by Wastelander121)
+
+**Multiplayer**
+- All eight characters are open, and the arenas use the same unlock. It works in memory only: your saves aren't changed.
+- Duel bots pick their own character (random: a new roll every time) and fight. You choose first. They are off unless
+  you switch them on in the launcher's Settings.
+
+**Launcher**
+- New settings: company logos at the start (play / skip), help bar in the game (show / hide), and the developer menu.
+  (by Wastelander121)
+
+**Tools**
+- tools/hdpack.py makes an HD texture pack from your own copy of the game, on your own PC. See README.md.
+
+**Install**
+- Nothing to install any more: the exe carries the Zig C compiler (MIT licence, ZIG_LICENSE.txt) and unpacks it once
+  into TFU2PC_update\zig. "winget install zig.zig" isn't needed. The exe is about 85 MB now.
+
+**Not checked yet**
+- Whether every arena is open on the arena page.
 
 ## 0.1.1
 

@@ -23,17 +23,21 @@ VERSION: the version is in VERSION.txt (TFU2PC_update\VERSION.txt once it runs).
 version. A newer TFU2PC.exe puts its newer translator in by itself the next time you start it.
 
 CONTROLS: keyboard and mouse, or a controller. F1 shows and hides the help bar with your buttons, and the console
-window lists all keys when the game starts. With a PlayStation controller the game's prompts show PlayStation buttons. Force powers are laid out like The Force Unleashed on PS2: one button per power.
+window lists all keys when the game starts. The controller layout is like the Xbox 360 version (Xbox / PlayStation):
+  A / Cross = jump           X / Square = attack        B / Circle = Force push      Y / Triangle = lightning
+  RT / R2 = grip             LT / L2 = block            LB / L1 = dash               right stick = camera
+  LT + X / L2 + Square = saber throw     LT + B / L2 + Circle = repulse     LT + Y / L2 + Triangle = mind trick
 
-DUEL BOTS (experimental): in multiplayer, Wii Remotes 2 to 4 can be played by the PC. native_bots.txt (made the first time) sets how
-many bots join (0 to 3). The character: line (random, or vader, kota ... one per bot) is experimental: the bots don't
-pick their characters on the select screen yet.
+DUEL BOTS: in multiplayer, Wii Remotes 2 to 4 can be played by the PC. Choose how many (none to 3) in the launcher's
+Settings. They pick random characters; for fixed ones, write names in the character: line of native_bots.txt
+(vader, kota ... one per bot).
 
 FILES IT MAKES next to the game: TFU2PC_update (the translator), TFU2PC_recomp and TFU2PC_build (the translated code and
 the build), TFU2Native.exe, TFU2PC_saves, native_*.txt (settings and reports; native_report.txt says what happened in the
 last run). The game files themselves are never changed.
 
-CREDITS: the launcher window's look (side bar, LAUNCH button, controller hints), the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y
+CREDITS: Wastelander121 (github.com/Wastelander121/tfu2-wii-pc-port) made the saves and movies work, and made the Xbox 360
+controller layout and the launcher's logo, help bar and debug menu settings. The launcher window's look (side bar, LAUNCH button, controller hints), the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y
 version numbers follow xbenjames' Star Wars Battlefront III PC port (github.com/xbenjames/SWBF3-PC); no code from it is
 used. Thanks also to the Dolphin emulator project (for TFU2PC_font_western.bin and the Wii hardware notes), Zig (the C compiler the exe carries, MIT licence: ZIG_LICENSE.txt) and PyInstaller.
 
