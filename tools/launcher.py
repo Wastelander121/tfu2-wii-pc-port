@@ -73,22 +73,75 @@ def find_base():
              "right-click the disc > Extract Entire Disc.")
 
 
+def disc_in(d):
+    """The folder with sys/main.dol: d itself or DATA under it (None if neither)."""
+    for x in (d, os.path.join(d, "DATA")) if d else ():
+        if os.path.isfile(os.path.join(x, "sys", "main.dol")):
+            return os.path.abspath(x)
+    return None
+
+
+def ask_disc(cfg, why):
+    """Ask where the game is (a folder picker, or typed in the console if that can't open), check it holds
+    sys/main.dol, write it to disc_path.txt and return it. Cancelling ends the launcher."""
+    print(why)
+    title = "Where is The Force Unleashed II installed? (the folder with sys\\main.dol, or the one with DATA in it)"
+    while True:
+        d = None
+        try:
+            import tkinter
+            from tkinter import filedialog, messagebox
+            root = tkinter.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            d = filedialog.askdirectory(parent=root, title=title, mustexist=True)
+            if not d:
+                root.destroy()
+                sys.exit("No game folder chosen.")
+            found = disc_in(os.path.normpath(d))
+            if not found:
+                again = messagebox.askretrycancel("Game not found", f"There's no sys\\main.dol in\n{os.path.normpath(d)}\n"
+                                                  "(or in a DATA folder inside it).\n\nChoose another folder?", parent=root)
+                root.destroy()
+                if not again:
+                    sys.exit("No game folder chosen.")
+                continue
+            root.destroy()
+        except Exception as e:   # no window possible: ask in the console instead
+            print(f"  (couldn't open a folder picker: {e})")
+            d = input(title + ":\n> ").strip().strip('"')
+            if not d:
+                sys.exit("No game folder given.")
+            found = disc_in(d)
+            if not found:
+                print(f"  There's no sys\\main.dol in {d} (or in DATA under it). Try again, or press Enter alone to stop.")
+                continue
+        with open(cfg, "w", encoding="utf-8") as f:
+            f.write(found + "\n")
+        print(f"  Game folder saved to disc_path.txt: {found}")
+        return found
+
+
 def find_repo():
-    """Testing from the repository: tools/launcher.py with dol2c.py and disc_path.txt one folder up.
-    Returns (repo folder, disc folder with sys/main.dol) or None."""
+    """Testing from the repository: tools/launcher.py with dol2c.py one folder up, and disc_path.txt beside it
+    (asked for and written when missing or wrong). Returns (repo folder, disc folder with sys/main.dol) or None."""
     if getattr(sys, "frozen", False):
         return None
     repo = os.path.dirname(here())
     cfg = os.path.join(repo, "disc_path.txt")
-    if not (os.path.isfile(os.path.join(repo, "dol2c.py")) and os.path.isfile(cfg)):
+    if not os.path.isfile(os.path.join(repo, "dol2c.py")):
         return None
+    if os.environ.get("TFU2_DISC") and disc_in(os.environ["TFU2_DISC"]):
+        return repo, disc_in(os.environ["TFU2_DISC"])
+    if not os.path.isfile(cfg):
+        return repo, ask_disc(cfg, "There's no disc_path.txt yet, so the launcher doesn't know where the game is.")
     with open(cfg, encoding="utf-8-sig") as f:
         lines = [l.strip().strip('"') for l in f if l.strip() and not l.lstrip().startswith("#")]
-    disc = os.environ.get("TFU2_DISC") or (lines[0] if lines else "")
-    for d in (disc, os.path.join(disc, "DATA")):
-        if d and os.path.isfile(os.path.join(d, "sys", "main.dol")):
-            return repo, os.path.abspath(d)
-    sys.exit(f"disc_path.txt says the disc is in {disc or '(nothing)'}, but there's no sys\\main.dol there (or in DATA under it).")
+    disc = lines[0] if lines else ""
+    found = disc_in(disc)
+    if found:
+        return repo, found
+    return repo, ask_disc(cfg, f"disc_path.txt says the game is in {disc or '(nothing)'}, but there's no sys\\main.dol there.")
 
 
 REPO = find_repo()
