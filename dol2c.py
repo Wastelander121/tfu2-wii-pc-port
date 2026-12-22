@@ -5611,6 +5611,7 @@ static void gx_dispatch(int x0, int y0, int w, int h)    /* a finished picture: 
 #define GX_GUARD 4000.0f                                  /* pixels: farther out, the sums along the edges lose their exactness */
 static unsigned long long gx_cut_near, gx_cut_wide;       /* (for the report) triangles cut at the nearest / farthest distance, and very wide ones */
 static int gx_clip(GxVert *poly, int np, int plane);
+static int gx_fine_now;                                   /* this draw's thin triangles are drawn finer than the Wii does (see below) */
 static void gx_tri_front(const GxVert *a, const GxVert *b, const GxVert *c)
 {
     const GxVert *in[3] = {a, b, c};
@@ -5639,7 +5640,7 @@ static void gx_tri_front(const GxVert *a, const GxVert *b, const GxVert *c)
     float fx0 = fminf(x[0], fminf(x[1], x[2])), fx1 = fmaxf(x[0], fmaxf(x[1], x[2]));
     float fy0 = fminf(y[0], fminf(y[1], y[2])), fy1 = fmaxf(y[0], fmaxf(y[1], y[2]));
     if (!(fx1 >= (float)G.x0 && fy1 >= (float)G.y0 && fx0 <= (float)G.x1 + 1 && fy0 <= (float)G.y1 + 1)) return;
-    if ((fx1 - fx0 < 1 || fy1 - fy0 < 1) && !(gpu_want && __atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE) && xf_reg[0x26] == 0)) {
+    if ((fx1 - fx0 < 1 || fy1 - fy0 < 1) && !(gpu_want && __atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE) && gx_fine_now)) {
                                                           /* (only 3D is drawn finer: flat pictures like the health bar stay exactly as the
                                                              Wii draws them - their thin edges are left out there too) */
                                                           /* small: between two pixel middles? (a little room for rounding). Not for the card:
@@ -5923,6 +5924,9 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
        the Stormtroopers were all VCD 1400 or 1E00, the room 5400 / 7E00 / 1FE00. */
     const uint32_t vlo = cp_reg[0x50] & 0x1FFFEu;
     const int skinned = TFU2_PAD && (vlo == 0x1400u || vlo == 0x1E00u) && xf_reg[0x26] == 0 && type <= 4 && n >= 12;
+    /* Thin triangles drawn finer (faces had see-through lines): TFU2 only for characters (their point format, in 3D),
+       so nothing flat - the health bar and the rest of the HUD, even when drawn with a 3D projection - is touched. */
+    gx_fine_now = xf_reg[0x26] == 0 && (!TFU2_PAD || vlo == 0x1400u || vlo == 0x1E00u);
     const int dlook = 0;   /* (was: every 3D draw noted for the report, to learn which are characters: done) */
     float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f, bvx = 0, bvy = 0, bvz = 0, bsx = 0, bsy = 0;
     int bn = 0;
