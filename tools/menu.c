@@ -4,7 +4,7 @@
    In a release this IS the exe you download (TFU2PC.exe, LightsaberDuelsPC.exe): make_release.py appends the
    builder (launcher.py packed with PyInstaller) to it. It puts that in the update folder as <prefix>_launcher.exe
    and runs it with --play when you press LAUNCH. "<exe> --play" (the game uses it when it learned code) launches
-   without showing the window. It writes the game's settings files.
+   without showing the window and comes back when the game is closed; "<exe> --build" only builds. It writes the game's settings files.
    Nothing goes to the internet: "Releases" only opens the project's GitHub page in your own browser.
    Build (make_release.py does it):
      zig cc -target x86_64-windows-gnu -O2 -municode -Wl,--subsystem,windows [-DGAME_TFU2] menu.c
@@ -745,10 +745,21 @@ static void unpack_builder(void)
     fclose(f);
 }
 
+static void game_env(void)                               /* the game reads these when it starts */
+{
+    wchar_t num[4], rs[32];
+    SetEnvironmentVariableW(L"LSD_FULL", full_sel ? L"1" : NULL);
+    _snwprintf(num, 4, L"%d", shape_sel);
+    SetEnvironmentVariableW(L"LSD_SHAPE", num);
+    _snwprintf(rs, 32, L"%dx%d", RES[res_sel].w, RES[res_sel].h); rs[31] = 0;
+    SetEnvironmentVariableW(L"LSD_RES", rs);              /* Render Resolution */
+    SetEnvironmentVariableW(L"LSD_FPS", fps60_sel ? L"60" : L"30");   /* Frame Rate */
+}
+
 static int start(void)                                   /* 1: the game is on its way */
 {
     if (game_running()) return 0;
-    wchar_t exe[1200], cmd[1400], num[4], own[1400];
+    wchar_t exe[1200], cmd[1400], own[1400];
     const DWORD ownn = GetEnvironmentVariableW(L"NATIVE_BUILDER_CMD", own, 1400);   /* opened by launcher.py: it plays (python launcher.py --play) */
     unpack_builder();
     in_dir(exe, 1200, G_UPDATE L"\\" G_BUILDER);
@@ -756,14 +767,7 @@ static int start(void)                                   /* 1: the game is on it
         MessageBoxW(wnd, L"The builder (" G_UPDATE L"\\" G_BUILDER L") is missing. Download the exe again from the Releases page.", G_TITLE, MB_ICONWARNING);
         return 0;
     }
-    /* the game reads these two when it starts */
-    SetEnvironmentVariableW(L"LSD_FULL", full_sel ? L"1" : NULL);
-    _snwprintf(num, 4, L"%d", shape_sel);
-    SetEnvironmentVariableW(L"LSD_SHAPE", num);
-    wchar_t rs[32];
-    _snwprintf(rs, 32, L"%dx%d", RES[res_sel].w, RES[res_sel].h); rs[31] = 0;
-    SetEnvironmentVariableW(L"LSD_RES", rs);              /* Render Resolution */
-    SetEnvironmentVariableW(L"LSD_FPS", fps60_sel ? L"60" : L"30");   /* Frame Rate */
+    game_env();
     if (ownn && ownn < 1400) wcscpy(cmd, own);
     else _snwprintf(cmd, 1400, L"\"%ls\" --play", exe);
     cmd[1399] = 0;
@@ -778,6 +782,47 @@ static int start(void)                                   /* 1: the game is on it
     game = pi.hProcess;
     game_code = 0;
     return 1;
+}
+
+/* For other launchers and front ends: runs the builder without the window, waits until it is done, and gives its exit
+   code. --build only builds (its text goes to whoever started this exe); --play builds, plays, and comes back when the
+   game is closed. If this exe is stopped, the builder and the game stop with it. */
+static int run_and_wait(const wchar_t *what)
+{
+    wchar_t exe[1200], cmd[1400];
+    in_dir(exe, 1200, G_UPDATE L"\\" G_BUILDER);
+    game_env();                                          /* the same settings as LAUNCH (resolution and frame rate too) */
+    _snwprintf(cmd, 1400, L"\"%ls\" %ls", exe, what);
+    cmd[1399] = 0;
+    STARTUPINFOW si = {0};
+    PROCESS_INFORMATION pi = {0};
+    si.cb = sizeof si;
+    DWORD flags = log_sel ? CREATE_NEW_CONSOLE : CREATE_NO_WINDOW, code = 1;
+    if (!wcscmp(what, L"--build")) {
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        const int piped = si.hStdOutput && si.hStdOutput != INVALID_HANDLE_VALUE && GetFileType(si.hStdOutput) != FILE_TYPE_UNKNOWN;
+        flags = CREATE_NO_WINDOW;
+        if (piped) {
+            si.dwFlags = STARTF_USESTDHANDLES;
+            SetHandleInformation(si.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+            if (si.hStdError && si.hStdError != INVALID_HANDLE_VALUE) SetHandleInformation(si.hStdError, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+            if (si.hStdInput && si.hStdInput != INVALID_HANDLE_VALUE) SetHandleInformation(si.hStdInput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        } else if (AttachConsole(ATTACH_PARENT_PROCESS)) flags = 0;       /* started in a command window: write there */
+    }
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim = {0};
+    lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (job) SetInformationJobObject(job, JobObjectExtendedLimitInformation, &lim, sizeof lim);
+    if (!CreateProcessW(exe, cmd, NULL, NULL, (si.dwFlags & STARTF_USESTDHANDLES) != 0, flags | CREATE_SUSPENDED, NULL, base, &si, &pi)) return 1;
+    if (job) AssignProcessToJobObject(job, pi.hProcess);
+    ResumeThread(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    if (!GetExitCodeProcess(pi.hProcess, &code)) code = 1;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return (int)code;
 }
 
 static int pages(void) { return HAS_CONTROLS ? 3 : 2; }
@@ -1450,7 +1495,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     load_report();
     load_build();
     unpack_builder();
-    if (args && wcsstr(args, L"--play")) { start(); return 0; }   /* the game learned code: build and play again */
+    if (args && wcsstr(args, L"--build")) return run_and_wait(L"--build");
+    if (args && wcsstr(args, L"--play")) return run_and_wait(L"--play");   /* (the game uses it too, when it learned code) */
     if (!menu_sel && !(args && args[0]) && !(GetAsyncKeyState(VK_SHIFT) & 0x8000) && start()) return 0;   /* "This launcher at every start: Skip"
                                                                                        (Shift held: the window all the same) */
     load_xinput();
