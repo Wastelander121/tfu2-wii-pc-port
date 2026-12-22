@@ -30,7 +30,7 @@ Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0)
 
 **Install**
 - Nothing to install any more: the exe carries the Zig C compiler (MIT licence, ZIG_LICENSE.txt) and unpacks it once
-  into TFU2PC_update\zig. "winget install zig.zig" isn't needed. The exe is about 85 MB now.
+  into TFU2PC_update\zig. The exe is about 85 MB now.
 
 **Not checked yet**
 - Whether every arena is open on the arena page.
