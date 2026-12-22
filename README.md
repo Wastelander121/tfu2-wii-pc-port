@@ -29,9 +29,22 @@ The launcher builds the game and starts it, and builds again by itself whenever 
 
 ## Features
 
-- Keyboard and mouse, and controllers with PlayStation-style button prompts. Force powers use a layout like The Force Unleashed on PS2, with one button per power.
+- Keyboard and mouse, and controllers with PlayStation-style button prompts. The controller layout is like the Xbox 360 version, with a button for each Force power.
 - Duel bots: virtual Wii Remotes 2 to 4, played by the runtime in multiplayer (`native_bots.txt` sets how many and which characters).
 - A texture pack folder for replacement textures, and an in-game help bar.
+
+## HD texture pack
+
+`tools/hdpack.py` makes an HD texture pack from your own copy of the game, on your own PC:
+
+1. Make the folder `TFU2PC_textures\dump` next to the game and play. Every picture the game shows is saved there once.
+2. Run `python tools/hdpack.py <the game's folder>`. It upscales the dumped pictures 4x (at most 1024 pixels a side) and puts them
+   into `TFU2PC_textures`, where the game shows them instead of its own. Video frames are left out, and so are pictures you
+   made yourself. Run it again after playing more: only new pictures are made.
+3. `python tools/hdpack.py <the game's folder> --remove` takes out only the pictures it made.
+
+It uses Real-ESRGAN (`realesrgan-ncnn-vulkan`, on the graphics card) when it finds it, and otherwise Lanczos with a light
+sharpening. The pack is made from the game's data: keep it to yourself, and don't share it or add it to this repository.
 
 ## Tools
 
@@ -39,10 +52,12 @@ The launcher builds the game and starts it, and builds again by itself whenever 
 - `tools/menu.c`: the launcher window for both ports (`-DGAME_TFU2` for this one), laid out like the Battlefront III PC
   launcher: LAUNCH, settings, duel bots, controller support. `tools/make_release.py` builds it and appends the packed
   `launcher.py` to it, so the release is one exe.
+- `tools/hdpack.py`: makes an HD texture pack (above); it is shared with the Lightsaber Duels port.
 - `tools/*.py`: helpers for button icons and texture atlases. They read pictures from your own game files and write their results only to your own folders.
 
 ## Credits
 
+- **Wastelander121**: working saves and movies, the Xbox 360 style controller layout, and the launcher's logo, help bar and debug menu settings, from the fork https://github.com/Wastelander121/tfu2-wii-pc-port
 - The launcher window's layout (side bar, LAUNCH button, controller hints) and the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y version
   numbers follow **xbenjames**' Star Wars Battlefront III PC port: https://github.com/xbenjames/SWBF3-PC
   No code from it is used here.

@@ -1099,21 +1099,27 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x80076C50: "rt_hud_qte_icon",
              0x800A6570: "rt_move_event",
              0x800B22E0: "rt_mind_event",   # the player's input events: action 33 pressed is Mind Trick (the Wii's D-pad Left)
+             0x802E81E0: "rt_sel_screen",     # the multiplayer select screen (r3) looks up which characters are open
+             0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
              0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
 QTE_SIGN = ((0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
-            (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071))
+            (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
+            (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
+QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 def hook_qte(text, start, log=print):
     head = "void fn_%08X(CPUContext *ctx)\n{" % start
     one = "void fn_%08X(CPUContext *ctx) { body_%08X(ctx, 0x%08Xu); }" % (start, start, start)
+    if one in text and start in QTE_MAY_SKIP:
+        return text.replace(one, "void fn_%08X(CPUContext *ctx) { if (%s(ctx)) return; body_%08X(ctx, 0x%08Xu); }" % (start, QTE_HOOKS[start], start, start), 1)
     if one in text:
         return text.replace(one, "void fn_%08X(CPUContext *ctx) { %s(ctx); body_%08X(ctx, 0x%08Xu); }" % (start, QTE_HOOKS[start], start, start), 1)
     if head not in text:
         log("Note: couldn't hook function %08X (quick-time prompts on buttons)" % start)
         return text
     text = text.replace(head, "static void game_%08X(CPUContext *ctx)\n{" % start, 1)
-    if start == 0x801F3DC0:                               # the video start: the hook may leave it out altogether
+    if start in QTE_MAY_SKIP:                             # the hook may leave it out altogether
         return text + "void fn_%08X(CPUContext *ctx)\n{\n    if (%s(ctx)) return;\n    game_%08X(ctx);\n}\n" % (start, QTE_HOOKS[start], start)
     return text + "void fn_%08X(CPUContext *ctx)\n{\n    %s(ctx);\n    game_%08X(ctx);\n}\n" % (start, QTE_HOOKS[start], start)
 
@@ -1473,6 +1479,8 @@ void rt_qte_input(CPUContext *ctx);
 void rt_dbg_print(CPUContext *ctx);                              /* the game's debug print (report: combat notes) */
 void rt_hud_qte_icon(CPUContext *ctx);                           /* the HUD shows a quick-time motion */
 void rt_move_event(CPUContext *ctx);
+void rt_sel_screen(CPUContext *ctx);                             /* the multiplayer select screen */
+int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
 void rt_mind_event(CPUContext *ctx);                             /* the player's input events: Mind Trick (action 33) */
 int rt_movie_start(CPUContext *ctx);                             /* a video starts: 1 = leave it out (the company logos) */                             /* the combat system matches moves to an input event */                              /* a quick-time element given an input: any counts as the right one */
 
@@ -3309,6 +3317,8 @@ static _Thread_local int gx_band_id, gx_band_n;           /* which rows this thr
 static _Thread_local unsigned long long gx_px_local;
 static int gx_nw;                                         /* drawing threads (0 = draw at once) */
 static void gx_save_screen(void);
+static volatile int gx_shot_test;                         /* test runs: a picture now (native_screen_test.bmp) */
+static void gx_save_screen_as(const char *name);
 
 __declspec(dllimport) int __stdcall QueryPerformanceCounter(long long *count);
 __declspec(dllimport) int __stdcall QueryPerformanceFrequency(long long *freq);
@@ -3387,9 +3397,23 @@ static void xf_write(uint32_t a, uint32_t v)
     if (a < 0x1000) xf_raw[a] = v;                        /* matrices and lights: read fresh for every vertex */
     else if (a < 0x1100 && xf_reg[a - 0x1000] != v) { xf_reg[a - 0x1000] = v; gx_dirty = 1; }
 }
+/* For the report: the texture matrices many draws share (30: the first one, 60: "no change", and the same for the
+   second step). In one run in four every texture was a single colour: one of them was all 0. The last loads of each. */
+static const struct { uint32_t at; const char *n; } xf_key[4] = {{30 * 4, "30"}, {60 * 4, "60"}, {0x500 + 61 * 4, "post 61"}, {0x500, "post 0"}};
+static struct { double t; uint32_t a, n, v0; uint8_t kind; } xf_ld[4][6];
+static unsigned xf_ld_n[4];
+static void xf_note(uint32_t a, uint32_t n, uint32_t v0, int kind)
+{
+    for (int k = 0; k < 4; k++) if (a <= xf_key[k].at && a + n > xf_key[k].at) {
+        const unsigned i = xf_ld_n[k] < 3 ? xf_ld_n[k] : 3 + (xf_ld_n[k] % 3);   /* the first three and the last three */
+        xf_ld_n[k]++;
+        xf_ld[k][i].t = (double)host_us() / 1e6; xf_ld[k][i].a = a; xf_ld[k][i].n = n; xf_ld[k][i].v0 = v0; xf_ld[k][i].kind = (uint8_t)kind;
+    }
+}
 static void xf_load(const uint8_t *p)
 {
     uint32_t h = gx_be32(p + 1), a = h & 0xFFFFu, n = ((h >> 16) & 0xFFFFu) + 1;
+    if (a < 0x600 && n) xf_note(a, n, gx_be32(p + 5), 0);
     for (uint32_t i = 0; i < n; i++) xf_write(a + i, gx_be32(p + 5 + 4 * i));
 }
 static void xf_load_indexed(const uint8_t *p)    /* matrices fetched from a table in memory */
@@ -3397,7 +3421,7 @@ static void xf_load_indexed(const uint8_t *p)    /* matrices fetched from a tabl
     uint32_t v = gx_be32(p + 1), arr = 12 + ((p[0] >> 3) & 3);
     uint32_t idx = v >> 16, n = ((v >> 12) & 15) + 1, a = v & 0xFFF;
     const uint8_t *q = gx_phys(cp_reg[0xA0 + arr] + idx * (cp_reg[0xB0 + arr] & 0xFF), n * 4);
-    if (q) for (uint32_t i = 0; i < n; i++) xf_write(a + i, gx_be32(q + 4 * i));
+    if (q) { if (a < 0x600) xf_note(a, n, gx_be32(q), 1); for (uint32_t i = 0; i < n; i++) xf_write(a + i, gx_be32(q + 4 * i)); }
 }
 
 /* ---- vertices ---- */
@@ -3791,7 +3815,13 @@ static void gx_pack_find(GxTex *t, uint32_t size)
             return;
         }
     }
-    if (gx_pack_n >= GX_PACK_MAX * 3 / 4) return;         /* table nearly full: leave the rest alone */
+    if (gx_pack_n >= GX_PACK_MAX * 3 / 4) {              /* table nearly full (a video makes a new entry every frame): */
+        static unsigned fresh;                            /* start it afresh; the pictures themselves stay cached */
+        memset(gx_pack, 0, sizeof *gx_pack * GX_PACK_MAX);
+        gx_pack_n = 0;
+        if (!fresh++) { printf("Texture table full (videos): started afresh\n"); fflush(stdout); }
+        slot = (uint32_t)(((uintptr_t)t->data >> 5) ^ (uint32_t)t->fmt * 977u ^ (uint32_t)t->w * 131u ^ (uint32_t)t->h) % GX_PACK_MAX;
+    }
     uint64_t h = gx_fnv(t->data, size, 0xCBF29CE484222325ull);
     if (t->fmt >= 8 && t->fmt <= 10) {                   /* colour-table textures: the table is part of the look */
         uint32_t pn = (t->fmt == 8 ? 16 : 256) * 2;
@@ -3811,26 +3841,35 @@ static void gx_pack_find(GxTex *t, uint32_t size)
     t->blade = e->blade;
     gx_pack_n++;
     snprintf(path, sizeof path, "%s/%s", gx_pack_dir, name);
-    /* The game makes the same picture again for each screen (a new place in memory): the files are read
-       once per fingerprint and kept, not read and kept again each time. */
-    static struct { uint64_t h; int fmt, w, h2, tried, rw, rh, pw, ph; uint32_t *img, *pimg; } seen[256];
-    static int nseen;
+    /* The game makes the same picture again for each screen (a new place in memory), and a video a new one
+       every frame: the pictures that are there are read once per fingerprint and kept, also when the
+       table starts afresh (an HD pack would otherwise be read again, and kept again, after each video). */
+    typedef struct { uint64_t h; int fmt, w, h2, rw, rh, pw, ph; uint32_t *img, *pimg; } PackPic;
+    static PackPic *seen;
+    static int nseen, cap;
     int si = -1;
     for (int i = 0; i < nseen; i++)
         if (seen[i].h == h && seen[i].fmt == t->fmt && seen[i].w == t->w && seen[i].h2 == t->h) { si = i; break; }
-    if (si < 0 && nseen < 256) {
-        si = nseen++;
-        seen[si].h = h; seen[si].fmt = t->fmt; seen[si].w = t->w; seen[si].h2 = t->h;
-        seen[si].img = gx_bmp_load(path, &seen[si].rw, &seen[si].rh);
+    if (si < 0) {
+        PackPic p = {h, t->fmt, t->w, t->h, 0, 0, 0, 0, NULL, NULL};
+        p.img = gx_bmp_load(path, &p.rw, &p.rh);
         char play[1300];                                  /* <name>_play.bmp: another picture while playing (a button means something else there) */
         snprintf(play, sizeof play, "%s/tex_%dx%d_%016llX_%d_play.bmp", gx_pack_dir, t->w, t->h, (unsigned long long)h, t->fmt);
-        seen[si].pimg = gx_bmp_load(play, &seen[si].pw, &seen[si].ph);
-        if (seen[si].img || seen[si].pimg)
-            printf("Texture pack: %s%s used\n", name, seen[si].img ? (seen[si].pimg ? " and its _play picture" : "") : " (_play only)"), fflush(stdout);
+        p.pimg = gx_bmp_load(play, &p.pw, &p.ph);
+        if (p.img || p.pimg) {
+            if (nseen == cap) {
+                PackPic *g = realloc(seen, sizeof *seen * (size_t)(cap ? cap * 2 : 256));
+                if (g) { seen = g; cap = cap ? cap * 2 : 256; }
+            }
+            if (nseen < cap) {
+                seen[si = nseen++] = p;
+                printf("Texture pack: %s%s used\n", name, p.img ? (p.pimg ? " and its _play picture" : "") : " (_play only)");
+                fflush(stdout);
+            } else { free(p.img); free(p.pimg); }
+        }
     }
-    int rw = 0, rh = 0;
-    uint32_t *img = si >= 0 ? seen[si].img : gx_bmp_load(path, &rw, &rh);
-    if (si >= 0) { rw = seen[si].rw; rh = seen[si].rh; }
+    int rw = si >= 0 ? seen[si].rw : 0, rh = si >= 0 ? seen[si].rh : 0;
+    uint32_t *img = si >= 0 ? seen[si].img : NULL;
     if (si >= 0 && seen[si].pimg) {
         e->rep2 = seen[si].pimg; e->rw2 = seen[si].pw; e->rh2 = seen[si].ph;
         if (in_fight) { t->rep = e->rep2; t->rw = e->rw2; t->rh = e->rh2; }
@@ -5939,6 +5978,7 @@ static void gx_copy(uint32_t val)
         if (!chip_on) hic_note(3, tb_now() - w0);
         *ph = was;
         if (gx_presents && gx_presents % 600 == 1) gx_save_screen();
+        if (gx_shot_test) { const int k = gx_shot_test; gx_shot_test = 0; gx_save_screen_as(k == 1 ? "native_screen_test1.bmp" : "native_screen_test2.bmp"); }
     } else if (((val >> 14) & 1) && gx_skip) {            /* not drawn: keep showing the last picture */
         gx_skipped++;
         if (gx_show && gx_hwnd) gx_pump();
@@ -5949,6 +5989,7 @@ static void gx_copy(uint32_t val)
         gx_presents++;
         if (gx_show) gx_window_show();
         if (gx_presents % 600 == 1) gx_save_screen();
+        if (gx_shot_test) { const int k = gx_shot_test; gx_shot_test = 0; gx_save_screen_as(k == 1 ? "native_screen_test1.bmp" : "native_screen_test2.bmp"); }
     } else {                                              /* into a texture in memory */
         GxCopy k = {x0, y0, w, h, val, (bp_reg[0x4B] & 0xFFFFFFu) << 5, (bp_reg[0x4D] & 0x3FFu) << 5, bp_reg[0x43] & 7, {0, 64, 0}};
         uint32_t f0 = bp_reg[0x53], f1 = bp_reg[0x54];
@@ -6063,6 +6104,20 @@ static size_t gx_cmd(const uint8_t *p, size_t n, int in_dl)
     return 1;
 }
 
+/* For the search for a fault (NATIVE_GX_CHECK=1): the first 8 MB of commands as the game sent them and as
+   the chip read them, and the first bytes that made no sense. The two must be the same. */
+#define GXK_N (8u << 20)
+static uint8_t *gxk_cpu, *gxk_chip;
+static size_t gxk_cpu_n, gxk_chip_n;
+static struct { int cmd; size_t at, pos, len; uint32_t rptr; double t; uint8_t b[96]; } gxk_bad[4];
+static int gxk_bad_n;
+static int gxk_late, gxk_nofix;                          /* NATIVE_GX_CHECK=2: the chip is late at the start; 3: and nothing is done about it */
+static void gxk_put(uint8_t *to, size_t *n, const uint8_t *b, size_t k)
+{
+    if (!to || *n + k > GXK_N) return;
+    memcpy(to + *n, b, k);
+    *n += k;
+}
 static void gx_dlist(uint32_t addr, uint32_t size)
 {
     uint32_t a = addr | 0x80000000u, ph = a & 0x3FFFFFFFu;
@@ -6087,8 +6142,22 @@ static void gx_feed(const uint8_t *b, size_t k)
     }
     memcpy(gx_buf + gx_len, b, k);
     gx_len += k;
+    gxk_put(gxk_chip, &gxk_chip_n, b, k);
     size_t pos = 0, c;
-    while (pos < gx_len && (c = gx_cmd(gx_buf + pos, gx_len - pos, 0)) != 0) pos += c;
+    const unsigned long long unk = gx_unknown;
+    size_t last = 0;
+    while (pos < gx_len && (c = gx_cmd(gx_buf + pos, gx_len - pos, 0)) != 0) {
+        if (gx_unknown != unk && gxk_chip && gxk_bad_n < 4) {   /* note it, with the command before it */
+            gxk_bad[gxk_bad_n].cmd = gx_buf[pos]; gxk_bad[gxk_bad_n].at = gxk_chip_n; gxk_bad[gxk_bad_n].pos = pos; gxk_bad[gxk_bad_n].len = gx_len;
+            gxk_bad[gxk_bad_n].t = (double)host_us() / 1e6;
+            const size_t left = gx_len - last;
+            memcpy(gxk_bad[gxk_bad_n].b, gx_buf + last, left < 96 ? left : 96);
+            gxk_bad_n++;
+            while (pos < gx_len && (c = gx_cmd(gx_buf + pos, gx_len - pos, 0)) != 0) pos += c;
+            break;
+        }
+        last = pos; pos += c;
+    }
     if (pos) { memmove(gx_buf, gx_buf + pos, gx_len - pos); gx_len -= pos; }
     *ph = was;
 }
@@ -6180,6 +6249,7 @@ static unsigned long __stdcall chip_thread(void *arg)
     (void)arg;
     SetThreadPriority(GetCurrentThread(), 1);             /* before the drawing helpers: they wait for its work */
     for (;;) {
+        if (gxk_late && cp_blocks < 200 && cp_ready()) Sleep(60);   /* test: the chip wakes up late at the start */
         __atomic_store_n(&chip_busy, 1, __ATOMIC_SEQ_CST);
         if (__atomic_load_n(&chip_hold, __ATOMIC_SEQ_CST)) {
             __atomic_store_n(&chip_busy, 0, __ATOMIC_SEQ_CST);
@@ -6235,6 +6305,7 @@ static void pipe_block(void)                              /* 32 bytes are full: 
 {
     uint32_t w = pi_fifo_wptr & 0x1FFFFFE0u;
     if (gx_mem_ok(w)) memcpy(mem_ptr(w | 0x80000000u), wgp, 32);
+    if (cp_ctrl & 0x10) gxk_put(gxk_cpu, &gxk_cpu_n, wgp, 32);
     wgp_n -= 32;
     memcpy(wgp, wgp + 32, 8);
     /* Back to the start only exactly AT the end, like the chip. Games also point the pipe at a
@@ -6301,10 +6372,41 @@ static uint32_t cp_read16(uint32_t off)
     return (off & 2) ? last >> 16 : last & 0xFFFFu;
 }
 
+/* Games empty the ring by setting its count to 0 and the reading place to the writing place (after the start,
+   and to give up a picture). The real chip has read the few commands before that long ago; this one runs on a
+   thread that may not have woken up yet. Then the game's basic settings were lost: a black picture for the
+   whole run, in about one start of four. So first it reads what it was allowed to read. */
+static uint32_t cp_live, cp_live_base, cp_live_end;      /* the settings when reading was last switched on (0: nothing owed) */
+static unsigned cp_owed_n;
+static unsigned long long cp_owed_bytes;
+static void cp_finish(void)                               /* (the chip is held) */
+{
+    const uint32_t c = cp_live;
+    cp_live = 0;
+    if (!(c & 1) || cp_dist < 32 || gxk_nofix) return;
+    uint32_t at = cp_rptr, left = cp_dist & ~31u;
+    cp_owed_n++;
+    while (left && !((c & 2) && at == cp_bp) && gx_mem_ok(at)) {
+        gx_feed(mem_ptr(at | 0x80000000u), 32);
+        at = at == cp_live_end ? cp_live_base : at + 32;
+        left -= 32; cp_owed_bytes += 32; cp_blocks++;
+    }
+    cp_rptr = at; cp_dist = left;
+    if (!left) gx_len = 0;                                /* half a command at the end: the rest never comes */
+}
+
 static void cp_write16(uint32_t off, uint32_t val)
 {
     val &= 0xFFFFu;
-    if (off == 2) { chip_quiet(); cp_ctrl = (uint16_t)val; cp_run(); chip_free(); return; }
+    if (off == 2) {
+        chip_quiet();
+        cp_ctrl = (uint16_t)val;
+        if (val & 1) { cp_live = val; cp_live_base = cp_base; cp_live_end = cp_end; }
+        cp_run();
+        chip_free();
+        return;
+    }
+    if (off == 0x30 && !(val & 0xFFE0u) && chip_on && !(cp_ctrl & 1)) { chip_quiet(); cp_finish(); chip_free(); }
     uint32_t *v = off >= 0x20 ? cp_var(off) : NULL;
     if (!v) return;
     chip_quiet();
@@ -6427,9 +6529,10 @@ static void ios_note(const char *fmt, ...)
         snprintf(sp, sizeof sp, "%s", g_report_path);
         if ((cut = strrchr(sp, '/')) != NULL || (cut = strrchr(sp, '\\')) != NULL) snprintf(cut + 1, sizeof sp - (size_t)(cut + 1 - sp), "native_saves.txt");
         else snprintf(sp, sizeof sp, "native_saves.txt");
+        static int run_told;
         FILE *f = fopen(sp, "a");
+        if (f && !run_told && fseek(f, 0, SEEK_END) == 0 && ftell(f) > 256 * 1024) { fclose(f); f = fopen(sp, "w"); }   /* never bigger than a few hundred KB */
         if (f) {
-            static int run_told;
             if (!run_told++) { time_t t = time(NULL); fprintf(f, "\n=== run started %s", ctime(&t)); }
             fprintf(f, "%8.2f s  %s\n", (double)(time(NULL) - g_started), b);
             fclose(f);
@@ -8046,7 +8149,7 @@ static void wm_output(const uint8_t *d, int n)                        /* an outp
     wm_last_out_at = tb_now();
     wm_seq_add(1, d, n);
     if (n > 1) wm_rumble = p[0] & 1;
-    ios_note("Controller: game sent report %02X", id);
+    ios_note("Controller %d: game sent report %02X", wm_cur + 1, id);
     {
         unsigned k = wm_log_n < 24 ? wm_log_n++ : (memmove(wm_log, wm_log + 1, 23 * sizeof wm_log[0]),
                                                     memmove(wm_log_t, wm_log_t + 1, 23 * sizeof wm_log_t[0]), 23u);
@@ -8070,7 +8173,7 @@ static void wm_output(const uint8_t *d, int n)                        /* an outp
             uint32_t a = (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
             int k = p[4] > 16 ? 16 : p[4];
             if (p[0] & 0x04) {
-                ios_note("Controller: game writes register %06X (%d bytes, first %02X)", a, k, p[5]);
+                ios_note("Controller %d: game writes register %06X (%d bytes, first %02X)", wm_cur + 1, a, k, p[5]);
                 if ((a & 0xFF0000u) == 0xA40000u && wm_ext)
                     for (int i = 0; i < k && 5 + i < n - 1; i++) {
                         uint8_t at = (uint8_t)(a + (uint32_t)i);
@@ -9354,7 +9457,8 @@ static void pic_show(const uint32_t *px, int w, int h, int ready)   /* Windows a
     w_ReleaseDC(gx_hwnd, dc);
 }
 static void gx_put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
-static void gx_save_screen(void)                          /* native_screen.bmp next to the report */
+static void gx_save_screen(void) { gx_save_screen_as("native_screen.bmp"); }
+static void gx_save_screen_as(const char *name)          /* native_screen.bmp next to the report */
 {
     if (!gx_shown_w || !gx_shown_h) return;
     char path[1100];
@@ -9362,7 +9466,7 @@ static void gx_save_screen(void)                          /* native_screen.bmp n
     char *s = strrchr(path, '/'), *s2 = strrchr(path, '\\');
     if (!s || (s2 && s2 > s)) s = s2;
     size_t at = s ? (size_t)(s + 1 - path) : 0;
-    snprintf(path + at, sizeof path - at, "native_screen.bmp");
+    snprintf(path + at, sizeof path - at, "%s", name);
     FILE *f = fopen(path, "wb");
     if (!f) return;
     int w = gx_shown_w, h = gx_shown_h, row = (w * 3 + 3) & ~3;
@@ -9526,12 +9630,12 @@ static void bind_hints(void)                               /* the help bar names
         const int f = st == 1 ? HINT_PAD_FIGHT : st == 2 ? HINT_PS_FIGHT : HINT_SW_FIGHT;
 #define PW(a) pad_word(bind[a].p1 ? bind[a].p1 : bind[a].p2, st)
         if (TFU2_PAD) {                                   /* the fixed TFU2 layout: Xbox, PlayStation, Switch names */
-            static const char *const nm[3][10] = {{"A", "X", "B", "Y", "RB", "LB", "RT", "LT", "Right stick click", "Right stick"},
-                                                  {"Cross", "Square", "Circle", "Triangle", "R1", "L1", "R2", "L2", "R3", "Right stick"},
-                                                  {"B", "Y", "A", "X", "R", "L", "ZR", "ZL", "Right stick click", "Right stick"}};
+            static const char *const nm[3][8] = {{"A", "X", "B", "Y", "RT", "LT", "LB", "Right stick"},
+                                                 {"Cross", "Square", "Circle", "Triangle", "R2", "L2", "L1", "Right stick"},
+                                                 {"B", "Y", "A", "X", "ZR", "ZL", "L", "Right stick"}};
             const char *const *n = nm[st - 1];
-            snprintf(h[f], 400, "[%s] jump   [%s] attack   [%s] push   [%s] lightning   [%s] grip   [%s] block   [%s] saber throw   [%s] repulse   [%s] special   [%s] camera",
-                     n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9]);
+            snprintf(h[f], 400, "[%s] jump   [%s] attack   [%s] push   [%s] lightning   [%s] grip   [%s] block   [%s] dash   [%s + %s] saber throw   [%s + %s] repulse   [%s + %s] mind trick   [%s] camera",
+                     n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[5], n[1], n[5], n[2], n[5], n[3], n[7]);
         } else
         snprintf(h[f], 400, "[%s] strike   [%s] block   [%s] dodge   [%s] Force strike   [%s] Force push   [%s] grab + throw   [Right stick] strike that way",
                  PW(C_STRIKE), PW(C_BLOCK), PW(C_OK), PW(C_FSTRIKE), PW(C_PUSH), PW(C_GRAB));
@@ -10229,21 +10333,24 @@ static void input_help(void)
            "  Mouse in a fight: left click = strike (move the mouse to choose the way), right click = block\n"
            "  Controllers: Xbox, PlayStation 5 and 4, Switch Pro, 8BitDo (set it to X mode): just plug it in\n"
            "    No motion: every Wii Remote and Nunchuk movement is on a button.\n"
-           "    left stick = move, right stick = camera; in menus both sticks and the D-pad move the pointer\n"
-           "    Playing            PlayStation  Xbox   Switch     In menus\n"
-           "    jump (twice: double jump)  Cross   A      B          OK\n"
-           "    attack (hold: charge)      Square  X      Y\n"
-           "    Force Push                 Circle  B      A          back\n"
-           "    Force Lightning (hold)     Triangle Y     X\n"
-           "    Force Grip (hold)          R1      RB     R          + (tab right)  (attack while gripping: throw)\n"
-           "    block                      L1      LB     L          - (tab left)\n"
-           "    saber throw                R2      RT     ZR\n"
-           "    Force Repulse (hold, let go)  L2   LT     ZL\n"
-           "    lightsaber special         R3      right stick click\n"
-           "    shake both (get up, break free)  L3  left stick click\n"
-           "    D-pad: up Force Sight, down Force Dash, left Mind Trick, right Force Rage\n"
-           "    Options / Start = pause and Customize (Wii 1), Create / Back = Wii 2, PS / Guide = Home\n"
-           "    (the layout of The Force Unleashed on PlayStation: one button for each Force power)\n"
+           "    left stick = move, right stick = camera; in menus the left stick and D-pad choose\n"
+           "    Playing                    PlayStation    Xbox     Switch     In menus\n"
+           "    jump (twice: double jump)  Cross          A        B          OK\n"
+           "    attack                     Square         X        Y\n"
+           "    Force Push                 Circle         B        A          back\n"
+           "    Force Lightning (hold)     Triangle       Y        X\n"
+           "    Force Grip (hold)          R2             RT       ZR         (right stick moves it, let go to throw)\n"
+           "    block (hold)               L2             LT       ZL\n"
+           "    saber throw                L2 + Square    LT + X   ZL + Y\n"
+           "    Force Repulse              L2 + Circle    LT + B   ZL + A\n"
+           "    Mind Trick                 L2 + Triangle  LT + Y   ZL + X\n"
+           "    Force Dash                 L1             LB       L          - (tab left; R1 / RB / R: tab right)\n"
+           "    lightsaber special         attack, then Push within a second\n"
+           "    centre the camera          R3             right stick click\n"
+           "    D-pad up = Force Sight; quick-time prompts: any button\n"
+           "    Options / Start = pause (Wii +), Create / Back = Wii 2, PS / Guide = Home\n"
+           "    Back + Start = the developer menu, when it is switched on in the launcher\n"
+           "    (the layout of the Xbox 360 version, by Wastelander121)\n"
            "    It shakes when the game wants it to\n"
            "  Swing with the mouse: hold Shift (or the middle button) and flick the mouse the way to swing\n"
            "  F11 or Alt+Enter = full screen, F9 = smooth and sharp picture off/on (to compare)\n"
@@ -10255,8 +10362,8 @@ static void input_help(void)
            "  that isn't translated yet, it closes, the launcher translates and builds it, and starts the game again.\n"
            "  When a newer version is waiting and nobody has pressed anything for 15 minutes, the same happens.\n"
            "  So it is normal that the window closes and comes back. Just leave the launcher open.\n\n"
-           "For testing, everything the game lets you earn is switched on in your save. To get your old save back,\n"
-           "  write off in DATA/native_unlock.txt (the copy is in TFU2PC_saves/before_unlock).\n\n");
+           "For testing, everything the game lets you earn is unlocked (characters, arenas, costumes, crystals, cheats).\n"
+           "  To play with only what you have earned, write off in DATA/native_unlock.txt.\n\n");
     fflush(stdout);
 }
 /* Your own presses, for the report: which button, and how much new game code ran afterwards
@@ -10404,7 +10511,7 @@ static int qte_addr_ok(uint32_t a)                        /* the game's objects:
 }
 /* 801F3DC0 (r3 the video player, r4 the name, r5 -1, r6 / r7): the company logos at the start ("LEC", "RedFly")
    can't be skipped (made skippable like the story videos, 1, 1, they still couldn't), so they can be left out:
-   native_logos.txt (next to native_gpu.txt, set in the launcher's Settings) says "skip" or "play" (the default). */
+   native_logos.txt (next to native_gpu.txt, set in the launcher's Settings) says "play" or "skip" (the default). */
 static unsigned long long movie_logos_skipped;
 static int help_hidden(void)                              /* native_help.txt (next to the report): "hide" = no help bar */
 {
@@ -10430,7 +10537,7 @@ static int logos_skip(void)
     snprintf(path + at, sizeof path - at, "native_logos.txt");
     FILE *f = fopen(path, "r");
     if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
-    v = !strncmp(w, "skip", 4);
+    v = strncmp(w, "play", 4) != 0;
     return v;
 }
 int rt_movie_start(CPUContext *ctx)
@@ -11763,7 +11870,7 @@ static int bot_pick[WM_DEVS];
 static int bot_char_slot(const char *w)
 {
     static const char *const names[9][2] = {{"random", "?"}, {"apprentice", "starkiller"}, {"vader", "darth"}, {"ventress", "asajj"},
-                                             {"maris", "brood"}, {"kota", "rahm"}, {"proxy", "droid"}, {"trooper", "terror"}, {"boba", "fett"}};
+                                             {"maris", "brood"}, {"kota", "rahm"}, {"boba", "fett"}, {"trooper", "terror"}, {"proxy", "droid"}};
     if (w[0] >= '0' && w[0] <= '8' && !w[1]) return w[0] - '0';
     for (int k = 0; k < 9; k++)
         for (int j = 0; j < 2; j++) if (strstr(w, names[k][j])) return k;
@@ -11804,7 +11911,7 @@ static int bots_want(void)
               "The first number: how many duel bots join multiplayer (0 to 3). They are Wii Remotes 2, 3 and 4.\n"
               "0 = no bots. Change it while the game is closed.\n"
               "character: who the bots play - one name for all, or one per bot with commas (vader, random, kota).\n"
-              "  random, apprentice, vader, ventress, maris, kota, proxy, trooper, boba\n"
+              "  random, apprentice, vader, ventress, maris, kota, boba, trooper, proxy\n"
               "  (the last four only once you have unlocked them in the game)\n", f);
         fclose(f);
     }
@@ -11816,19 +11923,22 @@ typedef struct {
        out in the world. Two guesses: turned by an angle (world = stick + r), or turned and mirrored
        (world = q - stick); the one whose samples agree more wins. */
     float rx, ry, qx, qy, refx, refz, said; uint64_t ref_t, say_t; int ref_sx, ref_sy, foe;
-    float ax, ay; uint64_t aim_t, press_t; int picked;     /* the pointer on the character select */
+    float ax, ay; uint64_t aim_t, press_t; int picked, was_sel, slot, tries; uint64_t rest_t, wait_t;   /* the cursor on the character select */
 } BotMind;
 static BotMind bot_m[WM_DEVS];
 static unsigned long long bot_reports, bot_acts[6], bot_chase;
+static int unlock_on;                                     /* (further down) everything unlocked */
 static uint32_t bot_rand(BotMind *m) { m->rng = m->rng * 1664525u + 1013904223u; return m->rng >> 8; }
 static int ram_ok(uint32_t a, uint32_t n);
 /* Where fighter k stands: the game's hero table (script getHero) at 80605088, 12 bytes each, the actor
-   at +4; the actor's +0C holds its place in the scene, the position at +3C (script getPos). */
+   at +4; the actor's +0C holds its place in the scene, the position at +3C (script getPos).
+   In a multiplayer duel the entry is the player itself ("RFC_Player1" at +08), the position right at
+   its +3C: x along the arena, y up (about 100), z the arena's plane (stays put). */
 static int hero_pos(int k, float p[3])
 {
     const uint32_t act = MEM_READ32(0x80605088u + 12u * (uint32_t)k + 4u);
-    if (!ram_ok(act, 0x10)) return 0;
-    const uint32_t node = MEM_READ32(act + 0x0Cu);
+    if (!ram_ok(act, 0x48)) return 0;
+    const uint32_t node = MEM_READ32(act + 0x08u) == 0x5246435Fu ? act : MEM_READ32(act + 0x0Cu);   /* "RFC_" */
     if (!ram_ok(node, 0x48)) return 0;
     for (int j = 0; j < 3; j++) {
         const uint32_t w = MEM_READ32(node + 0x3Cu + 4u * (uint32_t)j);
@@ -11869,6 +11979,48 @@ static void mp_char_watch(void)                          /* into the window when
     printf("MP characters: %d %d %d %d  (t %.1f s)\n", now[0], now[1], now[2], now[3], (double)host_us() / 1e6);
     fflush(stdout);
 }
+/* The multiplayer select screen (rt_sel_screen: its object): +12C its page (1 = characters), +280 the players'
+   cursors (x, y, 12 bytes each), +220 their panels (+A8 the pick: portrait, -1 none), +42C what is open. */
+static volatile uint32_t sel_scr;
+void rt_sel_screen(CPUContext *ctx) { sel_scr = ctx->r[3]; }
+static int sel_ok(void) { return qte_addr_ok(sel_scr) && !(sel_scr & 3) && MEM_READ32(sel_scr + 0x12C) == 1; }
+static int sel_pick(int i)                                /* -2: can't be told now */
+{
+    if (!sel_ok()) return -2;
+    const uint32_t p = MEM_READ32(sel_scr + 0x220 + 4u * (uint32_t)i);
+    if (!qte_addr_ok(p) || (p & 3)) return -2;
+    const int32_t v = (int32_t)MEM_READ32(p + 0xA8);
+    return v >= -1 && v <= 9 ? v : -2;
+}
+static int sel_free(int i, int slot)                      /* open, not taken, no other bot on its way there */
+{
+    if (slot == 0) return 1;
+    if (slot < 0 || slot > 8 || !sel_ok() || !MEM_READ8(sel_scr + 0x42B + (uint32_t)slot)) return 0;
+    for (int k = 0; k < 4; k++) {
+        if (k == i) continue;
+        if (sel_pick(k) == slot) return 0;
+        if (k && k < i && bot_m[k].aim_t && bot_m[k].slot == slot) return 0;
+    }
+    return 1;
+}
+static int sel_cursor(int i, float *x, float *y)          /* in pixels of the 640x480 picture */
+{
+    if (!sel_ok()) return 0;
+    const float w = qte_f(MEM_READ32(0x8070AEE0u - 0x4E38u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E40u));   /* its range: 0 to these */
+    const float h = qte_f(MEM_READ32(0x8070AEE0u - 0x4E34u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E3Cu));
+    const float cx = qte_f(MEM_READ32(sel_scr + 0x280 + 12u * (uint32_t)i)), cy = qte_f(MEM_READ32(sel_scr + 0x284 + 12u * (uint32_t)i));
+    static int told;
+    if (!told++) { printf("Select screen: cursor range %g x %g, player %d at %g %g\n", w, h, i + 1, cx, cy); fflush(stdout); }
+    if (!(w > 0 && h > 0 && cx >= -1 && cy >= -1 && cx <= w + 1 && cy <= h + 1)) return 0;
+    *x = cx / w * 640.0f; *y = cy / h * 480.0f;
+    return 1;
+}
+static int sel_stick(float d)                             /* pixels to go -> stick: slower near the end */
+{
+    const float a = fabsf(d) * 0.5f + 26.0f;              /* (weaker than about 25 the cursor stays where it is) */
+    const int v = (int)(a > 60.0f ? 60.0f : a);
+    return d < 0 ? -v : v;
+}
 static void bot_think(int i, uint64_t now)
 {
     const uint64_t T = 60750000u;
@@ -11878,42 +12030,59 @@ static void bot_think(int i, uint64_t now)
     uint16_t b = 0;
     uint8_t cz = 0;
     const uint64_t hu = host_us();
-    const int charsel = charsel_seen_us[0] && charsel_seen_us[1] && hu - charsel_seen_us[0] < 500000u &&
-                        hu - charsel_seen_us[1] < 500000u;   /* both its pictures were drawn just now */
-    if (!in_fight && wm_ir_on && !charsel) {              /* some other pointer screen: hands off */
+    const uint64_t s0 = charsel_seen_us[0], s1 = charsel_seen_us[1];   /* stamped by the drawing thread, maybe after hu */
+    const int charsel = s0 && s1 && (int64_t)(hu - s0) < 2000000 && (int64_t)(hu - s1) < 2000000;   /* both its pictures drawn lately */
+    if (charsel != m->was_sel) {
+        m->was_sel = charsel;
+        printf("Duel bot %d: %s the character select (t %.1f s)\n", i, charsel ? "on" : "off", (double)hu / 1e6);
+        fflush(stdout);
+    }
+    if (!in_fight && charsel) {                   /* the character select */
+        /* With a Nunchuk the game gives this player a cursor that the stick moves (the pointer camera is off).
+           The screen itself says where the cursor is, which portraits are open and who has which, so the bot steers
+           by that, waits until it rests on the portrait and presses A. Only without a pick: A on it again takes it back.
+           The game refuses a character that somebody else has ("?" can be taken twice). */
+        static const float px[9] = {50, 127, 193, 258, 325, 392, 457, 522, 587};   /* portraits, of 640x480; y 117 */
+        static const char *const who[9] = {"?", "apprentice", "vader", "ventress", "maris", "kota", "boba", "trooper", "proxy"};
         wm_ptr_vis = 0;
-        m->aim_t = 0; m->press_t = 0; m->picked = 0;
-        m->sx = m->sy = 0;
         wm_pose_rest = 0;
-    } else if (!in_fight && wm_ir_on) {                   /* the character select */
-        /* point at the chosen portrait, rest there a moment, press A once; then wait for the fight */
-        static const float px[9] = {50, 127, 193, 258, 325, 392, 457, 522, 587};
-        const int slot = bot_pick[i] >= 0 && bot_pick[i] < 9 ? bot_pick[i] : 0;
-        const float tx = px[slot] / 320.0f - 1.0f, ty = 117.0f / 240.0f - 1.0f;
-        if (!m->aim_t) { m->aim_t = now; m->ax = 0; m->ay = 0.2f; }
-        const float k = 0.06f;                            /* glide there, like a hand */
-        m->ax += (tx - m->ax) * k; m->ay += (ty - m->ay) * k;
-        wm_ptr_vis = 1; wm_ptr_x = m->ax; wm_ptr_y = m->ay;
-        const int there = fabsf(tx - m->ax) < 0.01f && fabsf(ty - m->ay) < 0.01f;
-        if (there && !m->picked && now - m->aim_t > T * 3 / 2) {
-            if (!m->press_t) m->press_t = now;
-            if (now - m->press_t < T * 3 / 20) b |= WB_A;
-            else {
-                m->picked = 1;
-                printf("Duel bot %d: picked portrait %d (%s)\n", i, slot, slot ? "as set in native_bots.txt" : "random");
+        m->sx = m->sy = 0;
+        float cx, cy;
+        const int mine = sel_pick(i);
+        if (mine == -2 || !sel_cursor(i, &cx, &cy)) m->aim_t = m->wait_t = 0;      /* not (yet) the character page */
+        else if (mine >= 0) {                                                      /* it has one: hands off */
+            if (!m->picked) { m->picked = 1; printf("Duel bot %d: picked %s\n", i, mine < 9 ? who[mine] : "?"); fflush(stdout); }
+        } else if (!m->wait_t) { m->wait_t = now; m->aim_t = 0;
+        } else if (!m->aim_t && sel_pick(0) == -1 && now - m->wait_t < 30 * T) {   /* you choose first (30 s at most): a character can't be had twice */
+        } else {
+            m->picked = 0;
+            if (!m->aim_t || !sel_free(i, m->slot)) {     /* a (new) roll, from what is open and nobody has or is on the way to */
+                if (!m->aim_t) m->tries = 0;
+                const int set = bot_pick[i] > 0 && bot_pick[i] < 9 && sel_free(i, bot_pick[i]);
+                int can[9], n = 0;
+                for (int k = 1; k < 9; k++) if (sel_free(i, k)) can[n++] = k;
+                m->rng ^= (uint32_t)hu * 0x9E3779B9u;
+                m->slot = m->tries >= 3 || (!set && !n) ? 0 : set ? bot_pick[i] : can[bot_rand(m) % (unsigned)n];
+                m->aim_t = now; m->press_t = 0;
+                printf("Duel bot %d: %s pick: %s (of %d free)\n", i, set ? "set" : "random", who[m->slot], n);
                 fflush(stdout);
             }
+            const float dx = px[m->slot] - cx, dy = 111.0f - cy;
+            if (m->press_t) {                             /* A for 0.15 s, then a moment to see whether it took */
+                if (now - m->press_t < T * 3 / 20) b |= WB_A;
+                else if (now - m->press_t > T) { m->press_t = 0; m->tries++; if (m->tries >= 3) m->slot = -1; }
+            } else if (fabsf(dx) < 12 && fabsf(dy) < 12) {  /* there: rest a little, then press */
+                if (!m->rest_t) m->rest_t = now;
+                if (now - m->rest_t > T * 3 / 10) { m->press_t = now; m->rest_t = 0; }
+            } else {
+                m->rest_t = 0;
+                if (fabsf(dx) >= 8) m->sx = sel_stick(dx);
+                if (fabsf(dy) >= 8) m->sy = -sel_stick(dy);
+            }
         }
-        if (m->picked && now - m->press_t > 10 * T) {   /* the game didn't take it: try again */
-            m->picked = 0; m->press_t = 0; m->aim_t = now;
-        }
-        m->sx = m->sy = 0;
-        wm_pose_rest = 0;
-    } else if (!in_fight) {                               /* other menus: A now and then, 0.15 s long */
+    } else if (!in_fight) {                               /* other screens: hands off (A only on the character select) */
         wm_ptr_vis = 0;
-        m->aim_t = 0; m->press_t = 0;
-        if (now >= m->next_a) m->next_a = now + T * 5 / 2 + bot_rand(m) % (T / 2);
-        if (m->next_a - now > T * 5 / 2 - T * 3 / 20) b |= WB_A;
+        m->aim_t = 0; m->press_t = 0; m->picked = 0;
         m->sx = m->sy = 0;
         wm_pose_rest = 0;
     } else {
@@ -12008,7 +12177,7 @@ static void bots_tick(uint64_t now)
             BotMind *m = &bot_m[i];
             bot_think(i, now);
             const uint32_t nc = (uint32_t)nc_x << 16 | (uint32_t)nc_y << 8 | nc_cz;
-            if (wm_buttons != m->sent_b || nc != m->sent_nc || wm_swing_kind || now - nc_swing_t0 < 60750000u / 4 ||
+            if (wm_buttons != m->sent_b || nc != m->sent_nc || wm_swing_kind || now - nc_swing_t0 < 60750000u / 4 || wm_ptr_vis ||
                 (wm_cont && now >= wm_next_report)) {
                 m->sent_b = wm_buttons; m->sent_nc = nc;
                 wm_sent_buttons = wm_buttons;
@@ -12025,6 +12194,7 @@ static void bots_tick(uint64_t now)
 
 /* About 100 times a second: connect when the game listens, read the buttons, send reports. */
 static void bots_tick(uint64_t now);
+static void unlock_tick(void);
 static void wm_tick(uint64_t now)
 {
     bots_tick(now);
@@ -12039,6 +12209,7 @@ static void wm_tick(uint64_t now)
     static uint64_t last;
     if (now - last < 60750000u / 100u) return;
     last = now;
+    unlock_tick();
     uint64_t k0 = tb_now();
     uint16_t b = input_read();
     hic_note(5, tb_now() - k0);
@@ -12155,7 +12326,9 @@ static void wm_tick(uint64_t now)
     }
     uint8_t auto_cz = 0;
     int auto_sx = 0, auto_sy = 0;
-    if (!wm_user_presses && g_idle_since && now - g_idle_since > 3 * T && wm_reporting) {
+    static int test_presser = -1, test_sx, test_sy;                         /* NATIVE_TEST_PRESSER=1: test runs go to Multiplayer (below), not exploring */
+    if (test_presser < 0) test_presser = getenv("NATIVE_TEST_PRESSER") != NULL;
+    if (!wm_user_presses && !test_presser && g_idle_since && now - g_idle_since > 3 * T && wm_reporting) {
         int go = -3;
         if (now >= auto_next && (go = map_step(now, npt, ntries)) == -2) { auto_next = now + 2 * T / 5; goto auto_wait; }
         if (now >= auto_next) {
@@ -12286,9 +12459,47 @@ static void wm_tick(uint64_t now)
             }
         }
     }
+    if (test_presser && now > 10 * T) {                  /* to the multiplayer character select, for testing the duel bots: */
+        const uint64_t ph = now % (4 * T);               /* every 4 s: bring the pointer in, glide onto MULTIPLAYER, A */
+        if (wm_ir_on) {                                   /* the pointer stays up (a hidden one may make the game turn the camera off) */
+            const float f = ph < 2 * T ? 0.f : ph >= 3 * T ? 1.f : (float)(ph - 2 * T) / (float)T;
+            wm_ptr_vis = 1; wm_ptr_x = 0.f; wm_ptr_y = 0.4f + (0.05f - 0.4f) * f;
+        }
+        const uint64_t hu = host_us(), s0 = charsel_seen_us[0];
+        const int on_sel = s0 && (int64_t)(hu - s0) < 2000000, sel = s0 && (int64_t)(hu - s0) < 20000000;
+        static uint64_t sel_t0, nx_t0;                    /* on the character select: P1 picks Starkiller like the bots do, */
+        static int p1_picked;                             /* then Next (top right) until the fight */
+        if (in_fight) p1_picked = 0;
+        if (!on_sel) sel_t0 = 0;
+        else if (!sel_t0) sel_t0 = now;
+        if (p1_picked) {
+            static uint64_t done_t;                       /* (Next only once the bots have picked, 20 s at most) */
+            if (!nx_t0) nx_t0 = done_t = now;
+            for (int k = 1; k <= bots_n && k < 4; k++) if (sel_pick(k) == -1 && now - done_t < 20 * T) nx_t0 = now;
+            const uint64_t el = (now - nx_t0) % (5 * T), t_x = T / 2 + 2 * T, t_y = t_x + T * 127 / 140, t_a = t_y + T * 48 / 140 + T * 3 / 10;
+            test_sx = test_sy = 0;
+            if (el >= T / 2 && el < t_x) { test_sx = 90; test_sy = 90; }
+            else if (el >= t_x && el < t_y) test_sx = -40;
+            else if (el >= t_y && el < t_a - T * 3 / 10) test_sy = -40;
+            else if (el >= t_a - T / 5 && el < t_a - T / 10) gx_shot_test = 2;
+            else if (el >= t_a && el < t_a + T * 3 / 20) b |= WB_A;
+        } else if (on_sel) {
+            const uint64_t el = now - sel_t0, t_x = T / 2 + 2 * T, t_y = t_x + T * 127 / 140, t_a = t_y + T * 111 / 140 + T * 2 / 5;
+            test_sx = test_sy = 0;
+            if (el >= T / 2 && el < t_x) { test_sx = -90; test_sy = 90; }
+            else if (el >= t_x && el < t_y) test_sx = 40;
+            else if (el >= t_y && el < t_a - T * 2 / 5) test_sy = -40;
+            else if (el >= t_a - T / 5 && el < t_a - T / 10) gx_shot_test = 1;
+            else if (el >= t_a && el < t_a + T * 3 / 20) b |= WB_A;
+            else if (el >= t_a + T * 3 / 20 && !p1_picked) { p1_picked = 1; nx_t0 = 0; }   /* (after the press: held 0.15 s) */
+        } else test_sx = test_sy = 0;
+        if (!sel && !p1_picked && !wm_ir_on && ph >= 3 * T && ph < 3 * T + T / 5) b |= WB_DOWN;   /* main menu: Story Mode -> Multiplayer */
+        if (!sel && !p1_picked && ph >= 3 * T + T / 2 && ph < 3 * T + T / 2 + T / 5) b |= WB_A;
+    }
     nc_cz |= auto_cz;
     wm_pose_now = (cur.pose && auto_at && now < auto_next) ? cur.pose - 1 : wm_pose_rest;
     if (auto_sx || auto_sy) { nc_x = (uint8_t)(0x80 + auto_sx); nc_y = (uint8_t)(0x80 + auto_sy); }
+    if (test_sx || test_sy) { nc_x = (uint8_t)(0x80 + test_sx); nc_y = (uint8_t)(0x80 + test_sy); }
     wm_buttons = b;
     if (!wm_reporting || !wm_open(1) || bt_acl_n > 32) return;
     static uint32_t sent_nc;
@@ -12431,53 +12642,13 @@ static void sysconf_make(const char *path)
 }
 
 /* ---- Everything unlocked, for play tests.
-   The game keeps what the player has earned in its saves (Data0-Data2, 1120 bytes): length, version and a CRC-32 of
-   the whole file (its own field counted as 0), the options, and from 0x28C a table of 130 pairs of bytes: "have it"
-   and a second one that is left alone. Before the game opens a save, every "have it" is switched on. The untouched
-   save goes to TFU2PC_saves/before_unlock first. "off" in native_unlock.txt brings that one back. */
-#define SAVE_N 1120
-#define SAVE_TAB 0x28C
-#define SAVE_PAIRS 130
+   The game has a switch of its own for this, "Remove Cheat Locks" in its debug settings: a byte at 80706700
+   (r13 - 47E0). The menus ask it for costumes, lightsaber crystals, cheats, databank and gallery. Multiplayer
+   characters and arenas have a list of their own (cMultiplayerUnlockData), which that switch doesn't reach: the two
+   functions that look something up in it are answered with yes (rt_unlock_ask). Nothing is written into the list,
+   so the save files keep what was really earned. "off" in native_unlock.txt (or the launcher's box) leaves all alone. */
+#define UNLOCK_BYTE 0x80706700u
 static int unlock_on = -1;                                /* -1: native_unlock.txt not read yet */
-static char unlock_log[3][120];
-static uint32_t save_crc(const uint8_t *d)
-{
-    uint32_t c = 0xFFFFFFFFu;
-    for (int i = 0; i < SAVE_N; i++) {
-        c ^= i >= 8 && i < 12 ? 0 : d[i];
-        for (int k = 0; k < 8; k++) c = (c >> 1) ^ (c & 1 ? 0xEDB88320u : 0);
-    }
-    return ~c;
-}
-static uint32_t save_w(const uint8_t *d, int at) { return (uint32_t)d[at] << 24 | (uint32_t)d[at + 1] << 16 | (uint32_t)d[at + 2] << 8 | d[at + 3]; }
-static int save_good(const uint8_t *d)                    /* exactly the kind of save described above? */
-{
-    if (save_w(d, 0) != 0x448 || save_w(d, 4) != 12 || save_w(d, 8) != save_crc(d)) return 0;
-    if (save_w(d, 0x10) != 0x54520000u || save_w(d, SAVE_TAB - 12) != 0x464F0005u) return 0;
-    for (int i = 0; i < 2 * SAVE_PAIRS; i++) if (d[SAVE_TAB + i] > 1) return 0;   /* only switches in the table */
-    return 1;
-}
-static int save_read(const char *path, uint8_t *d)
-{
-    FILE *f = fopen(path, "rb");
-    if (!f) return 0;
-    uint8_t more;
-    int ok = fread(d, 1, SAVE_N, f) == SAVE_N && fread(&more, 1, 1, f) == 0;
-    fclose(f);
-    return ok;
-}
-static int save_write(const char *path, const uint8_t *d) /* a new file first: a save is never left half written */
-{
-    char tmp[1300];
-    snprintf(tmp, sizeof tmp, "%s/before_unlock/new.tmp", nand_root);
-    FILE *f = fopen(tmp, "wb");
-    if (!f) return 0;
-    int ok = fwrite(d, 1, SAVE_N, f) == SAVE_N;
-    ok &= fclose(f) == 0;
-    if (ok) ok = MoveFileExA(tmp, path, 1);               /* 1: in place of the old one */
-    if (!ok) remove(tmp);
-    return ok;
-}
 static void unlock_read_switch(void)
 {
     char path[1200], word[16] = "";
@@ -12485,41 +12656,22 @@ static void unlock_read_switch(void)
     FILE *f = fopen(path, "r");
     if (f) { if (fscanf(f, "%15s", word) != 1) word[0] = 0; fclose(f); }
     else if ((f = fopen(path, "w"))) {
-        fputs("on\n\nThe first word switches it: on = everything is unlocked for testing, off = your save from before comes back.\n", f);
+        fputs("on\n\nThe first word switches it: on = everything is unlocked for testing, off = only what you have earned.\n", f);
         fclose(f);
     }
     unlock_on = !(word[0] == 'o' && word[1] == 'f') && !(word[0] == 'O' && (word[1] == 'f' || word[1] == 'F'));
 }
-static void unlock_save(const char *wii, const char *pc)  /* before the game opens this file */
+static void unlock_tick(void)                             /* 100 times a second: the game clears it while starting up */
 {
-    const char *nm = strrchr(wii, '/');
-    if (strncmp(wii, "/title/00010000/", 16) || !nm || strncmp(nm, "/Data", 5) || nm[5] < '0' || nm[5] > '2' || nm[6]) return;
-    for (int i = 0; i < 32; i++) if (nand_fp[i] && !strcmp(ios_dev[i], wii)) return;   /* the game is busy with it */
-    if (unlock_on < 0) unlock_read_switch();
-    static uint8_t d[SAVE_N], b[SAVE_N];
-    char keep[1300];
-    char *note = unlock_log[nm[5] - '0'];
-    snprintf(keep, sizeof keep, "%s/before_unlock/Data%c", nand_root, nm[5]);
-    if (!save_read(pc, d)) return;
-    if (!save_good(d)) { snprintf(note, 120, "Data%c: not the kind of save I know, left alone", nm[5]); return; }
-    if (!unlock_on) {
-        if (save_read(keep, b) && save_good(b) && save_write(pc, b)) {
-            remove(keep);
-            snprintf(note, 120, "Data%c: your save from before is back", nm[5]);
-        }
-        return;
-    }
-    int had = 0;
-    for (int i = 0; i < SAVE_PAIRS; i++) had += d[SAVE_TAB + 2 * i];
-    if (had == SAVE_PAIRS) { if (!note[0]) snprintf(note, 120, "Data%c: all %d switches are on", nm[5], had); return; }
-    char dir[1200];
-    snprintf(dir, sizeof dir, "%s/before_unlock", nand_root);
-    _mkdir(dir);
-    if (!save_read(keep, b) && !save_write(keep, d)) return;   /* no copy, no change */
-    for (int i = 0; i < SAVE_PAIRS; i++) d[SAVE_TAB + 2 * i] = 1;
-    uint32_t c = save_crc(d);
-    for (int i = 0; i < 4; i++) d[8 + i] = (uint8_t)(c >> (24 - 8 * i));
-    if (save_write(pc, d)) snprintf(note, 120, "Data%c: %d of %d switches were on, now all", nm[5], had, SAVE_PAIRS);
+    if (!nand_root[0]) return;
+    if (unlock_on < 0) { unlock_read_switch(); printf("Everything unlocked for testing: %s (native_unlock.txt)\n", unlock_on ? "on" : "off"); fflush(stdout); }
+    if (unlock_on && !MEM_READ8(UNLOCK_BYTE)) MEM_WRITE8(UNLOCK_BYTE, 1);
+}
+int rt_unlock_ask(CPUContext *ctx)
+{
+    if (unlock_on <= 0) return 0;
+    ctx->r[3] = 1;
+    return 1;
 }
 
 static void nand_init(const char *dir)
@@ -12737,7 +12889,6 @@ static void ios_execute(uint32_t phys)
             char wii[64], pc[1200];
             FILE *fp = NULL;
             if (nand_path(arg[0], wii, pc, sizeof pc) && !nand_isdir(pc)) {
-                unlock_save(wii, pc);
                 fp = fopen(pc, (arg[1] & 2) ? "r+b" : "rb");
             }
             int f = 0;
@@ -14076,8 +14227,7 @@ static void rt_stop(const char *fmt, ...)
     out("Threads: %d, thread switches: %llu, interrupts: %llu (timer: %llu), video frames: %llu, slots of ended threads reused: %llu\n",
         g_fib_n, g_switches, g_irqs, dec_fires, vi_frames, g_fib_reused);
     out("Timer: came at most %.1f ms late; waits of over 20 s that ran to their very end: %llu\n", (double)dec_late_max / 60750.0, dec_long_n);
-    if (unlock_on >= 0) out("Unlock everything for testing: %s%s%s%s%s%s%s\n", unlock_on ? "on" : "off", unlock_log[0][0] ? "; " : "", unlock_log[0],
-                            unlock_log[1][0] ? "; " : "", unlock_log[1], unlock_log[2][0] ? "; " : "", unlock_log[2]);
+    if (unlock_on >= 0) out("Unlock everything for testing: %s\n", unlock_on ? "on" : "off");
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
     { int files, never = un_write(&files); if (files) out("Cut content: %d of the %d files were never read in any run so far (list: native_unused.txt)\n", never, files); }
     out("Bluetooth: %llu commands answered, %llu events delivered, %llu data packets in, %llu out\n",
@@ -14396,6 +14546,21 @@ static void rt_stop(const char *fmt, ...)
             gx_fifo_bytes, gx_draws, gx_dlists, gx_done, gx_tokens, gx_frames,
             gx_unknown || gx_lost ? " - some bytes not understood" : "",
             cp_blocks, cp_dist, cp_bp_hits, cp_ctrl, cp_status(), cp_base, cp_end, cp_rptr, cp_wptr, pi_fifo_wptr);
+    if (cp_owed_n) out("          ring emptied by the game %u times with commands still unread: read them first (%llu bytes)\n", cp_owed_n, cp_owed_bytes);
+    if (gxk_cpu && gxk_chip) {
+        size_t i = 0;
+        const size_t n = gxk_cpu_n < gxk_chip_n ? gxk_cpu_n : gxk_chip_n;
+        while (i < n && gxk_cpu[i] == gxk_chip[i]) i++;
+        out("Command check: game sent %zu bytes, chip read %zu, the same for the first %zu%s\n", gxk_cpu_n, gxk_chip_n, i, i == n ? " (all)" : "");
+        for (int k = 0; k < gxk_bad_n; k++) {
+            out("  not understood: %02X at %zu (piece %zu of %zu) %.3f s:", gxk_bad[k].cmd, gxk_bad[k].at, gxk_bad[k].pos, gxk_bad[k].len, gxk_bad[k].t);
+            for (int j = 0; j < 96; j++) out(" %02X", gxk_bad[k].b[j]);
+            out("\n");
+        }
+        FILE *f = fopen("native_gx_cpu.bin", "wb");
+        if (f) { fwrite(gxk_cpu, 1, gxk_cpu_n, f); fclose(f); }
+        if ((f = fopen("native_gx_chip.bin", "wb")) != NULL) { fwrite(gxk_chip, 1, gxk_chip_n, f); fclose(f); }
+    }
     if (gx_fifo_bytes) {
         static const char *tf[16] = {"I4", "I8", "IA4", "IA8", "RGB565", "RGB5A3", "RGBA8", "?7", "C4", "C8", "C14X2", "?11", "?12", "?13", "CMPR", "?15"};
         double lit; unsigned ncol;
@@ -14414,6 +14579,13 @@ static void rt_stop(const char *fmt, ...)
         if (gx_pack_state == 2)
             out("         texture pack (TFU2PC_textures): %llu of your pictures used, %llu game pictures saved to dump\n",
                 gx_pack_used, gx_pack_dumped);
+        for (int k = 0; k < 4; k++) {
+            const uint32_t a = xf_key[k].at;
+            out("         texture matrix %s: %g %g %g %g | %g %g %g %g; loaded %u times (at s: address, words, first):", xf_key[k].n,
+                xff(a), xff(a + 1), xff(a + 2), xff(a + 3), xff(a + 4), xff(a + 5), xff(a + 6), xff(a + 7), xf_ld_n[k]);
+            for (int i = 0; i < 6; i++) if (xf_ld[k][i].n) out(" %.2f: %X %u %08X%s;", xf_ld[k][i].t, xf_ld[k][i].a, xf_ld[k][i].n, xf_ld[k][i].v0, xf_ld[k][i].kind ? " (table)" : "");
+            out("\n");
+        }
         if (gx_mix_nlast) {
             out("         how the last picture was mixed (each set-up: draws, points; stages colour/alpha; order, blend, ksel;\n"
                 "         light channel colour/alpha, material, ambient; dst-alpha, pixel format):\n");
@@ -14868,6 +15040,9 @@ int main(int argc, char **argv)
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
     gx_threads_init();          /* drawn on helper threads */
     if (gx_nw) CreateThread(NULL, 0, gpu_init_thread, NULL, 0, NULL);   /* ... or by the graphics card, once it is ready */
+    if (getenv("NATIVE_GX_CHECK")) {
+        const char *q = getenv("NATIVE_GX_CHECK");
+        gxk_late = q[0] == '2' || q[0] == '3'; gxk_nofix = q[0] == '3'; gxk_cpu = (uint8_t *)malloc(GXK_N); gxk_chip = (uint8_t *)malloc(GXK_N); }
     chip_init();                /* its commands are read on another one */
     signal(SIGINT, on_ctrl_c);
 
