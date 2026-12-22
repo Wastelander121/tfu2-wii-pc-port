@@ -825,6 +825,49 @@ static int run_and_wait(const wchar_t *what)
     return (int)code;
 }
 
+/* For other launchers and front ends: runs the builder without the window, waits until it is done, and gives its exit
+   code. --build only builds (its text goes to whoever started this exe); --play builds, plays, and comes back when the
+   game is closed. If this exe is stopped, the builder and the game stop with it. */
+static int run_and_wait(const wchar_t *what)
+{
+    wchar_t exe[1200], cmd[1400], num[4];
+    in_dir(exe, 1200, G_UPDATE L"\\" G_BUILDER);
+    SetEnvironmentVariableW(L"LSD_FULL", full_sel ? L"1" : NULL);
+    _snwprintf(num, 4, L"%d", shape_sel);
+    SetEnvironmentVariableW(L"LSD_SHAPE", num);
+    _snwprintf(cmd, 1400, L"\"%ls\" %ls", exe, what);
+    cmd[1399] = 0;
+    STARTUPINFOW si = {0};
+    PROCESS_INFORMATION pi = {0};
+    si.cb = sizeof si;
+    DWORD flags = log_sel ? CREATE_NEW_CONSOLE : CREATE_NO_WINDOW, code = 1;
+    if (!wcscmp(what, L"--build")) {
+        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+        si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+        const int piped = si.hStdOutput && si.hStdOutput != INVALID_HANDLE_VALUE && GetFileType(si.hStdOutput) != FILE_TYPE_UNKNOWN;
+        flags = CREATE_NO_WINDOW;
+        if (piped) {
+            si.dwFlags = STARTF_USESTDHANDLES;
+            SetHandleInformation(si.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+            if (si.hStdError && si.hStdError != INVALID_HANDLE_VALUE) SetHandleInformation(si.hStdError, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+            if (si.hStdInput && si.hStdInput != INVALID_HANDLE_VALUE) SetHandleInformation(si.hStdInput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        } else if (AttachConsole(ATTACH_PARENT_PROCESS)) flags = 0;       /* started in a command window: write there */
+    }
+    HANDLE job = CreateJobObjectW(NULL, NULL);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim = {0};
+    lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (job) SetInformationJobObject(job, JobObjectExtendedLimitInformation, &lim, sizeof lim);
+    if (!CreateProcessW(exe, cmd, NULL, NULL, (si.dwFlags & STARTF_USESTDHANDLES) != 0, flags | CREATE_SUSPENDED, NULL, base, &si, &pi)) return 1;
+    if (job) AssignProcessToJobObject(job, pi.hProcess);
+    ResumeThread(pi.hThread);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    if (!GetExitCodeProcess(pi.hProcess, &code)) code = 1;
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+    return (int)code;
+}
+
 static int pages(void) { return HAS_CONTROLS ? 3 : 2; }
 static void go_page(int p) { page = p; dd_open = 0; cap_end(); reload(); if (focus >= 0 && !shown(focus)) focus = -1; }
 
