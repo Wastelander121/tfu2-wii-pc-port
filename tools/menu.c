@@ -331,7 +331,7 @@ static void load_settings(void)
     unlock_sel = read_text(L"native_unlock.txt", b, sizeof b) ? !(b[0] && (b[0] | 32) == 'o' && (b[1] | 32) == 'f') : 1;
     bots_sel = read_text(L"native_bots.txt", b, sizeof b) && b[0] >= '0' && b[0] <= '3' ? b[0] - '0' : THIS_GAME == TFU ? 0 : 1;   /* TFU2: none
                                                                                               unless asked (a bot is Wii Remote 2, and the story listens to it) */
-    logos_sel = read_text(L"native_logos.txt", b, sizeof b) && !strncmp(b, "skip", 4);
+    logos_sel = !(read_text(L"native_logos.txt", b, sizeof b) && !strncmp(b, "play", 4));   /* skipped unless asked for */
     help_sel = read_text(L"native_help.txt", b, sizeof b) && !strncmp(b, "hide", 4);
     debug_sel = read_text(L"native_debug.txt", b, sizeof b) && !strncmp(b, "on", 2);
     if (read_text(L"native_menu.txt", b, sizeof b)) {

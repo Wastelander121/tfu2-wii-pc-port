@@ -1099,21 +1099,27 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x80076C50: "rt_hud_qte_icon",
              0x800A6570: "rt_move_event",
              0x800B22E0: "rt_mind_event",   # the player's input events: action 33 pressed is Mind Trick (the Wii's D-pad Left)
+             0x802E81E0: "rt_sel_screen",     # the multiplayer select screen (r3) looks up which characters are open
+             0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
              0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
 QTE_SIGN = ((0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
-            (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071))
+            (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
+            (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
+QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 def hook_qte(text, start, log=print):
     head = "void fn_%08X(CPUContext *ctx)\n{" % start
     one = "void fn_%08X(CPUContext *ctx) { body_%08X(ctx, 0x%08Xu); }" % (start, start, start)
+    if one in text and start in QTE_MAY_SKIP:
+        return text.replace(one, "void fn_%08X(CPUContext *ctx) { if (%s(ctx)) return; body_%08X(ctx, 0x%08Xu); }" % (start, QTE_HOOKS[start], start, start), 1)
     if one in text:
         return text.replace(one, "void fn_%08X(CPUContext *ctx) { %s(ctx); body_%08X(ctx, 0x%08Xu); }" % (start, QTE_HOOKS[start], start, start), 1)
     if head not in text:
         log("Note: couldn't hook function %08X (quick-time prompts on buttons)" % start)
         return text
     text = text.replace(head, "static void game_%08X(CPUContext *ctx)\n{" % start, 1)
-    if start == 0x801F3DC0:                               # the video start: the hook may leave it out altogether
+    if start in QTE_MAY_SKIP:                             # the hook may leave it out altogether
         return text + "void fn_%08X(CPUContext *ctx)\n{\n    if (%s(ctx)) return;\n    game_%08X(ctx);\n}\n" % (start, QTE_HOOKS[start], start)
     return text + "void fn_%08X(CPUContext *ctx)\n{\n    %s(ctx);\n    game_%08X(ctx);\n}\n" % (start, QTE_HOOKS[start], start)
 
@@ -1473,6 +1479,8 @@ void rt_qte_input(CPUContext *ctx);
 void rt_dbg_print(CPUContext *ctx);                              /* the game's debug print (report: combat notes) */
 void rt_hud_qte_icon(CPUContext *ctx);                           /* the HUD shows a quick-time motion */
 void rt_move_event(CPUContext *ctx);
+void rt_sel_screen(CPUContext *ctx);                             /* the multiplayer select screen */
+int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
 void rt_mind_event(CPUContext *ctx);                             /* the player's input events: Mind Trick (action 33) */
 int rt_movie_start(CPUContext *ctx);                             /* a video starts: 1 = leave it out (the company logos) */                             /* the combat system matches moves to an input event */                              /* a quick-time element given an input: any counts as the right one */
 
@@ -3389,9 +3397,23 @@ static void xf_write(uint32_t a, uint32_t v)
     if (a < 0x1000) xf_raw[a] = v;                        /* matrices and lights: read fresh for every vertex */
     else if (a < 0x1100 && xf_reg[a - 0x1000] != v) { xf_reg[a - 0x1000] = v; gx_dirty = 1; }
 }
+/* For the report: the texture matrices many draws share (30: the first one, 60: "no change", and the same for the
+   second step). In one run in four every texture was a single colour: one of them was all 0. The last loads of each. */
+static const struct { uint32_t at; const char *n; } xf_key[4] = {{30 * 4, "30"}, {60 * 4, "60"}, {0x500 + 61 * 4, "post 61"}, {0x500, "post 0"}};
+static struct { double t; uint32_t a, n, v0; uint8_t kind; } xf_ld[4][6];
+static unsigned xf_ld_n[4];
+static void xf_note(uint32_t a, uint32_t n, uint32_t v0, int kind)
+{
+    for (int k = 0; k < 4; k++) if (a <= xf_key[k].at && a + n > xf_key[k].at) {
+        const unsigned i = xf_ld_n[k] < 3 ? xf_ld_n[k] : 3 + (xf_ld_n[k] % 3);   /* the first three and the last three */
+        xf_ld_n[k]++;
+        xf_ld[k][i].t = (double)host_us() / 1e6; xf_ld[k][i].a = a; xf_ld[k][i].n = n; xf_ld[k][i].v0 = v0; xf_ld[k][i].kind = (uint8_t)kind;
+    }
+}
 static void xf_load(const uint8_t *p)
 {
     uint32_t h = gx_be32(p + 1), a = h & 0xFFFFu, n = ((h >> 16) & 0xFFFFu) + 1;
+    if (a < 0x600 && n) xf_note(a, n, gx_be32(p + 5), 0);
     for (uint32_t i = 0; i < n; i++) xf_write(a + i, gx_be32(p + 5 + 4 * i));
 }
 static void xf_load_indexed(const uint8_t *p)    /* matrices fetched from a table in memory */
@@ -3399,7 +3421,7 @@ static void xf_load_indexed(const uint8_t *p)    /* matrices fetched from a tabl
     uint32_t v = gx_be32(p + 1), arr = 12 + ((p[0] >> 3) & 3);
     uint32_t idx = v >> 16, n = ((v >> 12) & 15) + 1, a = v & 0xFFF;
     const uint8_t *q = gx_phys(cp_reg[0xA0 + arr] + idx * (cp_reg[0xB0 + arr] & 0xFF), n * 4);
-    if (q) for (uint32_t i = 0; i < n; i++) xf_write(a + i, gx_be32(q + 4 * i));
+    if (q) { if (a < 0x600) xf_note(a, n, gx_be32(q), 1); for (uint32_t i = 0; i < n; i++) xf_write(a + i, gx_be32(q + 4 * i)); }
 }
 
 /* ---- vertices ---- */
@@ -6446,9 +6468,10 @@ static void ios_note(const char *fmt, ...)
         snprintf(sp, sizeof sp, "%s", g_report_path);
         if ((cut = strrchr(sp, '/')) != NULL || (cut = strrchr(sp, '\\')) != NULL) snprintf(cut + 1, sizeof sp - (size_t)(cut + 1 - sp), "native_saves.txt");
         else snprintf(sp, sizeof sp, "native_saves.txt");
+        static int run_told;
         FILE *f = fopen(sp, "a");
+        if (f && !run_told && fseek(f, 0, SEEK_END) == 0 && ftell(f) > 256 * 1024) { fclose(f); f = fopen(sp, "w"); }   /* never bigger than a few hundred KB */
         if (f) {
-            static int run_told;
             if (!run_told++) { time_t t = time(NULL); fprintf(f, "\n=== run started %s", ctime(&t)); }
             fprintf(f, "%8.2f s  %s\n", (double)(time(NULL) - g_started), b);
             fclose(f);
@@ -9546,12 +9569,12 @@ static void bind_hints(void)                               /* the help bar names
         const int f = st == 1 ? HINT_PAD_FIGHT : st == 2 ? HINT_PS_FIGHT : HINT_SW_FIGHT;
 #define PW(a) pad_word(bind[a].p1 ? bind[a].p1 : bind[a].p2, st)
         if (TFU2_PAD) {                                   /* the fixed TFU2 layout: Xbox, PlayStation, Switch names */
-            static const char *const nm[3][10] = {{"A", "X", "B", "Y", "RB", "LB", "RT", "LT", "Right stick click", "Right stick"},
-                                                  {"Cross", "Square", "Circle", "Triangle", "R1", "L1", "R2", "L2", "R3", "Right stick"},
-                                                  {"B", "Y", "A", "X", "R", "L", "ZR", "ZL", "Right stick click", "Right stick"}};
+            static const char *const nm[3][8] = {{"A", "X", "B", "Y", "RT", "LT", "LB", "Right stick"},
+                                                 {"Cross", "Square", "Circle", "Triangle", "R2", "L2", "L1", "Right stick"},
+                                                 {"B", "Y", "A", "X", "ZR", "ZL", "L", "Right stick"}};
             const char *const *n = nm[st - 1];
-            snprintf(h[f], 400, "[%s] jump   [%s] attack   [%s] push   [%s] lightning   [%s] grip   [%s] block   [%s] saber throw   [%s] repulse   [%s] special   [%s] camera",
-                     n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[7], n[8], n[9]);
+            snprintf(h[f], 400, "[%s] jump   [%s] attack   [%s] push   [%s] lightning   [%s] grip   [%s] block   [%s] dash   [%s + %s] saber throw   [%s + %s] repulse   [%s + %s] mind trick   [%s] camera",
+                     n[0], n[1], n[2], n[3], n[4], n[5], n[6], n[5], n[1], n[5], n[2], n[5], n[3], n[7]);
         } else
         snprintf(h[f], 400, "[%s] strike   [%s] block   [%s] dodge   [%s] Force strike   [%s] Force push   [%s] grab + throw   [Right stick] strike that way",
                  PW(C_STRIKE), PW(C_BLOCK), PW(C_OK), PW(C_FSTRIKE), PW(C_PUSH), PW(C_GRAB));
@@ -10249,21 +10272,24 @@ static void input_help(void)
            "  Mouse in a fight: left click = strike (move the mouse to choose the way), right click = block\n"
            "  Controllers: Xbox, PlayStation 5 and 4, Switch Pro, 8BitDo (set it to X mode): just plug it in\n"
            "    No motion: every Wii Remote and Nunchuk movement is on a button.\n"
-           "    left stick = move, right stick = camera; in menus both sticks and the D-pad move the pointer\n"
-           "    Playing            PlayStation  Xbox   Switch     In menus\n"
-           "    jump (twice: double jump)  Cross   A      B          OK\n"
-           "    attack (hold: charge)      Square  X      Y\n"
-           "    Force Push                 Circle  B      A          back\n"
-           "    Force Lightning (hold)     Triangle Y     X\n"
-           "    Force Grip (hold)          R1      RB     R          + (tab right)  (attack while gripping: throw)\n"
-           "    block                      L1      LB     L          - (tab left)\n"
-           "    saber throw                R2      RT     ZR\n"
-           "    Force Repulse (hold, let go)  L2   LT     ZL\n"
-           "    lightsaber special         R3      right stick click\n"
-           "    shake both (get up, break free)  L3  left stick click\n"
-           "    D-pad: up Force Sight, down Force Dash, left Mind Trick, right Force Rage\n"
-           "    Options / Start = pause and Customize (Wii 1), Create / Back = Wii 2, PS / Guide = Home\n"
-           "    (the layout of The Force Unleashed on PlayStation: one button for each Force power)\n"
+           "    left stick = move, right stick = camera; in menus the left stick and D-pad choose\n"
+           "    Playing                    PlayStation    Xbox     Switch     In menus\n"
+           "    jump (twice: double jump)  Cross          A        B          OK\n"
+           "    attack                     Square         X        Y\n"
+           "    Force Push                 Circle         B        A          back\n"
+           "    Force Lightning (hold)     Triangle       Y        X\n"
+           "    Force Grip (hold)          R2             RT       ZR         (right stick moves it, let go to throw)\n"
+           "    block (hold)               L2             LT       ZL\n"
+           "    saber throw                L2 + Square    LT + X   ZL + Y\n"
+           "    Force Repulse              L2 + Circle    LT + B   ZL + A\n"
+           "    Mind Trick                 L2 + Triangle  LT + Y   ZL + X\n"
+           "    Force Dash                 L1             LB       L          - (tab left; R1 / RB / R: tab right)\n"
+           "    lightsaber special         attack, then Push within a second\n"
+           "    centre the camera          R3             right stick click\n"
+           "    D-pad up = Force Sight; quick-time prompts: any button\n"
+           "    Options / Start = pause (Wii +), Create / Back = Wii 2, PS / Guide = Home\n"
+           "    Back + Start = the developer menu, when it is switched on in the launcher\n"
+           "    (the layout of the Xbox 360 version, by Wastelander121)\n"
            "    It shakes when the game wants it to\n"
            "  Swing with the mouse: hold Shift (or the middle button) and flick the mouse the way to swing\n"
            "  F11 or Alt+Enter = full screen, F9 = smooth and sharp picture off/on (to compare)\n"
@@ -10424,7 +10450,7 @@ static int qte_addr_ok(uint32_t a)                        /* the game's objects:
 }
 /* 801F3DC0 (r3 the video player, r4 the name, r5 -1, r6 / r7): the company logos at the start ("LEC", "RedFly")
    can't be skipped (made skippable like the story videos, 1, 1, they still couldn't), so they can be left out:
-   native_logos.txt (next to native_gpu.txt, set in the launcher's Settings) says "skip" or "play" (the default). */
+   native_logos.txt (next to native_gpu.txt, set in the launcher's Settings) says "play" or "skip" (the default). */
 static unsigned long long movie_logos_skipped;
 static int help_hidden(void)                              /* native_help.txt (next to the report): "hide" = no help bar */
 {
@@ -10450,7 +10476,7 @@ static int logos_skip(void)
     snprintf(path + at, sizeof path - at, "native_logos.txt");
     FILE *f = fopen(path, "r");
     if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
-    v = !strncmp(w, "skip", 4);
+    v = strncmp(w, "play", 4) != 0;
     return v;
 }
 int rt_movie_start(CPUContext *ctx)
@@ -11783,7 +11809,7 @@ static int bot_pick[WM_DEVS];
 static int bot_char_slot(const char *w)
 {
     static const char *const names[9][2] = {{"random", "?"}, {"apprentice", "starkiller"}, {"vader", "darth"}, {"ventress", "asajj"},
-                                             {"maris", "brood"}, {"kota", "rahm"}, {"proxy", "droid"}, {"trooper", "terror"}, {"boba", "fett"}};
+                                             {"maris", "brood"}, {"kota", "rahm"}, {"boba", "fett"}, {"trooper", "terror"}, {"proxy", "droid"}};
     if (w[0] >= '0' && w[0] <= '8' && !w[1]) return w[0] - '0';
     for (int k = 0; k < 9; k++)
         for (int j = 0; j < 2; j++) if (strstr(w, names[k][j])) return k;
@@ -11824,7 +11850,7 @@ static int bots_want(void)
               "The first number: how many duel bots join multiplayer (0 to 3). They are Wii Remotes 2, 3 and 4.\n"
               "0 = no bots. Change it while the game is closed.\n"
               "character: who the bots play - one name for all, or one per bot with commas (vader, random, kota).\n"
-              "  random, apprentice, vader, ventress, maris, kota, proxy, trooper, boba\n"
+              "  random, apprentice, vader, ventress, maris, kota, boba, trooper, proxy\n"
               "  (the last four only once you have unlocked them in the game)\n", f);
         fclose(f);
     }
@@ -11836,7 +11862,7 @@ typedef struct {
        out in the world. Two guesses: turned by an angle (world = stick + r), or turned and mirrored
        (world = q - stick); the one whose samples agree more wins. */
     float rx, ry, qx, qy, refx, refz, said; uint64_t ref_t, say_t; int ref_sx, ref_sy, foe;
-    float ax, ay; uint64_t aim_t, press_t; int picked, was_sel, slot;   /* the cursor on the character select */
+    float ax, ay; uint64_t aim_t, press_t; int picked, was_sel, slot, tries; uint64_t rest_t, wait_t;   /* the cursor on the character select */
 } BotMind;
 static BotMind bot_m[WM_DEVS];
 static unsigned long long bot_reports, bot_acts[6], bot_chase;
@@ -11892,6 +11918,48 @@ static void mp_char_watch(void)                          /* into the window when
     printf("MP characters: %d %d %d %d  (t %.1f s)\n", now[0], now[1], now[2], now[3], (double)host_us() / 1e6);
     fflush(stdout);
 }
+/* The multiplayer select screen (rt_sel_screen: its object): +12C its page (1 = characters), +280 the players'
+   cursors (x, y, 12 bytes each), +220 their panels (+A8 the pick: portrait, -1 none), +42C what is open. */
+static volatile uint32_t sel_scr;
+void rt_sel_screen(CPUContext *ctx) { sel_scr = ctx->r[3]; }
+static int sel_ok(void) { return qte_addr_ok(sel_scr) && !(sel_scr & 3) && MEM_READ32(sel_scr + 0x12C) == 1; }
+static int sel_pick(int i)                                /* -2: can't be told now */
+{
+    if (!sel_ok()) return -2;
+    const uint32_t p = MEM_READ32(sel_scr + 0x220 + 4u * (uint32_t)i);
+    if (!qte_addr_ok(p) || (p & 3)) return -2;
+    const int32_t v = (int32_t)MEM_READ32(p + 0xA8);
+    return v >= -1 && v <= 9 ? v : -2;
+}
+static int sel_free(int i, int slot)                      /* open, not taken, no other bot on its way there */
+{
+    if (slot == 0) return 1;
+    if (slot < 0 || slot > 8 || !sel_ok() || !MEM_READ8(sel_scr + 0x42B + (uint32_t)slot)) return 0;
+    for (int k = 0; k < 4; k++) {
+        if (k == i) continue;
+        if (sel_pick(k) == slot) return 0;
+        if (k && k < i && bot_m[k].aim_t && bot_m[k].slot == slot) return 0;
+    }
+    return 1;
+}
+static int sel_cursor(int i, float *x, float *y)          /* in pixels of the 640x480 picture */
+{
+    if (!sel_ok()) return 0;
+    const float w = qte_f(MEM_READ32(0x8070AEE0u - 0x4E38u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E40u));   /* its range: 0 to these */
+    const float h = qte_f(MEM_READ32(0x8070AEE0u - 0x4E34u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E3Cu));
+    const float cx = qte_f(MEM_READ32(sel_scr + 0x280 + 12u * (uint32_t)i)), cy = qte_f(MEM_READ32(sel_scr + 0x284 + 12u * (uint32_t)i));
+    static int told;
+    if (!told++) { printf("Select screen: cursor range %g x %g, player %d at %g %g\n", w, h, i + 1, cx, cy); fflush(stdout); }
+    if (!(w > 0 && h > 0 && cx >= -1 && cy >= -1 && cx <= w + 1 && cy <= h + 1)) return 0;
+    *x = cx / w * 640.0f; *y = cy / h * 480.0f;
+    return 1;
+}
+static int sel_stick(float d)                             /* pixels to go -> stick: slower near the end */
+{
+    const float a = fabsf(d) * 0.5f + 26.0f;              /* (weaker than about 25 the cursor stays where it is) */
+    const int v = (int)(a > 60.0f ? 60.0f : a);
+    return d < 0 ? -v : v;
+}
 static void bot_think(int i, uint64_t now)
 {
     const uint64_t T = 60750000u;
@@ -11909,40 +11977,48 @@ static void bot_think(int i, uint64_t now)
         fflush(stdout);
     }
     if (!in_fight && charsel) {                   /* the character select */
-        /* With a Nunchuk the game gives this player a cursor that the stick moves (the pointer camera is off):
-           the stick sets its speed, about 5.4 px/s per step past a dead zone of 14, so 40 gives ~140 px/s.
-           Push it into the top left corner (it stops at about 0,6), then right and down for the time the
-           distance needs, rest, press A once. Only once: A again on the same portrait takes the pick back.
-           (The game writes the choice, portrait - 1, to mp_char when the screen ends.) */
-        static const float px[9] = {50, 127, 193, 258, 325, 392, 457, 522, 587};   /* portraits, 640x480; y 117 */
-        if (!m->aim_t) {                                  /* "random": a new roll each time, from the portraits that are open */
-            static const char *const who[9] = {"?", "apprentice", "vader", "ventress", "maris", "kota", "proxy", "trooper", "boba"};
-            m->rng ^= (uint32_t)hu * 0x9E3779B9u;
-            m->slot = bot_pick[i] > 0 && bot_pick[i] < 9 ? bot_pick[i] : 1 + (int)(bot_rand(m) % (unlock_on > 0 ? 8u : 4u));
-            printf("Duel bot %d: %s pick: %s\n", i, bot_pick[i] > 0 ? "set" : "random", who[m->slot]);
-            fflush(stdout);
-        }
-        const int slot = m->slot;
-        const uint64_t tx = (uint64_t)(px[slot] / 140.0f * (float)T), ty = (uint64_t)((117.0f - 6.0f) / 140.0f * (float)T);
-        const uint64_t t_corner = T / 2, t_x = t_corner + 2 * T, t_y = t_x + tx, t_rest = t_y + ty,
-                       t_a = t_rest + T * 2 / 5, t_done = t_a + T * 3 / 20;
+        /* With a Nunchuk the game gives this player a cursor that the stick moves (the pointer camera is off).
+           The screen itself says where the cursor is, which portraits are open and who has which, so the bot steers
+           by that, waits until it rests on the portrait and presses A. Only without a pick: A on it again takes it back.
+           The game refuses a character that somebody else has ("?" can be taken twice). */
+        static const float px[9] = {50, 127, 193, 258, 325, 392, 457, 522, 587};   /* portraits, of 640x480; y 117 */
+        static const char *const who[9] = {"?", "apprentice", "vader", "ventress", "maris", "kota", "boba", "trooper", "proxy"};
         wm_ptr_vis = 0;
-        m->sx = m->sy = 0;
-        if (!m->aim_t) m->aim_t = now;
-        const uint64_t el = now - m->aim_t;
-        if (m->picked) {                                  /* pressed: hands off */
-        } else if (el < t_corner) {
-        } else if (el < t_x) { m->sx = -90; m->sy = 90; }
-        else if (el < t_y) m->sx = 40;
-        else if (el < t_rest) m->sy = -40;
-        else if (el < t_a) {}
-        else if (el < t_done) b |= WB_A;
-        else {
-            m->picked = 1;
-            printf("Duel bot %d: picked portrait %d\n", i, slot);
-            fflush(stdout);
-        }
         wm_pose_rest = 0;
+        m->sx = m->sy = 0;
+        float cx, cy;
+        const int mine = sel_pick(i);
+        if (mine == -2 || !sel_cursor(i, &cx, &cy)) m->aim_t = m->wait_t = 0;      /* not (yet) the character page */
+        else if (mine >= 0) {                                                      /* it has one: hands off */
+            if (!m->picked) { m->picked = 1; printf("Duel bot %d: picked %s\n", i, mine < 9 ? who[mine] : "?"); fflush(stdout); }
+        } else if (!m->wait_t) { m->wait_t = now; m->aim_t = 0;
+        } else if (!m->aim_t && sel_pick(0) == -1 && now - m->wait_t < 30 * T) {   /* you choose first (30 s at most): a character can't be had twice */
+        } else {
+            m->picked = 0;
+            if (!m->aim_t || !sel_free(i, m->slot)) {     /* a (new) roll, from what is open and nobody has or is on the way to */
+                if (!m->aim_t) m->tries = 0;
+                const int set = bot_pick[i] > 0 && bot_pick[i] < 9 && sel_free(i, bot_pick[i]);
+                int can[9], n = 0;
+                for (int k = 1; k < 9; k++) if (sel_free(i, k)) can[n++] = k;
+                m->rng ^= (uint32_t)hu * 0x9E3779B9u;
+                m->slot = m->tries >= 3 || (!set && !n) ? 0 : set ? bot_pick[i] : can[bot_rand(m) % (unsigned)n];
+                m->aim_t = now; m->press_t = 0;
+                printf("Duel bot %d: %s pick: %s (of %d free)\n", i, set ? "set" : "random", who[m->slot], n);
+                fflush(stdout);
+            }
+            const float dx = px[m->slot] - cx, dy = 111.0f - cy;
+            if (m->press_t) {                             /* A for 0.15 s, then a moment to see whether it took */
+                if (now - m->press_t < T * 3 / 20) b |= WB_A;
+                else if (now - m->press_t > T) { m->press_t = 0; m->tries++; if (m->tries >= 3) m->slot = -1; }
+            } else if (fabsf(dx) < 12 && fabsf(dy) < 12) {  /* there: rest a little, then press */
+                if (!m->rest_t) m->rest_t = now;
+                if (now - m->rest_t > T * 3 / 10) { m->press_t = now; m->rest_t = 0; }
+            } else {
+                m->rest_t = 0;
+                if (fabsf(dx) >= 8) m->sx = sel_stick(dx);
+                if (fabsf(dy) >= 8) m->sy = -sel_stick(dy);
+            }
+        }
     } else if (!in_fight) {                               /* other screens: hands off (A only on the character select) */
         wm_ptr_vis = 0;
         m->aim_t = 0; m->press_t = 0; m->picked = 0;
@@ -12336,7 +12412,9 @@ static void wm_tick(uint64_t now)
         if (!on_sel) sel_t0 = 0;
         else if (!sel_t0) sel_t0 = now;
         if (p1_picked) {
-            if (!nx_t0) nx_t0 = now;
+            static uint64_t done_t;                       /* (Next only once the bots have picked, 20 s at most) */
+            if (!nx_t0) nx_t0 = done_t = now;
+            for (int k = 1; k <= bots_n && k < 4; k++) if (sel_pick(k) == -1 && now - done_t < 20 * T) nx_t0 = now;
             const uint64_t el = (now - nx_t0) % (5 * T), t_x = T / 2 + 2 * T, t_y = t_x + T * 127 / 140, t_a = t_y + T * 48 / 140 + T * 3 / 10;
             test_sx = test_sy = 0;
             if (el >= T / 2 && el < t_x) { test_sx = 90; test_sy = 90; }
@@ -12504,9 +12582,10 @@ static void sysconf_make(const char *path)
 
 /* ---- Everything unlocked, for play tests.
    The game has a switch of its own for this, "Remove Cheat Locks" in its debug settings: a byte at 80706700
-   (r13 - 47E0). The menus ask it wherever they ask "has the player earned this?": multiplayer characters and
-   arenas, costumes, lightsaber crystals, cheats, databank, gallery. It is only held on in memory, the save files
-   aren't edited. "off" in native_unlock.txt (or the launcher's box) leaves it alone. */
+   (r13 - 47E0). The menus ask it for costumes, lightsaber crystals, cheats, databank and gallery. Multiplayer
+   characters and arenas have a list of their own (cMultiplayerUnlockData), which that switch doesn't reach: the two
+   functions that look something up in it are answered with yes (rt_unlock_ask). Nothing is written into the list,
+   so the save files keep what was really earned. "off" in native_unlock.txt (or the launcher's box) leaves all alone. */
 #define UNLOCK_BYTE 0x80706700u
 static int unlock_on = -1;                                /* -1: native_unlock.txt not read yet */
 static void unlock_read_switch(void)
@@ -12526,6 +12605,12 @@ static void unlock_tick(void)                             /* 100 times a second:
     if (!nand_root[0]) return;
     if (unlock_on < 0) { unlock_read_switch(); printf("Everything unlocked for testing: %s (native_unlock.txt)\n", unlock_on ? "on" : "off"); fflush(stdout); }
     if (unlock_on && !MEM_READ8(UNLOCK_BYTE)) MEM_WRITE8(UNLOCK_BYTE, 1);
+}
+int rt_unlock_ask(CPUContext *ctx)
+{
+    if (unlock_on <= 0) return 0;
+    ctx->r[3] = 1;
+    return 1;
 }
 
 static void nand_init(const char *dir)
@@ -14418,6 +14503,13 @@ static void rt_stop(const char *fmt, ...)
         if (gx_pack_state == 2)
             out("         texture pack (TFU2PC_textures): %llu of your pictures used, %llu game pictures saved to dump\n",
                 gx_pack_used, gx_pack_dumped);
+        for (int k = 0; k < 4; k++) {
+            const uint32_t a = xf_key[k].at;
+            out("         texture matrix %s: %g %g %g %g | %g %g %g %g; loaded %u times (at s: address, words, first):", xf_key[k].n,
+                xff(a), xff(a + 1), xff(a + 2), xff(a + 3), xff(a + 4), xff(a + 5), xff(a + 6), xff(a + 7), xf_ld_n[k]);
+            for (int i = 0; i < 6; i++) if (xf_ld[k][i].n) out(" %.2f: %X %u %08X%s;", xf_ld[k][i].t, xf_ld[k][i].a, xf_ld[k][i].n, xf_ld[k][i].v0, xf_ld[k][i].kind ? " (table)" : "");
+            out("\n");
+        }
         if (gx_mix_nlast) {
             out("         how the last picture was mixed (each set-up: draws, points; stages colour/alpha; order, blend, ksel;\n"
                 "         light channel colour/alpha, material, ambient; dst-alpha, pixel format):\n");
