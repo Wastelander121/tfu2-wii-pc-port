@@ -3333,6 +3333,7 @@ enum { HINT_NONE, HINT_CLICK, HINT_POINT, HINT_MENU, HINT_FIGHT, HINT_PAD_POINT,
        HINT_Q_DIR, HINT_Q_SHAKE, HINT_Q_PRS, HINT_QP_DIR, HINT_QP_SHAKE, HINT_QP_PRS,
        HINT_F6_OFF, HINT_F6_BODY, HINT_F6_ALL, HINT_F6_NO, HINT_N };
 static int hint_mode;                                     /* help bar: 0 by itself, 1 always, 2 never (F1) */
+static void stats_key(void);                               /* F3 (below, with the picture code) */
 static int hint_off = -1;                                 /* the launcher's "Help bar in the game: Hide": never at all, F1 included (-1: not read yet) */
 static int shape_mode;                                    /* F7: 0 as the game draws, 1 always 4:3, 2 always 16:9 */
 static int pic_nice = 1;                                  /* smooth and sharp picture; F9 switches it off and on */
@@ -9014,6 +9015,7 @@ static intptr_t __stdcall gx_wndproc(void *h, unsigned m, uintptr_t w, intptr_t 
 {
     if (m == 0x0010) { gx_closed = 1; return 0; }        /* WM_CLOSE: stop at the next safe moment */
     if (m == 0x0100 && w == 0x70) { if (!(l >> 30 & 1) && hint_off != 1) hint_mode = (hint_mode + 1) % 3; return 0; }   /* F1 (not when hidden in the launcher) */
+    if (m == 0x0100 && w == 0x72) { if (!(l >> 30 & 1)) stats_key(); return 0; }   /* F3: frame rate, CPU and GPU (the launcher's Debug tab) */
     if (m == 0x0100 && w == 0x75) { if (!(l >> 30 & 1)) ins_key(); return 0; }   /* F6 */
     if (m == 0x0100 && w == 0x76) { if (!(l >> 30 & 1)) { shape_mode = (shape_mode + 1) % 3; gx_dirty = 1; } return 0; }   /* F7 */
     if (m == 0x0100 && w == 0x78) { if (!(l >> 30 & 1)) pic_nice = !pic_nice; return 0; }   /* F9 */
@@ -9449,6 +9451,175 @@ static void hint_draw(uint32_t *px, int w, int h)         /* into the finished p
         }
     }
 }
+/* F3: the frame rate, the CPU's and the graphics card's use, in the picture's top left corner. The launcher's Debug tab
+   says which of the three (native_overlay.txt: fps= / cpu= / gpu= show or hide; all three if it is missing). With all
+   three hidden there, F3 does nothing. A thread measures once a second; the window's thread only draws the text. */
+static volatile int stats_shown;
+static int stats_want = -1;                               /* 1 the frame rate, 2 the CPU, 4 the GPU */
+static volatile int stats_fps10 = -1, stats_cpu = -1, stats_cpu_game = -1, stats_gpu = -1, stats_gpu_game = -1;
+static int stats_which(void)
+{
+    if (stats_want >= 0) return stats_want;
+    char path[1100], line[64];
+    int v = 7;
+    cfg_path(path, sizeof path, "native_overlay.txt");
+    FILE *f = fopen(path, "r");
+    if (f) {
+        while (fgets(line, sizeof line, f)) {
+            const int bit = !strncmp(line, "fps=", 4) ? 1 : !strncmp(line, "cpu=", 4) ? 2 : !strncmp(line, "gpu=", 4) ? 4 : 0;
+            if (bit && !strncmp(line + 4, "hide", 4)) v &= ~bit;
+        }
+        fclose(f);
+    }
+    return stats_want = v;
+}
+typedef struct { char *name; unsigned long status; double v; } StatsPdhItem;   /* PDH_FMT_COUNTERVALUE_ITEM_A (double) */
+static unsigned long __stdcall stats_thread(void *arg)
+{
+    (void)arg;
+    void *k = LoadLibraryA("kernel32.dll"), *p = LoadLibraryA("pdh.dll");
+    void (__stdcall *sleep_)(unsigned long) = (void (__stdcall *)(unsigned long))GetProcAddress(k, "Sleep");
+    int (__stdcall *systimes)(uint64_t *, uint64_t *, uint64_t *) = (int (__stdcall *)(uint64_t *, uint64_t *, uint64_t *))GetProcAddress(k, "GetSystemTimes");
+    int (__stdcall *proctimes)(void *, uint64_t *, uint64_t *, uint64_t *, uint64_t *) =
+        (int (__stdcall *)(void *, uint64_t *, uint64_t *, uint64_t *, uint64_t *))GetProcAddress(k, "GetProcessTimes");
+    void *(__stdcall *me)(void) = (void *(__stdcall *)(void))GetProcAddress(k, "GetCurrentProcess");
+    unsigned long (__stdcall *pid)(void) = (unsigned long (__stdcall *)(void))GetProcAddress(k, "GetCurrentProcessId");
+    long (__stdcall *q_open)(const char *, uintptr_t, void **) = p ? (long (__stdcall *)(const char *, uintptr_t, void **))GetProcAddress(p, "PdhOpenQueryA") : NULL;
+    long (__stdcall *q_add)(void *, const char *, uintptr_t, void **) = p ? (long (__stdcall *)(void *, const char *, uintptr_t, void **))GetProcAddress(p, "PdhAddEnglishCounterA") : NULL;
+    long (__stdcall *q_collect)(void *) = p ? (long (__stdcall *)(void *))GetProcAddress(p, "PdhCollectQueryData") : NULL;
+    long (__stdcall *q_array)(void *, unsigned long, unsigned long *, unsigned long *, void *) =
+        p ? (long (__stdcall *)(void *, unsigned long, unsigned long *, unsigned long *, void *))GetProcAddress(p, "PdhGetFormattedCounterArrayA") : NULL;
+    void *query = NULL, *gpu = NULL;
+    if (q_open && q_add && q_collect && q_array && q_open(NULL, 0, &query) == 0 &&
+        q_add(query, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpu) == 0) q_collect(query);
+    else gpu = NULL;
+    char mine[32];
+    snprintf(mine, sizeof mine, "pid_%lu_", pid ? pid() : 0ul);
+    int ncpu = 1;
+    { char *e = getenv("NUMBER_OF_PROCESSORS"); if (e && atoi(e) > 0) ncpu = atoi(e); }
+    uint64_t idle0 = 0, kern0 = 0, user0 = 0, pk0 = 0, pu0 = 0, t0 = host_us();
+    unsigned long long pics0 = gx_presents;
+    { uint64_t a, b; if (systimes) systimes(&idle0, &kern0, &user0); if (proctimes && me) proctimes(me(), &a, &b, &pk0, &pu0); }
+    StatsPdhItem *items = NULL;
+    unsigned long cap = 0;
+    for (;;) {
+        if (sleep_) sleep_(1000);
+        const uint64_t t = host_us();
+        const unsigned long long pics = gx_presents;
+        if (t > t0) stats_fps10 = (int)((pics - pics0) * 10000000ull / (t - t0));
+        uint64_t idle, kern, user, a, b, pk, pu;
+        if (systimes && systimes(&idle, &kern, &user)) {
+            const uint64_t all = (kern - kern0) + (user - user0), busy = all - (idle - idle0);
+            if (all) stats_cpu = (int)(busy * 100 / all);
+            if (proctimes && me && proctimes(me(), &a, &b, &pk, &pu) && all) {
+                stats_cpu_game = (int)(((pk - pk0) + (pu - pu0)) * 100 / all);
+                pk0 = pk; pu0 = pu;
+            }
+            idle0 = idle; kern0 = kern; user0 = user;
+        }
+        if (gpu && q_collect(query) == 0) {
+            unsigned long size = cap, n = 0;
+            long r = q_array(gpu, 0x8200u, &size, &n, items);            /* PDH_FMT_DOUBLE | PDH_FMT_NOCAP100 */
+            if (r == (long)0x800007D2 && size) {                         /* PDH_MORE_DATA: a bigger list */
+                free(items); items = malloc(size); cap = items ? size : 0;
+                size = cap; n = 0;
+                r = items ? q_array(gpu, 0x8200u, &size, &n, items) : -1;
+            }
+            if (r == 0) {
+                double all = 0, ours = 0;
+                for (unsigned long i = 0; i < n; i++) if (items[i].status == 0) {
+                    all += items[i].v;
+                    if (items[i].name && strstr(items[i].name, mine)) ours += items[i].v;
+                }
+                stats_gpu = all > 100 ? 100 : (int)(all + 0.5);
+                stats_gpu_game = ours > 100 ? 100 : (int)(ours + 0.5);
+            }
+        }
+        t0 = t; pics0 = pics;
+    }
+    return 0;
+}
+static void stats_key(void)                               /* F3 */
+{
+    static int started;
+    if (!stats_which()) return;
+    stats_shown = !stats_shown;
+    if (stats_shown && !started) { started = 1; CreateThread(NULL, 0, stats_thread, NULL, 0, NULL); }
+}
+static void stats_draw(uint32_t *px, int w, int h)        /* into the finished picture, on the window's thread */
+{
+    static void *(__stdcall *cdc)(void *), *(__stdcall *dib)(void *, const void *, unsigned, void **, void *, unsigned), *(__stdcall *sel)(void *, void *);
+    static void *(__stdcall *font)(int, int, int, int, int, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, const char *);
+    static int (__stdcall *del)(void *), (__stdcall *mode)(void *, int), (__stdcall *text)(void *, int, int, const char *, int), (__stdcall *size)(void *, const char *, int, int *), (__stdcall *flush)(void);
+    static unsigned (__stdcall *colour)(void *, unsigned);
+    static int state;
+    static void *dc, *bmp, *bmp0;
+    static uint32_t *bits;
+    static int bw, bh, for_h;
+    static char was[160];
+    if (!stats_shown || w < 160 || h < 120) return;
+    if (!state) {
+        void *g = LoadLibraryA("gdi32.dll");
+        state = -1;
+#define S_GET(v, name) (*(void **)&v = GetProcAddress(g, name)) != NULL
+        if (g && S_GET(cdc, "CreateCompatibleDC") && S_GET(dib, "CreateDIBSection") && S_GET(sel, "SelectObject") && S_GET(font, "CreateFontA") &&
+            S_GET(del, "DeleteObject") && S_GET(mode, "SetBkMode") && S_GET(text, "TextOutA") && S_GET(size, "GetTextExtentPoint32A") &&
+            S_GET(flush, "GdiFlush") && S_GET(colour, "SetTextColor") && (dc = cdc(NULL)) != NULL) state = 1;
+#undef S_GET
+    }
+    if (state < 0) return;
+    const int want = stats_which();
+    char lines[3][48], all[160];
+    int nl = 0;
+    if (want & 1) { if (stats_fps10 < 0) snprintf(lines[nl++], 48, "FPS  ..."); else snprintf(lines[nl++], 48, "FPS  %d.%d", stats_fps10 / 10, stats_fps10 % 10); }
+    if (want & 2) { if (stats_cpu < 0) snprintf(lines[nl++], 48, "CPU  ..."); else snprintf(lines[nl++], 48, "CPU  %d%%  (game %d%%)", stats_cpu, stats_cpu_game < 0 ? 0 : stats_cpu_game); }
+    if (want & 4) { if (stats_gpu < 0) snprintf(lines[nl++], 48, "GPU  ..."); else snprintf(lines[nl++], 48, "GPU  %d%%  (game %d%%)", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game); }
+    if (!nl) return;
+    snprintf(all, sizeof all, "%s|%s|%s", lines[0], nl > 1 ? lines[1] : "", nl > 2 ? lines[2] : "");
+    if (strcmp(all, was) || for_h != h || !bits) {         /* paint the text again: white on black, smoothed */
+        snprintf(was, sizeof was, "%s", all); for_h = h;
+        const int fs = h / 36 < 12 ? 12 : h / 36, pad = fs / 2, lh = fs * 5 / 4;
+        void *f = font(-fs, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 49, "Consolas"), *f0 = sel(dc, f);
+        int wide = 0, sz[2];
+        for (int i = 0; i < nl; i++) { size(dc, lines[i], (int)strlen(lines[i]), sz); if (sz[0] > wide) wide = sz[0]; }
+        if (bmp) { sel(dc, bmp0); del(bmp); bmp = NULL; bits = NULL; }
+        bw = wide + pad * 2; bh = lh * nl + pad * 2;
+        if (bw > w) bw = w;
+        if (bh > h) bh = h;
+        RtBmi bi = {40, bw, -bh, 1, 32, 0, 0, 0, 0, 0, 0};
+        void *b = NULL;
+        bmp = dib(dc, &bi, 0, &b, NULL, 0);
+        if (bmp && b) {
+            bits = b;
+            void *o = sel(dc, bmp);
+            if (!bmp0) bmp0 = o;
+            memset(bits, 0, (size_t)bw * (size_t)bh * 4);
+            mode(dc, 1); colour(dc, 0x00FFFFFFu);
+            for (int i = 0; i < nl; i++) text(dc, pad, pad + i * lh, lines[i], (int)strlen(lines[i]));
+            flush();
+        } else { if (bmp) del(bmp); bmp = NULL; bits = NULL; }
+        sel(dc, f0);
+        del(f);
+        if (!bits) return;
+    }
+    const int x0 = w / 60, y0 = h / 40;
+    for (int y = 0; y < bh && y0 + y < h; y++) {
+        uint32_t *o = px + (size_t)(y0 + y) * (size_t)w + x0;
+        const uint32_t *q = bits + (size_t)y * (size_t)bw;
+        for (int x = 0; x < bw && x0 + x < w; x++) {
+            uint32_t p = o[x];
+            p = ((p & 0xFEFEFEu) >> 1) & 0xFFFFFFu;                       /* the panel: the picture at half brightness */
+            p = ((p & 0xFEFEFEu) >> 1) + ((p & 0xFCFCFCu) >> 2);          /* (3/8 in all) */
+            const uint32_t a = q[x] & 0xFFu;                              /* the text's own smoothing */
+            if (a) {
+                const uint32_t rb = ((p & 0xFF00FFu) * (256u - a) + 0xFF00FFu * a) >> 8 & 0xFF00FFu;
+                const uint32_t g = ((p & 0xFF00u) * (256u - a) + 0xFF00u * a) >> 8 & 0xFF00u;
+                p = rb | g;
+            }
+            o[x] = 0xFF000000u | p;
+        }
+    }
+}
 static int shape_look(void)                               /* once a picture: 1 = show it as 16:9 */
 {
     static unsigned was[3];
@@ -9507,8 +9678,9 @@ static void pic_show(const uint32_t *px, int w, int h, int ready)   /* Windows a
         pic_enlarge(even, w, h, big, dw, dh);
         px = big; w = dw; h = dh;
     }
-    if (!ready && px != big && hint_alpha(host_us())) { memcpy(even, px, (size_t)w * (size_t)h * 4); px = even; }
+    if (!ready && px != big && (hint_alpha(host_us()) || stats_shown)) { memcpy(even, px, (size_t)w * (size_t)h * 4); px = even; }
     hint_draw((uint32_t *)px, w, h);                      /* (never into the game's own picture) */
+    stats_draw((uint32_t *)px, w, h);                     /* F3 */
     RtBmi bi = {40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0};
     w_SetStretchBltMode(dc, 3);
     w_StretchDIBits(dc, dx, dy, dw, dh, 0, 0, w, h, px, &bi, 0, 0x00CC0020u);
