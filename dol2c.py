@@ -1099,11 +1099,16 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x80076C50: "rt_hud_qte_icon",
              0x800A6570: "rt_move_event",
              0x800B22E0: "rt_mind_event",   # the player's input events: action 33 pressed is Mind Trick (the Wii's D-pad Left)
+             0x802E7280: "rt_sel_cursors",    # the multiplayer select screen (r3) moves its players' cursors (each picture, every page)
              0x802E81E0: "rt_sel_screen",     # the multiplayer select screen (r3) looks up which characters are open
              0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
+             0x8023E980: "rt_cam_pos",        # the renderer takes a view's camera position (r3) - the story camera's up / down added
+             0x80101210: "rt_cam_done",       # after the frame's views are drawn: the view as the game had it again
+             0x802EE660: "rt_pause_set", 0x8033F860: "rt_pause_set",   # the pause screen (story / multiplayer) pauses (r4 1) or
+                                              # resumes (r4 0) the game: meanwhile the controls are the menu's
              0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
              0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
-QTE_SIGN = ((0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
+QTE_SIGN = ((0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
 QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0)      # the runtime may answer these itself: 1 = the game's function is left out
@@ -1483,6 +1488,10 @@ void rt_dbg_print(CPUContext *ctx);                              /* the game's d
 void rt_hud_qte_icon(CPUContext *ctx);                           /* the HUD shows a quick-time motion */
 void rt_move_event(CPUContext *ctx);
 void rt_sel_screen(CPUContext *ctx);                             /* the multiplayer select screen */
+void rt_sel_cursors(CPUContext *ctx);
+void rt_pause_set(CPUContext *ctx);
+void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
+void rt_cam_done(CPUContext *ctx);                              /* the pause screen pauses / resumes the game */                            /* ... moves its cursors: a mouse player's goes where the mouse is */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
 void rt_mind_event(CPUContext *ctx);                             /* the player's input events: Mind Trick (action 33) */
 int rt_strap_make(CPUContext *ctx);                              /* the Wii strap screen is made: 1 = left out (native_strap.txt "skip") */
@@ -3187,8 +3196,8 @@ static uint64_t tb_now(void)
 /* Video: the display interrupts DI0-DI3 (CC002030-3F). Bit 28 = enabled,
    bit 31 = happened. Here they happen once per frame, 60 times a second. */
 static uint32_t vi_di[4];
-static unsigned vi_hz = 60;                               /* the display interrupts a second: 60 as on a Wii; 120 for the launcher's
-                                                             "Frame Rate: 60 (Experimental)" (the game waits for two of them a picture) */
+static unsigned vi_hz = 60;                               /* the display interrupts a second: 60 as on a Wii (the 60 frame rate
+                                                             changes the game's own limiter instead, see "Frame rate: 60") */
 static uint64_t vi_frame;
 static unsigned long long vi_frames;
 static int is_vi_di(uint32_t a) { return (a & 0xFFFFFFF0u) == 0xCC002030u; }
@@ -3333,6 +3342,7 @@ enum { HINT_NONE, HINT_CLICK, HINT_POINT, HINT_MENU, HINT_FIGHT, HINT_PAD_POINT,
        HINT_Q_DIR, HINT_Q_SHAKE, HINT_Q_PRS, HINT_QP_DIR, HINT_QP_SHAKE, HINT_QP_PRS,
        HINT_F6_OFF, HINT_F6_BODY, HINT_F6_ALL, HINT_F6_NO, HINT_N };
 static int hint_mode;                                     /* help bar: 0 by itself, 1 always, 2 never (F1) */
+static void stats_key(void);                               /* F3 (below, with the picture code) */
 static int hint_off = -1;                                 /* the launcher's "Help bar in the game: Hide": never at all, F1 included (-1: not read yet) */
 static int shape_mode;                                    /* F7: 0 as the game draws, 1 always 4:3, 2 always 16:9 */
 static int pic_nice = 1;                                  /* smooth and sharp picture; F9 switches it off and on */
@@ -5926,6 +5936,192 @@ static void blob_frame(void)                              /* the picture is comp
     blob_seq++;
     blob_cur_n = 0;
 }
+/* The health / Force bar check (TFU2): the HUD's chrome strips over the two bars (flat, blended, no depth; starting at
+   x ~76 of the Wii's 640, about 16 high) are drawn the same way all game. The first ones seen are kept as "good"; if one
+   is later drawn differently (now and then they came out as a solid block of the bar's colour), that draw's settings and
+   then all of the next picture's draws go into native_bar_broken1.txt (and .bmp) - at most 3 times a run. */
+static struct { int key; uint64_t sig; unsigned same, seen, miss; float box[4]; int tw, th, tfmt; uint32_t taddr; } bar_good[32];
+static unsigned bar_pic;                                  /* pictures finished (for "seen in this picture") */   /* (same: how many times in a row it looked the same) */   /* each HUD piece's settings as first seen (key: where it starts, its texture's size) */
+static int bar_good_n;
+static int bar_shots;
+static volatile int bar_state;                            /* 0 watching, 1 next picture to be written, 2 writing it */
+static FILE *bar_f;
+static unsigned bar_n;
+static void gx_save_screen_as(const char *name);
+static uint64_t bar_sig(void)
+{
+    const GxTex *t0 = &G.tex[0];
+    const uint8_t *td = t0->raw ? t0->raw : t0->data;
+    const uint32_t tsz = t0->fmt == 6 ? (uint32_t)((t0->w + 3) / 4) * (uint32_t)((t0->h + 3) / 4) * 64u : 0;
+    const uint64_t tsum = td && tsz && tsz <= 65536 ? gx_tc_sum(td, tsz) : 0;   /* the picture's bytes (not where they are: a new level moves them) */
+    uint64_t v = (uint64_t)G.tex[0].w | (uint64_t)G.tex[0].h << 11 | (uint64_t)G.tex[0].fmt << 22 | (uint64_t)G.nst << 26 | (uint64_t)G.tex[0].copied << 62 |
+                 (tsum << 30) ^
+                 (uint64_t)(G.sfac | G.dfac << 3 | G.cupd << 6 | G.aupd << 7 | G.acomp0 << 8) << 30;
+    for (int s = 0; s < G.nst && s < 4; s++) {
+        const GxStage *st = &G.st[s];
+        uint64_t k = (uint64_t)(st->tex_on | st->map << 1 | st->chan << 4 | st->ca << 8 | st->cb << 12 | st->cc << 16 | st->cd << 20) ^
+                     (uint64_t)(st->aa | st->ab << 3 | st->ac << 6 | st->ad << 9 | st->tswap << 22 | st->rswap << 24) << 28;   /* (not the konst choice:
+                     it changes as the HUD flashes, and these strips don't use it) */
+        v = (v ^ k) * 0x100000001B3ull + (uint64_t)s;
+    }
+    return v;
+}
+static void bar_draw_line(FILE *f, unsigned i, int type, unsigned n, float bx0, float by0, float bx1, float by1)
+{
+    fprintf(f, "%4u: type %d n %4u box %5.0f %5.0f %5.0f %5.0f proj %u vcd %05X/%08X | tex0 id %llX fmt %X %dx%d at %06X mode %06X copied %d | stages %d | "
+            "z %d %d %d | blend %d %d %d sub %d | cupd %d aupd %d dstA %d constA %d | atest %d %d %d %d %d | scissor %d %d %d %d | cull %d\n",
+            i, type, n, bx0, by0, bx1, by1, xf_reg[0x26], cp_reg[0x50] & 0x1FFFFu, cp_reg[0x60], (unsigned long long)G.tex[0].id, G.tex[0].fmt,
+            G.tex[0].w, G.tex[0].h, (bp_reg[0x94] & 0xFFFFFFu) << 5, bp_reg[0x80], G.tex[0].copied, G.nst, G.zon, G.zfunc, G.zupd, G.blend, G.sfac, G.dfac,
+            G.bsub, G.cupd, G.aupd, G.dst_alpha, G.const_alpha, G.acomp0, G.aref0, G.alogic, G.acomp1, G.aref1, G.x0, G.y0, G.x1, G.y1, G.cull);
+    for (int s = 0; s < G.nst && s < 8; s++) {
+        const GxStage *st = &G.st[s];
+        const GxTex *t = &G.tex[st->map & 7];
+        fprintf(f, "        stage %d: tex %d map %d (%dx%d fmt %X id %llX) coord %d chan %d | C %d %d %d %d b%d s%d sc%d d%d | A %d %d %d %d b%d s%d sc%d d%d | "
+                "kc %d ka %d tswap %d rswap %d\n", s, st->tex_on, st->map, t->w, t->h, t->fmt, (unsigned long long)t->id, st->coord, st->chan,
+                st->ca, st->cb, st->cc, st->cd, st->cbias, st->csub, st->cscale, st->cdest, st->aa, st->ab, st->ac, st->ad, st->abias, st->asub,
+                st->ascale, st->adest, st->kc, st->ka, st->tswap, st->rswap);
+    }
+}
+static void bar_check(const uint8_t *p, unsigned n, unsigned vs, int type)
+{
+    const uint8_t *const p0 = p;
+    if (bar_shots >= 3 || bar_state || !TFU2_PAD || xf_reg[0x26] != 1 || !G.blend || G.zon || n > 16 || type > 4 || !gx_pl.ok || !vs) return;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (unsigned i = 0; i < n; i++, p += vs) {
+        GxVert v;
+        gx_decode(p, &v);
+        if (!(v.p[3] > 0.05f)) return;
+        const float iw = 1.0f / v.p[3], sx = v.p[0] * iw * G.wd + G.xo - G.offx, sy = v.p[1] * iw * G.ht + G.yo - G.offy;
+        if (sx < x0) x0 = sx; if (sx > x1) x1 = sx; if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+    }
+    /* any piece of the HUD's corner (not the bars themselves: 8 x 8 textures) */
+    if (!(x0 >= 10 && y0 >= 15 && x1 <= 300 && y1 <= 110) || (G.tex[0].w == 8 && G.tex[0].h == 8)) return;
+    const int key = (int)(x0 + 0.5f) | (int)(y0 + 0.5f) << 10 | G.tex[0].w << 20 | (G.tex[0].h & 0x3F) << 26;
+    const uint64_t sig = bar_sig();
+    int k = 0;
+    while (k < bar_good_n && bar_good[k].key != key) k++;
+    if (k == bar_good_n) {                                /* new: kept (when full, in place of the oldest: a sliding HUD passes many places) */
+        if (bar_good_n < 32) k = bar_good_n++;
+        else { k = 0; for (int j = 1; j < 32; j++) if (bar_good[j].same < bar_good[k].same) k = j; }   /* (in place of the least steady one) */
+        bar_good[k].key = key; bar_good[k].sig = sig; bar_good[k].same = 0; bar_good[k].miss = 0;
+    }
+    bar_good[k].seen = bar_pic;
+    bar_good[k].box[0] = x0; bar_good[k].box[1] = y0; bar_good[k].box[2] = x1; bar_good[k].box[3] = y1;
+    bar_good[k].tw = G.tex[0].w; bar_good[k].th = G.tex[0].h; bar_good[k].tfmt = G.tex[0].fmt; bar_good[k].taddr = (bp_reg[0x94] & 0xFFFFFFu) << 5;
+    if (sig == bar_good[k].sig) { if (bar_good[k].same < 0xFFFFFFFFu) bar_good[k].same++; return; }   /* (a new piece: its first sighting
+                                                             counts here as the same) */
+    const unsigned settled = bar_good[k].same;
+    bar_good[k].sig = sig;                                /* (the next shot only for yet another difference) */
+    bar_good[k].same = 0;
+    if (settled < 600) return;                            /* only a piece that had looked the same for 10 s (600 pictures): the HUD's
+                                                             opening animation changes its pieces every picture, and used up all three
+                                                             shots at the start of a level */
+    const int lower = (y0 + y1) * 0.5f > 62.f;
+    char path[1200], name[64];
+    snprintf(path, sizeof path, "%s", g_report_path);
+    char *sl = strrchr(path, '/'), *s2 = strrchr(path, '\\');
+    if (!sl || (s2 && s2 > sl)) sl = s2;
+    snprintf(name, sizeof name, "native_bar_broken%d.txt", ++bar_shots);
+    snprintf(sl ? sl + 1 : path, sizeof path - (size_t)(sl ? sl + 1 - path : 0), "%s", name);
+    bar_f = fopen(path, "w");
+    if (!bar_f) return;
+    fprintf(bar_f, "At %.1f s: a piece of the HUD's corner (%s half) was drawn differently from before. That draw:\n",
+            (double)tb_now() / 60750000.0, lower ? "lower" : "upper");
+    bar_draw_line(bar_f, 0, type, n, x0, y0, x1, y1);
+    {
+        const GxTex *t0 = &G.tex[0];
+        const uint8_t *td = t0->raw ? t0->raw : t0->data;
+        fprintf(bar_f, "its texture's first 64 bytes:");
+        for (int i = 0; td && i < 64; i++) fprintf(bar_f, "%s%02X", i % 16 ? " " : "\n  ", td[i]);
+        fprintf(bar_f, "\nits points' colours (r g b a, 0-255):");
+        p = p0;
+        for (unsigned i = 0; i < n; i++, p += vs) {
+            GxVert v;
+            gx_decode(p, &v);
+            fprintf(bar_f, " [%.0f %.0f %.0f %.0f]", v.c[0][0], v.c[0][1], v.c[0][2], v.c[0][3]);
+        }
+        fprintf(bar_f, "\n");
+    }
+    fprintf(bar_f, "\ntexture maps (BP 80-9B / A0-BB): mode0 / image0 / image3 / tlut:\n");
+    for (int m = 0; m < 8; m++) fprintf(bar_f, "  map %d: %06X %06X %06X %06X\n", m, bp_reg[m < 4 ? 0x80 + m : 0xA0 + m - 4], bp_reg[m < 4 ? 0x88 + m : 0xA8 + m - 4],
+                                        bp_reg[m < 4 ? 0x94 + m : 0xB4 + m - 4], bp_reg[m < 4 ? 0x98 + m : 0xB8 + m - 4]);
+    fprintf(bar_f, "konst: %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d\nregs:  %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d\n",
+            G.k[0][0], G.k[0][1], G.k[0][2], G.k[0][3], G.k[1][0], G.k[1][1], G.k[1][2], G.k[1][3], G.k[2][0], G.k[2][1], G.k[2][2], G.k[2][3],
+            G.k[3][0], G.k[3][1], G.k[3][2], G.k[3][3], G.reg[0][0], G.reg[0][1], G.reg[0][2], G.reg[0][3], G.reg[1][0], G.reg[1][1], G.reg[1][2],
+            G.reg[1][3], G.reg[2][0], G.reg[2][1], G.reg[2][2], G.reg[2][3], G.reg[3][0], G.reg[3][1], G.reg[3][2], G.reg[3][3]);
+    fprintf(bar_f, "\nThe whole next picture, in the order drawn (box in the Wii's 640 x 480; proj 1 = flat):\n");
+    bar_state = 1;
+}
+/* F2: write down the next picture - every draw, in order, with its settings and texture - and save it as a picture
+   (native_bar_broken1.txt / .bmp, then 2, 3 ... up to 9 a run). For the HUD's bars: once while they look right, once
+   when they have broken, to compare. */
+static void bar_key(void)
+{
+    if (bar_state || bar_shots >= 9) return;
+    char path[1200], name[64];
+    snprintf(path, sizeof path, "%s", g_report_path);
+    char *sl = strrchr(path, '/'), *s2 = strrchr(path, '\\');
+    if (!sl || (s2 && s2 > sl)) sl = s2;
+    snprintf(name, sizeof name, "native_bar_broken%d.txt", bar_shots + 1);
+    snprintf(sl ? sl + 1 : path, sizeof path - (size_t)(sl ? sl + 1 - path : 0), "%s", name);
+    FILE *f = fopen(path, "w");
+    if (!f) return;
+    bar_shots++;
+    fprintf(f, "At %.1f s: F2 pressed. The whole next picture, in the order drawn (box in the Wii's 640 x 480; proj 1 = flat):\n",
+            (double)tb_now() / 60750000.0);
+    bar_f = f;
+    bar_state = 1;
+}
+static void bar_frame(void)                               /* at each finished picture */
+{
+    if (bar_state == 1) { bar_state = 2; bar_n = 0; bar_pic++; return; }
+    if (0 && bar_state == 0 && TFU2_PAD && bar_shots < 3) {   /* (off: too eager - F2 instead, bar_key) */
+        /* A steady piece of the HUD's corner (the same for 10 s) not drawn for 20 pictures while other steady pieces still
+           are (the whole HUD gone - a menu, a video - doesn't count): written down, with the next picture's draws. */
+        int drawn = 0, gone = -1;
+        for (int k = 0; k < bar_good_n; k++) {
+            if (bar_good[k].same < 600) continue;
+            if (bar_good[k].seen == bar_pic) { bar_good[k].miss = 0; drawn++; }
+            else if (++bar_good[k].miss >= 20 && gone < 0) gone = k;
+        }
+        if (gone >= 0 && drawn > 0) {
+            char path[1200], name[64];
+            snprintf(path, sizeof path, "%s", g_report_path);
+            char *sl = strrchr(path, '/'), *s2 = strrchr(path, '\\');
+            if (!sl || (s2 && s2 > sl)) sl = s2;
+            snprintf(name, sizeof name, "native_bar_broken%d.txt", ++bar_shots);
+            snprintf(sl ? sl + 1 : path, sizeof path - (size_t)(sl ? sl + 1 - path : 0), "%s", name);
+            bar_f = fopen(path, "w");
+            if (bar_f) {
+                fprintf(bar_f, "At %.1f s: a steady piece of the HUD's corner stopped being drawn (20 pictures now). The steady pieces"
+                               " (box in the Wii's 640 x 480; texture size, format, address; pictures it looked the same; now):\n",
+                        (double)tb_now() / 60750000.0);
+                for (int k = 0; k < bar_good_n; k++) {
+                    if (bar_good[k].same < 600) continue;
+                    fprintf(bar_f, "  box %5.0f %5.0f %5.0f %5.0f | tex %dx%d fmt %X at %06X | same %u | %s\n", bar_good[k].box[0], bar_good[k].box[1],
+                            bar_good[k].box[2], bar_good[k].box[3], bar_good[k].tw, bar_good[k].th, bar_good[k].tfmt, bar_good[k].taddr, bar_good[k].same,
+                            bar_good[k].seen == bar_pic ? "drawn" : "NOT DRAWN");
+                }
+                fprintf(bar_f, "\nThe whole next picture, in the order drawn (box in the Wii's 640 x 480; proj 1 = flat):\n");
+                bar_state = 1;
+            }
+            for (int k = 0; k < bar_good_n; k++) if (bar_good[k].seen != bar_pic) bar_good[k].same = 0;   /* (not again for the same ones) */
+        }
+    }
+    bar_pic++;
+    if (bar_state == 2) {
+        char bmp[64];
+        if (bar_f) { fprintf(bar_f, "(%u draws)\n", bar_n); fclose(bar_f); bar_f = NULL; }
+        snprintf(bmp, sizeof bmp, "native_bar_broken%d.bmp", bar_shots);
+        gx_save_screen_as(bmp);
+        bar_state = 0;
+    }
+}
+static unsigned long long hud_caps_fixed;                  /* bar caps drawn at full size again (gx_draw) */
+static volatile int ptr_ring_hide;                         /* the launcher's pointer "Hide", in play, not gripping or aiming: the game's
+                                                              pointer ring (a flat 64 x 64 picture drawn with depth, the blue ring it puts
+                                                              where the Remote points) is left out */
+static unsigned long long ptr_rings_hidden;
 static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
 {
     int f = op & 7, type = (op >> 3) & 7;               /* quads, quads, triangles, strip, fan, lines, line strip, points */
@@ -5937,6 +6133,54 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         if (gx_nw) gx_rec_state();
         gx_dirty = 0;
     }
+    if (ptr_ring_hide && TFU2_PAD && xf_reg[0x26] == 1 && G.blend && G.tex[0].fmt == 6 && G.tex[0].w == 64 && G.tex[0].h == 64 && !G.tex[0].copied) {
+        /* anything of this kind - the pointer's ring (a quad drawn with depth), the ring and cursor a grip shows (two triangles
+           or a quad, without depth) - except the HUD's own two 64 x 64 pieces, known by where they start: (19, 21) and (218, 30)
+           in the Wii's 640 x 480 (the ring also came by the HUD's corner, so the place alone wasn't enough) */
+        int ring = 0;
+        /* a ring or a star? (the grip's bright star - kept - is drawn as a flat quad without depth too, as is the ring a grip
+           shows for a moment at first): by the picture - a ring is clear in the middle and solid out at its rim, the star solid
+           in the middle */
+        int ringpic = 0;
+        {
+            const GxTex *t0 = &G.tex[0];
+            const uint8_t *td = t0->raw ? t0->raw : t0->data;
+            if (td) {
+                #define A64(x, y) td[(((y) >> 2) * 16 + ((x) >> 2)) * 64 + (((y) & 3) * 4 + ((x) & 3)) * 2]   /* RGBA8: alpha of texel x, y */
+                const int ac = (A64(31, 31) + A64(32, 32) + A64(31, 32) + A64(32, 31)) / 4;
+                int ar = 0;
+                for (int r = 20; r <= 29; r++) {
+                    const int v[4] = {A64(32 - r, 32), A64(32 + r - 1, 32), A64(32, 32 - r), A64(32, 32 + r - 1)};
+                    for (int i = 0; i < 4; i++) if (v[i] > ar) ar = v[i];
+                }
+                #undef A64
+                ringpic = ar >= 64 && ac * 2 < ar;
+            }
+        }
+        if ((type == 0 && n == 4 && (G.zon || ringpic)) || (type == 2 && n == 6)) {
+            gx_plan_make(op & 7);
+            const unsigned vsz = gx_pl.bytes;
+            float x0 = 1e9f, y0 = 1e9f;
+            int ok = 1;
+            for (unsigned i = 0; i < n; i++) {
+                GxVert v0;
+                gx_decode(p + (size_t)i * vsz, &v0);
+                if (!(v0.p[3] > 0.05f)) { ok = 0; break; }
+                const float sx = v0.p[0] / v0.p[3] * G.wd + G.xo - G.offx, sy = v0.p[1] / v0.p[3] * G.ht + G.yo - G.offy;
+                if (sx < x0) x0 = sx; if (sy < y0) y0 = sy;
+            }
+            const int hud = (fabsf(x0 - 19.f) < 4.f && fabsf(y0 - 21.f) < 4.f) || (fabsf(x0 - 218.f) < 4.f && fabsf(y0 - 30.f) < 4.f);
+            ring = ok && !hud;
+        }
+        if (ring) { ptr_rings_hidden++; return; }
+    }   /* (see ptr_ring_hide; after the set-up: this draw's own
+                                                             settings - before it, the last draw's were looked at and HUD pieces went) */
+    if (0 && TFU2_PAD && !bar_state && bar_shots < 3 && xf_reg[0x26] == 1 && G.blend && !G.zon && n <= 16) {   /* (off: F2 instead) */
+        gx_plan_make(op & 7);
+        bar_check(p, n, gx_pl.bytes, (op >> 3) & 7);
+    }
+    const int bar_all = bar_state == 2;                   /* this picture is being written: every draw's box too */
+
     const int scr_look = scr_on && scr_used < SCR_N / 2;  /* (full: a big scene, no need to look further) */
     if (scr_look) scr_draw();
     GxFrame *fr = &gx_fr[gx_rec];
@@ -5955,6 +6199,41 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
     const int dlook = 0;   /* (was: every 3D draw noted for the report, to learn which are characters: done) */
     float bx0 = 1e9f, by0 = 1e9f, bx1 = -1e9f, by1 = -1e9f, bvx = 0, bvy = 0, bvz = 0, bsx = 0, bsy = 0;
     int bn = 0;
+    /* TFU2's HUD: the chrome pieces around the Force and health bars. Now and then the game draws one shrunk - to a point
+       (a bar's end cap, native_bar_broken2: "box 206 62 206 62") or to no height (the strip over the health bar,
+       native_bar_broken1 at 59 s: "box 76 62 206 62") - and the bar under it shows through as a solid block. Such a piece
+       is drawn at its usual size again (as the good captures had it), from where it starts, corners by their texture
+       coordinates. The pieces: known by their pictures' checksums. */
+    int cap_fix = 0;
+    float cap_x = 0, cap_y = 0, cap_w = 0, cap_h = 0, cap_s0 = 0, cap_s1 = 1, cap_t0 = 0, cap_t1 = 1;
+    if (TFU2_PAD && type == 0 && n == 4 && xf_reg[0x26] == 1 && G.tex[0].fmt == 6 && G.tex[0].w <= 64 && G.tex[0].h <= 64) {
+        static const struct { uint32_t sum; float w, h; } hud[] = {
+            {0x92329FE3u, 32, 32}, {0x9F968995u, 130, 16}, {0xFA1FB3A4u, 130, 16}, {0xB989D054u, 32, 16}, {0xF3B3C8C6u, 32, 16},
+            {0x45AD18FCu, 32, 32}, {0x10EF3EFAu, 64, 64}, {0x4177D70Eu, 64, 32}, {0x08592F65u, 82, 82}};
+        const GxTex *t0 = &G.tex[0];
+        const uint8_t *td = t0->raw ? t0->raw : t0->data;
+        const uint32_t tsz = (uint32_t)((t0->w + 3) / 4) * (uint32_t)((t0->h + 3) / 4) * 64u;
+        const uint64_t sum = td ? gx_tc_sum(td, tsz) : 0;
+        int k = -1;
+        for (int j = 0; j < (int)(sizeof hud / sizeof hud[0]); j++) if (sum == hud[j].sum) { k = j; break; }
+        if (k >= 0) {
+            GxVert tv[4];
+            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f, s0 = 1e9f, s1 = -1e9f, u0 = 1e9f, u1 = -1e9f;
+            int ok = 1;
+            for (int i = 0; i < 4 && ok; i++) {
+                gx_decode(p + (size_t)i * vs, &tv[i]);
+                if (!(tv[i].p[3] > 0.05f)) { ok = 0; break; }
+                const float sx = tv[i].p[0] / tv[i].p[3] * G.wd + G.xo - G.offx, sy = tv[i].p[1] / tv[i].p[3] * G.ht + G.yo - G.offy;
+                if (sx < x0) x0 = sx; if (sx > x1) x1 = sx; if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+                if (tv[i].t[0][0] < s0) s0 = tv[i].t[0][0]; if (tv[i].t[0][0] > s1) s1 = tv[i].t[0][0];
+                if (tv[i].t[0][1] < u0) u0 = tv[i].t[0][1]; if (tv[i].t[0][1] > u1) u1 = tv[i].t[0][1];
+            }
+            if (ok && s1 - s0 > 1e-4f && u1 - u0 > 1e-4f && (x1 - x0 < hud[k].w * 0.5f || y1 - y0 < hud[k].h * 0.5f)) {
+                cap_fix = 1; cap_x = x0; cap_y = y0; cap_w = hud[k].w; cap_h = hud[k].h; cap_s0 = s0; cap_s1 = s1; cap_t0 = u0; cap_t1 = u1;
+                hud_caps_fixed++;
+            }
+        }
+    }
     for (unsigned i = 0; i < n; i++, p += vs) {
         /* neighbouring strips share many points: the same bytes (with nothing else changed in
            between) give the same point */
@@ -5969,12 +6248,17 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         {
             GxVert *w = gx_vnew(fr);
             gx_decode(p, w);
+            if (cap_fix) {                                /* (see above: the shrunk bar cap at its full size) */
+                const float sx = cap_x + cap_w * (w->t[0][0] - cap_s0) / (cap_s1 - cap_s0), sy = cap_y + cap_h * (w->t[0][1] - cap_t0) / (cap_t1 - cap_t0);
+                w->p[0] = (sx - G.xo + G.offx) / G.wd * w->p[3];
+                w->p[1] = (sy - G.yo + G.offy) / G.ht * w->p[3];
+            }
             w->kept = gx_nw ? fr->nv : 0;
             v = w;
             if (c) c->v = w;
         }
     have:
-        if ((skinned || dlook) && v->p[3] > 0.05f) {
+        if ((skinned || dlook || bar_all) && v->p[3] > 0.05f) {
             const float iw = 1.0f / v->p[3], sx = v->p[0] * iw * G.wd + G.xo - G.offx, sy = v->p[1] * iw * G.ht + G.yo - G.offy;
             if (sx < bx0) bx0 = sx; if (sx > bx1) bx1 = sx; if (sy < by0) by0 = sy; if (sy > by1) by1 = sy;
             bvx += v->p[0]; bvy += v->p[1]; bvz += v->p[3]; bsx += sx; bsy += sy; bn++;
@@ -6000,6 +6284,22 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         d->box[0] = (short)bx0; d->box[1] = (short)by0; d->box[2] = (short)bx1; d->box[3] = (short)by1; d->w = bvz / (float)bn;
         d->tex = (uint32_t)G.tex[0].id;
     }
+    if (bar_all && bar_f) {
+        bar_draw_line(bar_f, bar_n++, type, n, bx0, by0, bx1, by1);
+        if (xf_reg[0x26] == 1 && by1 <= 130 && bx1 <= 330 && G.tex[0].fmt == 6) {   /* a flat piece in the HUD's corner: its texture's content */
+            const GxTex *t0 = &G.tex[0];
+            const uint8_t *td = t0->raw ? t0->raw : t0->data;
+            const uint32_t tsz = (uint32_t)((t0->w + 3) / 4) * (uint32_t)((t0->h + 3) / 4) * 64u;
+            if (td && tsz <= 262144) {
+                unsigned clear = 0, solid = 0;
+                for (uint32_t o = 0; o < tsz; o += 64) for (int i = 0; i < 16; i++) { const uint8_t al = td[o + 2 * i]; clear += al == 0; solid += al == 255; }
+                fprintf(bar_f, "        texture: checksum %016llX, %u texels: %u clear, %u solid; first 32 bytes:", (unsigned long long)gx_tc_sum(td, tsz),
+                        tsz / 4, clear, solid);
+                for (int i = 0; i < 32; i++) fprintf(bar_f, " %02X", td[i]);
+                fprintf(bar_f, "\n");
+            }
+        }
+    }
     if (gx_nw) return;                                    /* the helper threads draw it later */
     gx_pixels += gx_px_local;
     gx_px_local = 0;
@@ -6011,7 +6311,7 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
 /* The game copies the picture: to the screen (shown in the window), or into a texture. */
 static void gx_copy(uint32_t val)
 {
-    if ((val >> 14) & 1) { blob_frame(); gx_mix_frame(); if (chip_on) scr_picture(); else if (scr_on && !gx_drop) scr_pics++; }
+    if ((val >> 14) & 1) { bar_frame(); blob_frame(); gx_mix_frame(); if (chip_on) scr_picture(); else if (scr_on && !gx_drop) scr_pics++; }
     int *const ph = chip_on ? &chip_phase : &g_phase;
     uint32_t r0 = bp_reg[0x49], r1 = bp_reg[0x4A];
     int x0 = (int)(r0 & 0x3FF), y0 = (int)((r0 >> 10) & 0x3FF), w = (int)(r1 & 0x3FF) + 1, h = (int)((r1 >> 10) & 0x3FF) + 1;
@@ -7711,6 +8011,15 @@ static WmDev wm_dev[WM_DEVS] = {[0 ... WM_DEVS - 1] = {.wm_cid = {0x0040, 0x0041
                                                        .wm_sent_buttons = 0xFFFF, .wm_ext = 1, .nc_x = 0x80, .nc_y = 0x80}};
 static _Thread_local int wm_cur;                          /* 0 = player 1 */
 static int bots_n = -1;                                   /* duel bots wanted (native_bots.txt); -1 = not read yet */
+/* Players. Player 1 is whatever is used first - a controller's button, or a key or click in the game window - and
+   only it moves player 1 (sticks and triggers don't count: a resting or drifting one must not take it). While nobody
+   else has joined, player 1 may change between the keyboard and a controller at any time: whichever is pressed next
+   (but not from one controller to another). A controller gone for 2 s gives player 1 up: the next one used takes it. The others
+   join whenever they like: a controller with Back + Start together, the keyboard and mouse with left click + Space
+   together - each becomes the next free player 2-4, its own Wii Remote 2-4 connecting then (a duel bot there makes
+   way). Devices: 0-3 the Xbox-type slots, 4 the PlayStation / Switch controller read directly, 5 the keyboard and
+   mouse. */
+static volatile int ply_dev[4] = {-1, -1, -1, -1};
 #define wm_state (wm_dev[wm_cur].wm_state)
 #define wm_hang_reason (wm_dev[wm_cur].wm_hang_reason)
 #define wm_asking (wm_dev[wm_cur].wm_asking)
@@ -8477,13 +8786,14 @@ static uint64_t bt_clog_t[8];
 static unsigned bt_clog_n;
 static void bt_command_one(uint32_t data, uint32_t len);
 static int bots_want(void);
+static int wm_active(int i) { return i == 0 || ply_dev[i] >= 0 || i <= bots_want(); }   /* remote i is used: player 1, a player 2-4, or a duel bot */
 static void bt_command(uint32_t data, uint32_t len)
 {
     if (len < 3) return;
     const uint16_t op = (uint16_t)(MEM_READ8(data) | MEM_READ8(data + 1) << 8);
     uint8_t pr[8] = {0};
     for (uint32_t i = 0; i < 8 && 3 + i < len; i++) pr[i] = MEM_READ8(data + 3 + i);
-    const int n = 1 + bots_want(), h = (pr[0] | pr[1] << 8) & 0x0FFF;
+    const int n = WM_DEVS, h = (pr[0] | pr[1] << 8) & 0x0FFF;   /* (all four: players 2-4 may join any time) */
     int dv = 0;
     if (op == 0x0409 || op == 0x040A || op == 0x0419) {           /* about a remote's address */
         for (int i = 0; i < n; i++) if (!memcmp(pr, wm_bds[i], 6)) dv = i;
@@ -8491,14 +8801,15 @@ static void bt_command(uint32_t data, uint32_t len)
                op == 0x080D || op == 0x0C37 || op == 0x0801 || op == 0x0803 || op == 0x0804) {   /* about a connection */
         if (h >= 0x0100 && h < 0x0100 + n) dv = h - 0x0100;
     }
-    if (op == 0x0C0D && n > 1) {                          /* stored pairing keys: the bots' ones too */
+    if (op == 0x0C0D && n > 1) {                          /* stored pairing keys: remotes 2-4's too (bots, players 2-4) */
         for (int i = 1; i < n; i++) { uint8_t k[23] = {1}; memcpy(k + 1, wm_bds[i], 6); memcpy(k + 7, wm_key, 16); bt_ev_params(0x15, k, 23); }
     }
     wm_cur = dv;
     bt_command_one(data, len);
     wm_cur = 0;
-    if (op == 0x0C1A)                                     /* listening for remotes: the bots connect too, a little later */
+    if (op == 0x0C1A)                                     /* listening for remotes: the bots (and players 2-4 so far) connect too, a little later */
         for (int i = 1; i < n; i++) {
+            if (!wm_active(i)) continue;
             wm_cur = i;
             if (wm_scan && !wm_state && !wm_when) wm_when = tb_now() + (uint64_t)(2 + 2 * i) * 60750000u;
             wm_cur = 0;
@@ -8680,7 +8991,7 @@ static int bt_ioctlv(uint32_t phys, uint32_t n, uint32_t nin, uint32_t nio, uint
             uint16_t h = (uint16_t)((a[0] | a[1] << 8) & 0x0FFF);
             int dl = a[2] | a[3] << 8;
             bt_acl_out++;
-            if (h >= 0x0100 && h < 0x0100 + 1 + bots_want()) {
+            if (h >= 0x0100 && h < 0x0100 + WM_DEVS) {
                 wm_cur = h - 0x0100;
                 if (wm_state == 2) wm_acl_from_host(a + 4, dl < (int)k - 4 ? dl : (int)k - 4);
                 wm_cur = 0;
@@ -8700,13 +9011,16 @@ static void *(__stdcall *p_GetAsyncKeyState)(int);
 static void *(__stdcall *p_GetForegroundWindow)(void);
 static unsigned (__stdcall *p_XInputGetState)(unsigned, void *);
 static int pad_seen = -2, pad_x_seen = -1;               /* what the side thread found: -2 nobody looked, -1 none, 0-3 Xbox-type, 4 read directly */
+static volatile int pad_x_mask;                           /* every Xbox-type controller plugged in (bit per slot 0-3), for players 2-4 */
 static int hid_there(void);
 static int pad_slot;
 static void pad_look(void)                                /* asking an empty slot can take many milliseconds */
 {
     uint8_t st[16];
     int slot = -1;
-    for (int i = 0; p_XInputGetState && i < 4 && slot < 0; i++) if (p_XInputGetState((unsigned)i, st) == 0) slot = i;
+    int mask = 0;
+    for (int i = 0; p_XInputGetState && i < 4; i++) if (p_XInputGetState((unsigned)i, st) == 0) { mask |= 1 << i; if (slot < 0) slot = i; }
+    pad_x_mask = mask;
     pad_x_seen = slot;
     if (pad_slot != 4) __atomic_store_n(&pad_seen, hid_there() ? 4 : p_XInputGetState ? slot : -2, __ATOMIC_RELEASE);
 }
@@ -8977,6 +9291,10 @@ static int (__stdcall *w_PatBlt)(void *, int, int, int, int, unsigned);
 static int (__stdcall *w_SetStretchBltMode)(void *, int);
 static int gx_closed, gx_window_tried;
 static int gx_pic_x, gx_pic_y, gx_pic_w, gx_pic_h;       /* where the picture sits inside the window */
+static volatile uint64_t cam_mouse_cap_us;                 /* host_us: the story's mouse camera last held the cursor (no arrow then) */
+static volatile int ptr_hide_play;                         /* the launcher's "Wii pointer while playing: Hide", in play just now */
+static volatile int kb_ptr;                                /* the story's keyboard and mouse: Alt switches the mouse between the pointer (1)
+                                                             and the camera (0) */
 static int (__stdcall *w_GetCursorPos)(int *);
 static int (__stdcall *w_ScreenToClient)(void *, int *);
 
@@ -9014,14 +9332,19 @@ static intptr_t __stdcall gx_wndproc(void *h, unsigned m, uintptr_t w, intptr_t 
 {
     if (m == 0x0010) { gx_closed = 1; return 0; }        /* WM_CLOSE: stop at the next safe moment */
     if (m == 0x0100 && w == 0x70) { if (!(l >> 30 & 1) && hint_off != 1) hint_mode = (hint_mode + 1) % 3; return 0; }   /* F1 (not when hidden in the launcher) */
+    if (m == 0x0100 && w == 0x72) { if (!(l >> 30 & 1)) stats_key(); return 0; }
+    if (m == 0x0100 && w == 0x71) { if (!(l >> 30 & 1)) bar_key(); return 0; }
     if (m == 0x0100 && w == 0x75) { if (!(l >> 30 & 1)) ins_key(); return 0; }   /* F6 */
     if (m == 0x0100 && w == 0x76) { if (!(l >> 30 & 1)) { shape_mode = (shape_mode + 1) % 3; gx_dirty = 1; } return 0; }   /* F7 */
     if (m == 0x0100 && w == 0x78) { if (!(l >> 30 & 1)) pic_nice = !pic_nice; return 0; }   /* F9 */
     if (m == 0x0100 && w == 0x74) { if (!(l >> 30 & 1)) { saber_all = saber_all + 1 >= SC_N ? -1 : saber_all + 1; gx_dirty = 1; } return 0; }   /* F5: saber colour */
     if (m == 0x0100 && w == 0x77) { if (!(l >> 30 & 1)) gpu_key(); return 0; }   /* F8 */
     if ((m == 0x0100 && w == 0x7A) || (m == 0x0104 && w == 0x0D)) { gx_toggle_full(h); return 0; }   /* F11, Alt+Enter */
+    if (m == 0x0104 && w == 0x12) return 0;               /* Alt: nothing (it switched the story's mouse to a pointer: no longer
+                                                             needed - the mouse is always the camera, kb_ptr stays 0) */
     if (m == 0x0106 || (m == 0x0112 && (w & 0xFFF0u) == 0xF100u)) return 0;   /* Alt alone: no menu that freezes the game */
-    if (m == 0x0020 && (l & 0xFFFF) == 1 && (gx_full || wm_ir_on)) {          /* over the picture: the game draws its own pointer */
+    if (m == 0x0020 && (l & 0xFFFF) == 1 && (gx_full || wm_ir_on || ptr_hide_play || host_us() - cam_mouse_cap_us < 500000)) {   /* (also: the
+                                                             story's mouse camera holds the cursor, or the pointer is hidden in play) */          /* over the picture: the game draws its own pointer */
         static void *(__stdcall *setc)(void *);
         if (!setc) setc = (void *(__stdcall *)(void *))GetProcAddress(LoadLibraryA("user32.dll"), "SetCursor");
         if (setc) { setc(NULL); return 1; }
@@ -9449,6 +9772,175 @@ static void hint_draw(uint32_t *px, int w, int h)         /* into the finished p
         }
     }
 }
+/* F3: the frame rate, the CPU's and the graphics card's use, in the picture's top left corner. The launcher's Debug tab
+   says which of the three (native_overlay.txt: fps= / cpu= / gpu= show or hide; all three if it is missing). With all
+   three hidden there, F3 does nothing. A thread measures once a second; the window's thread only draws the text. */
+static volatile int stats_shown;
+static int stats_want = -1;                               /* 1 the frame rate, 2 the CPU, 4 the GPU */
+static volatile int stats_fps10 = -1, stats_cpu = -1, stats_cpu_game = -1, stats_gpu = -1, stats_gpu_game = -1;
+static int stats_which(void)
+{
+    if (stats_want >= 0) return stats_want;
+    char path[1100], line[64];
+    int v = 7;
+    cfg_path(path, sizeof path, "native_overlay.txt");
+    FILE *f = fopen(path, "r");
+    if (f) {
+        while (fgets(line, sizeof line, f)) {
+            const int bit = !strncmp(line, "fps=", 4) ? 1 : !strncmp(line, "cpu=", 4) ? 2 : !strncmp(line, "gpu=", 4) ? 4 : 0;
+            if (bit && !strncmp(line + 4, "hide", 4)) v &= ~bit;
+        }
+        fclose(f);
+    }
+    return stats_want = v;
+}
+typedef struct { char *name; unsigned long status; double v; } StatsPdhItem;   /* PDH_FMT_COUNTERVALUE_ITEM_A (double) */
+static unsigned long __stdcall stats_thread(void *arg)
+{
+    (void)arg;
+    void *k = LoadLibraryA("kernel32.dll"), *p = LoadLibraryA("pdh.dll");
+    void (__stdcall *sleep_)(unsigned long) = (void (__stdcall *)(unsigned long))GetProcAddress(k, "Sleep");
+    int (__stdcall *systimes)(uint64_t *, uint64_t *, uint64_t *) = (int (__stdcall *)(uint64_t *, uint64_t *, uint64_t *))GetProcAddress(k, "GetSystemTimes");
+    int (__stdcall *proctimes)(void *, uint64_t *, uint64_t *, uint64_t *, uint64_t *) =
+        (int (__stdcall *)(void *, uint64_t *, uint64_t *, uint64_t *, uint64_t *))GetProcAddress(k, "GetProcessTimes");
+    void *(__stdcall *me)(void) = (void *(__stdcall *)(void))GetProcAddress(k, "GetCurrentProcess");
+    unsigned long (__stdcall *pid)(void) = (unsigned long (__stdcall *)(void))GetProcAddress(k, "GetCurrentProcessId");
+    long (__stdcall *q_open)(const char *, uintptr_t, void **) = p ? (long (__stdcall *)(const char *, uintptr_t, void **))GetProcAddress(p, "PdhOpenQueryA") : NULL;
+    long (__stdcall *q_add)(void *, const char *, uintptr_t, void **) = p ? (long (__stdcall *)(void *, const char *, uintptr_t, void **))GetProcAddress(p, "PdhAddEnglishCounterA") : NULL;
+    long (__stdcall *q_collect)(void *) = p ? (long (__stdcall *)(void *))GetProcAddress(p, "PdhCollectQueryData") : NULL;
+    long (__stdcall *q_array)(void *, unsigned long, unsigned long *, unsigned long *, void *) =
+        p ? (long (__stdcall *)(void *, unsigned long, unsigned long *, unsigned long *, void *))GetProcAddress(p, "PdhGetFormattedCounterArrayA") : NULL;
+    void *query = NULL, *gpu = NULL;
+    if (q_open && q_add && q_collect && q_array && q_open(NULL, 0, &query) == 0 &&
+        q_add(query, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpu) == 0) q_collect(query);
+    else gpu = NULL;
+    char mine[32];
+    snprintf(mine, sizeof mine, "pid_%lu_", pid ? pid() : 0ul);
+    int ncpu = 1;
+    { char *e = getenv("NUMBER_OF_PROCESSORS"); if (e && atoi(e) > 0) ncpu = atoi(e); }
+    uint64_t idle0 = 0, kern0 = 0, user0 = 0, pk0 = 0, pu0 = 0, t0 = host_us();
+    unsigned long long pics0 = gx_presents;
+    { uint64_t a, b; if (systimes) systimes(&idle0, &kern0, &user0); if (proctimes && me) proctimes(me(), &a, &b, &pk0, &pu0); }
+    StatsPdhItem *items = NULL;
+    unsigned long cap = 0;
+    for (;;) {
+        if (sleep_) sleep_(1000);
+        const uint64_t t = host_us();
+        const unsigned long long pics = gx_presents;
+        if (t > t0) stats_fps10 = (int)((pics - pics0) * 10000000ull / (t - t0));
+        uint64_t idle, kern, user, a, b, pk, pu;
+        if (systimes && systimes(&idle, &kern, &user)) {
+            const uint64_t all = (kern - kern0) + (user - user0), busy = all - (idle - idle0);
+            if (all) stats_cpu = (int)(busy * 100 / all);
+            if (proctimes && me && proctimes(me(), &a, &b, &pk, &pu) && all) {
+                stats_cpu_game = (int)(((pk - pk0) + (pu - pu0)) * 100 / all);
+                pk0 = pk; pu0 = pu;
+            }
+            idle0 = idle; kern0 = kern; user0 = user;
+        }
+        if (gpu && q_collect(query) == 0) {
+            unsigned long size = cap, n = 0;
+            long r = q_array(gpu, 0x8200u, &size, &n, items);            /* PDH_FMT_DOUBLE | PDH_FMT_NOCAP100 */
+            if (r == (long)0x800007D2 && size) {                         /* PDH_MORE_DATA: a bigger list */
+                free(items); items = malloc(size); cap = items ? size : 0;
+                size = cap; n = 0;
+                r = items ? q_array(gpu, 0x8200u, &size, &n, items) : -1;
+            }
+            if (r == 0) {
+                double all = 0, ours = 0;
+                for (unsigned long i = 0; i < n; i++) if (items[i].status == 0) {
+                    all += items[i].v;
+                    if (items[i].name && strstr(items[i].name, mine)) ours += items[i].v;
+                }
+                stats_gpu = all > 100 ? 100 : (int)(all + 0.5);
+                stats_gpu_game = ours > 100 ? 100 : (int)(ours + 0.5);
+            }
+        }
+        t0 = t; pics0 = pics;
+    }
+    return 0;
+}
+static void stats_key(void)                               /* F3 */
+{
+    static int started;
+    if (!stats_which()) return;
+    stats_shown = !stats_shown;
+    if (stats_shown && !started) { started = 1; CreateThread(NULL, 0, stats_thread, NULL, 0, NULL); }
+}
+static void stats_draw(uint32_t *px, int w, int h)        /* into the finished picture, on the window's thread */
+{
+    static void *(__stdcall *cdc)(void *), *(__stdcall *dib)(void *, const void *, unsigned, void **, void *, unsigned), *(__stdcall *sel)(void *, void *);
+    static void *(__stdcall *font)(int, int, int, int, int, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, const char *);
+    static int (__stdcall *del)(void *), (__stdcall *mode)(void *, int), (__stdcall *text)(void *, int, int, const char *, int), (__stdcall *size)(void *, const char *, int, int *), (__stdcall *flush)(void);
+    static unsigned (__stdcall *colour)(void *, unsigned);
+    static int state;
+    static void *dc, *bmp, *bmp0;
+    static uint32_t *bits;
+    static int bw, bh, for_h;
+    static char was[160];
+    if (!stats_shown || w < 160 || h < 120) return;
+    if (!state) {
+        void *g = LoadLibraryA("gdi32.dll");
+        state = -1;
+#define S_GET(v, name) (*(void **)&v = GetProcAddress(g, name)) != NULL
+        if (g && S_GET(cdc, "CreateCompatibleDC") && S_GET(dib, "CreateDIBSection") && S_GET(sel, "SelectObject") && S_GET(font, "CreateFontA") &&
+            S_GET(del, "DeleteObject") && S_GET(mode, "SetBkMode") && S_GET(text, "TextOutA") && S_GET(size, "GetTextExtentPoint32A") &&
+            S_GET(flush, "GdiFlush") && S_GET(colour, "SetTextColor") && (dc = cdc(NULL)) != NULL) state = 1;
+#undef S_GET
+    }
+    if (state < 0) return;
+    const int want = stats_which();
+    char lines[3][48], all[160];
+    int nl = 0;
+    if (want & 1) { if (stats_fps10 < 0) snprintf(lines[nl++], 48, "FPS  ..."); else snprintf(lines[nl++], 48, "FPS  %d.%d", stats_fps10 / 10, stats_fps10 % 10); }
+    if (want & 2) { if (stats_cpu < 0) snprintf(lines[nl++], 48, "CPU  ..."); else snprintf(lines[nl++], 48, "CPU  %d%%  (game %d%%)", stats_cpu, stats_cpu_game < 0 ? 0 : stats_cpu_game); }
+    if (want & 4) { if (stats_gpu < 0) snprintf(lines[nl++], 48, "GPU  ..."); else snprintf(lines[nl++], 48, "GPU  %d%%  (game %d%%)", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game); }
+    if (!nl) return;
+    snprintf(all, sizeof all, "%s|%s|%s", lines[0], nl > 1 ? lines[1] : "", nl > 2 ? lines[2] : "");
+    if (strcmp(all, was) || for_h != h || !bits) {         /* paint the text again: white on black, smoothed */
+        snprintf(was, sizeof was, "%s", all); for_h = h;
+        const int fs = h / 36 < 12 ? 12 : h / 36, pad = fs / 2, lh = fs * 5 / 4;
+        void *f = font(-fs, 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 49, "Consolas"), *f0 = sel(dc, f);
+        int wide = 0, sz[2];
+        for (int i = 0; i < nl; i++) { size(dc, lines[i], (int)strlen(lines[i]), sz); if (sz[0] > wide) wide = sz[0]; }
+        if (bmp) { sel(dc, bmp0); del(bmp); bmp = NULL; bits = NULL; }
+        bw = wide + pad * 2; bh = lh * nl + pad * 2;
+        if (bw > w) bw = w;
+        if (bh > h) bh = h;
+        RtBmi bi = {40, bw, -bh, 1, 32, 0, 0, 0, 0, 0, 0};
+        void *b = NULL;
+        bmp = dib(dc, &bi, 0, &b, NULL, 0);
+        if (bmp && b) {
+            bits = b;
+            void *o = sel(dc, bmp);
+            if (!bmp0) bmp0 = o;
+            memset(bits, 0, (size_t)bw * (size_t)bh * 4);
+            mode(dc, 1); colour(dc, 0x00FFFFFFu);
+            for (int i = 0; i < nl; i++) text(dc, pad, pad + i * lh, lines[i], (int)strlen(lines[i]));
+            flush();
+        } else { if (bmp) del(bmp); bmp = NULL; bits = NULL; }
+        sel(dc, f0);
+        del(f);
+        if (!bits) return;
+    }
+    const int x0 = w / 60, y0 = h / 40;
+    for (int y = 0; y < bh && y0 + y < h; y++) {
+        uint32_t *o = px + (size_t)(y0 + y) * (size_t)w + x0;
+        const uint32_t *q = bits + (size_t)y * (size_t)bw;
+        for (int x = 0; x < bw && x0 + x < w; x++) {
+            uint32_t p = o[x];
+            p = ((p & 0xFEFEFEu) >> 1) & 0xFFFFFFu;                       /* the panel: the picture at half brightness */
+            p = ((p & 0xFEFEFEu) >> 1) + ((p & 0xFCFCFCu) >> 2);          /* (3/8 in all) */
+            const uint32_t a = q[x] & 0xFFu;                              /* the text's own smoothing */
+            if (a) {
+                const uint32_t rb = ((p & 0xFF00FFu) * (256u - a) + 0xFF00FFu * a) >> 8 & 0xFF00FFu;
+                const uint32_t g = ((p & 0xFF00u) * (256u - a) + 0xFF00u * a) >> 8 & 0xFF00u;
+                p = rb | g;
+            }
+            o[x] = 0xFF000000u | p;
+        }
+    }
+}
 static int shape_look(void)                               /* once a picture: 1 = show it as 16:9 */
 {
     static unsigned was[3];
@@ -9507,8 +9999,9 @@ static void pic_show(const uint32_t *px, int w, int h, int ready)   /* Windows a
         pic_enlarge(even, w, h, big, dw, dh);
         px = big; w = dw; h = dh;
     }
-    if (!ready && px != big && hint_alpha(host_us())) { memcpy(even, px, (size_t)w * (size_t)h * 4); px = even; }
+    if (!ready && px != big && (hint_alpha(host_us()) || stats_shown)) { memcpy(even, px, (size_t)w * (size_t)h * 4); px = even; }
     hint_draw((uint32_t *)px, w, h);                      /* (never into the game's own picture) */
+    stats_draw((uint32_t *)px, w, h);                     /* F3 */
     RtBmi bi = {40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0};
     w_SetStretchBltMode(dc, 3);
     w_StretchDIBits(dc, dx, dy, dw, dh, 0, 0, w, h, px, &bi, 0, 0x00CC0020u);
@@ -9566,7 +10059,7 @@ static float pad_px, pad_py;
 /* Asking Windows about keys, the mouse and the controller can take 20-30 ms while the window is
    being painted. So a thread of its own asks, 125 times a second, and the game's thread takes the newest
    answer. Without that thread (tests) the game's thread asks itself. */
-typedef struct { uint8_t key[256], pad[16]; int front, cur_ok, cli_ok, cur[2], cli[2], slot; } InSnap;   /* front: 1 the console, 2 the game window */
+typedef struct { uint8_t key[256], pad[16], pads[6][16], kb_key[256]; int front, cur_ok, cli_ok, cur[2], cli[2], slot, pads_ok, kb_cli[2], kb_cli_ok; } InSnap;   /* front: 1 the console, 2 the game window */
 static InSnap in_snap[4], in_cur;                         /* 4 places in turn, so the one being read is never written */
 static int in_newest = -1;
 static int in_rumble, in_rumble_slot = -1;                /* what the game wants the controller to do */
@@ -9615,8 +10108,98 @@ static void in_ask(InSnap *o)
         o->cur_ok = w_GetCursorPos && w_GetCursorPos(o->cur);
         if (o->cur_ok && o->front == 2) { o->cli[0] = o->cur[0]; o->cli[1] = o->cur[1]; o->cli_ok = w_ScreenToClient(gx_hwnd, o->cli) != 0; }
     }
-    int s = pad_slot >= 0 ? pad_slot : __atomic_load_n(&pad_seen, __ATOMIC_ACQUIRE);
+    /* every controller, and who is which player */
+    int ok = 0;
+    if (p_XInputGetState) {
+        const int xm = pad_x_mask;
+        for (int d = 0; d < 4; d++) if ((xm >> d & 1) && p_XInputGetState((unsigned)d, o->pads[d]) == 0) ok |= 1 << d;
+        if (hid_there() && p_XInputGetState(4, o->pads[4]) == 0) ok |= 16;
+    }
+    /* the keyboard and mouse as a controller of their own (when they are player 2-4): arrows the D-pad, W A S D the
+       stick, Space / Enter A, E / Esc B, left click X, Q Y, right click LT, Tab Start */
+    memset(o->pads[5], 0, 16);
+    if (o->front == 2) {
+        const uint8_t *k = o->key;
+        uint16_t x = 0;
+        int lx = 0, ly = 0;
+        if (k[0x26]) x |= 0x0001; if (k[0x28]) x |= 0x0002; if (k[0x25]) x |= 0x0004; if (k[0x27]) x |= 0x0008;
+        if (k[0x09]) x |= 0x0010;
+        if (k[0x20] || k[0x0D]) x |= 0x1000;
+        if (k['E'] || k[0x1B]) x |= 0x2000;
+        if (k[0x01]) x |= 0x4000;
+        if (k['Q']) x |= 0x8000;
+        if (k['W']) ly += 32767; if (k['S']) ly -= 32767; if (k['D']) lx += 32767; if (k['A']) lx -= 32767;
+        o->pads[5][4] = (uint8_t)x; o->pads[5][5] = (uint8_t)(x >> 8); o->pads[5][6] = k[0x02] ? 255 : 0;
+        o->pads[5][8] = (uint8_t)lx; o->pads[5][9] = (uint8_t)(lx >> 8); o->pads[5][10] = (uint8_t)ly; o->pads[5][11] = (uint8_t)(ly >> 8);
+        ok |= 32;
+    }
+    o->pads_ok = ok;
+    {
+        const uint64_t hu = host_us(), s0 = charsel_seen_us[0], s1 = charsel_seen_us[1];
+        (void)s0; (void)s1;
+        static uint16_t x_was[5];
+        static uint64_t sb_at[5];                         /* Start or Back alone pressed first: player 1 only if no join follows */
+        static uint64_t calm_since[5];                    /* since when its buttons have all been up (a press counts only after 0.5 s
+                                                             of that: Steam's controllers send stray buttons as they appear) */
+        static uint8_t kb_was[256];
+        static int kb_combo_was, kb_seen;
+        int kb_edge = 0, kb_edge_other = 0;
+        if (o->front == 2) {
+            if (kb_seen) for (int i = 0; i < 256; i++) if (o->key[i] && !kb_was[i]) { kb_edge = 1; if (i != 0x01 && i != 0x20) kb_edge_other = 1; }   /* (keys already held when the window
+                                                                                                     came to the front don't count) */
+            memcpy(kb_was, o->key, 256); kb_seen = 1;
+        } else { memset(kb_was, 0, sizeof kb_was); kb_seen = 0; }
+        const int kb_combo = o->front == 2 && o->key[0x01] && o->key[0x20];   /* left click + Space */
+        static uint64_t p1_gone;                          /* since when player 1's controller has been missing */
+        const int p1_was = ply_dev[0];
+        if (p1_was < 0 || p1_was > 4 || (ok >> p1_was & 1)) p1_gone = 0;
+        else if (!p1_gone) p1_gone = hu;
+        else if (hu - p1_gone > 2000000) { ply_dev[0] = -1; p1_gone = 0; }   /* unplugged or its battery empty: free again */
+        const int alone = ply_dev[1] < 0 && ply_dev[2] < 0 && ply_dev[3] < 0;
+        for (int d = 0; d < 5; d++) {
+            if (!(ok >> d & 1)) { x_was[d] = 0; calm_since[d] = 0; continue; }
+            const uint8_t *q = o->pads[d];
+            const uint16_t x = (uint16_t)(q[4] | q[5] << 8);
+            static int hold_ok[5];                        /* this hold of buttons began after a calm half second */
+            if (!x) { if (!calm_since[d]) calm_since[d] = hu; hold_ok[d] = 0; }
+            else if (!x_was[d]) { hold_ok[d] = calm_since[d] && hu - calm_since[d] >= 500000; calm_since[d] = 0; }
+            const uint16_t press = hold_ok[d] ? (uint16_t)(x & ~x_was[d]) : 0;
+            const int combo = hold_ok[d] && (x & 0x0030) == 0x0030 && (x_was[d] & 0x0030) != 0x0030;   /* Back + Start, just now */
+            int mine = -1;
+            for (int k = 0; k < 4; k++) if (ply_dev[k] == d) mine = k;
+            if (mine < 0) {
+                if (combo) { sb_at[d] = 0; for (int k = 1; k < 4; k++) if (ply_dev[k] < 0) { ply_dev[k] = d; break; } }   /* joins */
+                else if (alone && ply_dev[0] == 5) { if (press & ~0x0030) ply_dev[0] = d; }   /* from the keyboard to this controller */
+                else if (ply_dev[0] < 0) {
+                    if (press & ~0x0030) ply_dev[0] = d;          /* the first button pressed: player 1 */
+                    else if (press) sb_at[d] = hu;                /* Start or Back alone: wait a moment, it may become the join */
+                    else if (sb_at[d] && hu - sb_at[d] > 250000 && (x & 0x0030) != 0x0030) { ply_dev[0] = d; sb_at[d] = 0; }
+                }
+            }
+            x_was[d] = x;
+        }
+        static uint64_t kb_at;                            /* left click or Space alone first: player 1 only if no join follows */
+        int kb = ply_dev[0] == 5 ? 0 : -1;
+        for (int k = 1; k < 4; k++) if (ply_dev[k] == 5) kb = k;
+        if (kb < 0 && kb_combo && !kb_combo_was) { kb_at = 0; for (int k = 1; k < 4; k++) if (ply_dev[k] < 0) { ply_dev[k] = 5; kb = k; break; } }
+        else if (alone && kb < 0 && ply_dev[0] >= 0 && ply_dev[0] < 5 && kb_edge_other) { ply_dev[0] = 5; kb = 0; }   /* from the controller
+                                                             to the keyboard: a key (left click or Space alone is not enough) */
+        else if (ply_dev[0] < 0 && kb < 0) {
+            if (kb_edge_other) { ply_dev[0] = 5; kb = 0; }   /* a key or button besides left click and Space */
+            else if (kb_edge) kb_at = hu;
+            else if (kb_at && hu - kb_at > 250000 && !kb_combo) { ply_dev[0] = 5; kb = 0; kb_at = 0; }
+        }
+        kb_combo_was = kb_combo;
+        if (kb > 0) { o->kb_cli[0] = o->cli[0]; o->kb_cli[1] = o->cli[1]; o->kb_cli_ok = o->cli_ok && o->front == 2; memcpy(o->kb_key, o->key, 256); }   /* its
+                                                                  mouse and keys: that player's */
+        if (kb > 0 || (kb < 0 && ply_dev[0] >= 0)) { memset(o->key, 0, sizeof o->key); o->cur_ok = o->cli_ok = 0; }   /* the keyboard and mouse
+                                                                  are another player, or player 1 is a controller: they don't move player 1 */
+    }
+    const int p1 = ply_dev[0];
+    if (p1 < 0 || p1 == 5) { o->slot = -1; return; }     /* nothing used yet, or player 1 is the keyboard and mouse: no controller moves it */
+    int s = p1 >= 0 ? p1 : pad_slot >= 0 ? pad_slot : __atomic_load_n(&pad_seen, __ATOMIC_ACQUIRE);
     o->slot = p_XInputGetState && s >= 0 && p_XInputGetState((unsigned)s, o->pad) == 0 ? s : -1;
+    if (p1 >= 0) { __atomic_store_n(&pad_seen, p1, __ATOMIC_RELEASE); return; }   /* player 1 chosen: only its controller */
     int other = s == 4 ? pad_x_seen : s >= 0 && hid_there() ? 4 : -1;   /* two controllers: the one whose buttons are pressed counts */
     uint8_t q[16];
     if (o->slot >= 0 && other >= 0 && !pad_busy(o->pad) && p_XInputGetState((unsigned)other, q) == 0 && pad_busy(q)) {
@@ -9644,7 +10227,25 @@ static unsigned long __stdcall in_thread(void *arg)
 }
 static int in_on(void) { return __atomic_load_n(&in_newest, __ATOMIC_ACQUIRE) >= 0; }
 static void in_take(void) { int n = __atomic_load_n(&in_newest, __ATOMIC_ACQUIRE); if (n >= 0) in_cur = in_snap[n]; }
-static int key(int vk) { return in_on() ? in_cur.key[vk & 255] : key_ask(vk); }
+static int key_raw(int vk) { return in_on() ? in_cur.key[vk & 255] : key_ask(vk); }
+static int kb_duel;                                        /* player 1 in a multiplayer duel (input_read): these keys are the duel layout's */
+static int kb_duel_key(int vk)
+{
+    switch (vk & 255) { case 'Q': case 'E': case 'G': case 'C': case 'X': case 'T': case 'R': case 'F': case 'V': case 'Z':
+                        case 0x10: case 0x11: case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0x02: case 0x09: return 1; }
+    return 0;
+}
+static int kb_story;                                       /* player 1 on the keyboard in a story fight (input_read): the keyboard plays as a
+                                                             controller (kb_vpad), and these keys are that controller's */
+static int kb_story_key(int vk)
+{
+    switch (vk & 255) { case 'Q': case 'E': case 'G': case 'C': case 'X': case 'T': case 'R': case 'F': case 'V': case 'Z': case '1': case '2': case '3':
+                        case 0x25: case 0x26: case 0x27: case 0x28: case 'I': case 'J': case 'K': case 'L':
+                        case 0x10: case 0x11: case 0x12: case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0x02: case 0x04: case 0x09: return 1; }
+    return 0;
+}
+static int key(int vk) { return (kb_duel && kb_duel_key(vk)) || (kb_story && kb_story_key(vk)) ? 0 : key_raw(vk); }
+
 static int held(int a) { return (bind[a].k1 && key(bind[a].k1)) || (bind[a].k2 && key(bind[a].k2)); }
 static int bound(int vk) { for (int a = 0; a < C_N; a++) if (bind[a].k1 == vk || bind[a].k2 == vk) return 1; return 0; }
 static int alias(int vk) { return !bound(vk) && key(vk); }   /* a second key that always worked, unless you gave it something else */
@@ -10949,7 +11550,404 @@ static uint8_t seen_end[0x00600000u >> 5];                /* g_seen at the secon
 static unsigned raw_n;
 static uint32_t raw_last = 0xFFFFFFFFu;
 static int lock_pad_ok;
+static int sel_cursor(int i, float *x, float *y);
+static int sel_stick(float d);
+static volatile uint64_t sel_cur_at;                       /* host_us: the select screen last moved its cursors (rt_sel_cursors) */
+static int duel_player(int k);
+static uint16_t input_read_(void);
+/* The game paused: its pause screen is up (story: 802EE660, multiplayer: 8033F860 - both set the screen's +364 and tell
+   the game object to stop or run, unless its +27016 says otherwise). Meanwhile every player has the menu's controls:
+   A / Space select, B / Back / Esc back (resume), the D-pad and arrows move the choice. (The game's clock runs on
+   while paused, so it can't tell.) */
+static volatile int game_paused;
+void rt_pause_set(CPUContext *ctx)
+{
+    int p = ctx->r[4] != 0;
+    if (p) { const uint32_t g = MEM_READ32(ctx->r[13] - 18404u); if (!qte_addr_ok(g) || MEM_READ32(g + 27016u) != 0) p = 0; }
+    if (p != game_paused) { game_paused = p; ios_note("Controller: the game %s", p ? "is paused (its pause screen)" : "runs again"); }
+}
+/* The story camera's up and down. The game's camera (SwiftCamera) only turns left and right; each picture it leaves
+   its result in the player's view (character +3804: position at +04, angles at +10: pitch - plus looks down - yaw, roll,
+   field of view at +1C), and the renderer takes it from there (8020B0E8: 8023E980 the position, 8023EA70 the angles).
+   Just then the camera is swung up or down around the point it looks at, above the player (the distance the game chose
+   after its own collision; looking up, never below the player's feet), and after the frame is drawn the view is put back
+   as the game had it - the game's own logic (moving, aiming, the camera's next step) never sees the change. Only in story
+   play: not in videos, menus, duels, or a camera far from the player (bosses, fixed shots: the game's own). */
+static volatile float cam_pitch_add = NAN;                /* up / down where you left it, in radians (plus: down); NAN: the game's
+                                                             own until you first move it (then the game's own rises and dips -
+                                                             jumping, its collision tilt - don't move it any more) */
+static volatile float cam_pitch_game = 0.1396f;
+static volatile int cam_gripping;                         /* gripping with the Force just now ... */
+static volatile uint64_t cam_grip_us;                     /* (host_us: last told - an old "gripping" counts as not) */
+static volatile float cam_grip_py;                        /* ... with the pointer this high (-1 top, 1 bottom, in the game's own view):
+                                                             the camera's up / down follows it, so what you hold stays in sight up to
+                                                             a ceiling or down to the floor (the game's camera only turns sideways) */           /* the game's own pitch, last seen (where your first move starts from) */
+static volatile float cam_yaw_want;                       /* the mouse's left / right: the yaw it asks for (the game's turn follows) */
+static volatile int cam_yaw_mouse;                        /* 1: the mouse drives left / right (drawn at cam_yaw_want at once) */
+static float cam_pitch_shown, cam_yaw_shown;               /* what was drawn: eased towards what is asked, every picture */
+static int cam_shown_ok;
+static float cam_feet_y_shown;                            /* the followed point's height, eased (rt_cam_pos) */
+static float cam_dist_shown;                              /* the distance drawn: eased (the game's camera cuts in briefly as it turns) */
+static uint64_t cam_shown_t;
+static int cam_invert = -1;                               /* native_camera.txt "invert=on": mouse / stick up looks down */
+static int cam_kb_off = -1, cam_pad_off;                  /* native_camera.txt "kbcam=off" / "padcam=off" (the launcher's Experimental
+                                                             tab): the game's original camera with the keyboard and mouse / a controller */
+static void cam_cfg_load(void)
+{
+    char path[1100], w[600] = {0};
+    cfg_path(path, sizeof path, "native_camera.txt");
+    FILE *f = fopen(path, "r");
+    if (f) { size_t n = fread(w, 1, sizeof w - 1, f); w[n] = 0; fclose(f); }
+    cam_kb_off = strstr(w, "kbcam=off") != NULL;
+    cam_pad_off = strstr(w, "padcam=off") != NULL;
+}
+static uint32_t cam_saved_view;
+static int cam_keep_yaw;                                  /* this picture's yaw stays in the view afterwards (the mouse's camera) */
+static uint32_t cam_saved_yaw_ours;
+static uint32_t cam_saved[5];
+static int cam_on_now(void)
+{
+    /* Story play: the player's own update runs (pw_last_ask: not a video in the engine). Once on, it stays on through gaps of
+       up to 4 s in that sign (it isn't asked every moment): dropping out for a moment handed the view back to the game's
+       camera - the "recentring". */
+    static uint64_t live_at;
+    const uint64_t now = tb_now();
+    if (!TFU2_PAD || !in_fight || game_paused || duel_player(0) || tb_now() < qte_live_until) return 0;   /* (a quick-time event:
+                                                             the game's own camera, its shots) */
+    if (now - pw_last_ask < 60750000u * 3 / 2) live_at = now;
+    return live_at && now - live_at < 60750000u * 4;
+}
+static float cam_f(uint32_t a) { const uint32_t w = MEM_READ32(a); float f; memcpy(&f, &w, 4); return f; }
+static float cam_wrap(float a) { while (a > 3.14159265f) a -= 6.2831853f; while (a < -3.14159265f) a += 6.2831853f; return a; }
+static float cam_game_yaw(void)                           /* the game's own yaw now (NAN: no player view) */
+{
+    const uint32_t act = MEM_READ32(0x80605088u + 4u);
+    if (!qte_addr_ok(act)) return NAN;
+    const uint32_t view = MEM_READ32(act + 3804u);
+    if (!qte_addr_ok(view)) return NAN;
+    float y;
+    if (view == cam_saved_view) memcpy(&y, &cam_saved[4], 4);   /* (being drawn with ours just now: the game's own, kept aside) */
+    else y = cam_f(view + 20u);
+    return isfinite(y) ? y : NAN;
+}
+static int cam_plus_dir = 1;                              /* which way the game's "+" turn moves its yaw (learnt as it turns) */
+static uint64_t cam_yaw_moved;
+static volatile int cam_grip_turn;                        /* gripping on the keyboard, at the screen's side: + 1 / - 1 the game's turn */
+static void cam_mouse_turn(int dx)                        /* the mouse moved left / right by dx pixels */
+{
+    const float g = cam_game_yaw();
+    if (!isfinite(g)) return;
+    if (!cam_yaw_mouse) { cam_yaw_want = g; cam_yaw_mouse = 1; }
+    if (dx) {
+        /* a soft limit: the view leads the game's camera by at most about 25 degrees (0.44 rad). Moving further ahead counts
+           less and less the nearer the view is to that (nothing at it); moving back always counts in full. Fast flicks while
+           running had the game's camera far behind, the keys sent far off to its side, and the character turning in jerks. */
+        float inc = (float)(cam_plus_dir * dx) * 0.0025f;   /* (a soft limit was tried here: it dragged, and wasn't the jitter) */
+        cam_yaw_want = cam_wrap(cam_yaw_want + inc);
+        cam_yaw_moved = tb_now();
+    }
+    /* never more than 0.5 rad (30 degrees) ahead of the game's own camera: the game prepares what to draw - and keeps its
+       camera out of walls - for where its camera faces; drawn much further round (a fast flick: native_camlog had the view
+       up to 110 degrees ahead) parts of the world flashed. It catches up at up to about 5 rad a second. */
+    (void)g;   /* (no longer: our own camera has its own collision now - the flashing was the view inside walls the game's
+                  camera had steered clear of for its own direction - and the hard limit made turning step along with the game's) */
+}
+static float cam_g_vel;                                   /* how fast the game's camera turns, rad/s (cam_mouse_hold) */
+static int16_t cam_mouse_hold(void)                       /* the right stick for the game's own turn: towards the mouse's yaw */
+{
+    /* The game's camera is kept close behind the view - W A S D are worked out from it, so the further behind the more the
+       character went off line (diagonally) - but its turn has momentum: held until it arrived, it swung past and back, and
+       the character wobbled. So the turn is let go early, by how fast the game's camera is turning: about 0.12 s ahead
+       (where it will have coasted to), and held again only for a real difference. */
+    static int held;
+    static float g_was = NAN;
+    static uint64_t t_was;
+    float vel = cam_g_vel;
+    const uint64_t now = tb_now();
+    const float g = cam_game_yaw();
+    if (!isfinite(g) || !cam_yaw_mouse) { held = 0; g_was = NAN; return 0; }
+    if (isfinite(g_was) && now > t_was) {
+        const float dt = (float)(now - t_was) / 60750000.f;
+        if (dt < 0.2f) vel += (cam_wrap(g - g_was) / dt - vel) * (dt * 12.f > 1.f ? 1.f : dt * 12.f);
+    }
+    g_was = g; t_was = now;
+    cam_g_vel = vel;
+    const float off = cam_wrap(cam_yaw_want - g), e = off - vel * 0.12f;
+    /* running (W A S D held): the game's camera is left alone unless it falls a long way behind (1.2 rad). Each burst of its
+       turn changed the keys' direction as the game saw it by a little, at a moment that never quite matched when the game read
+       them: the character jittered only while running and turning. Left alone, its camera turns only smoothly by itself, and
+       the keys (turned by the difference, so you still run the way you look) change smoothly with your mouse. */
+    /* as a controller: the keys go straight, relative to the game's camera, and the game's camera is turned to the view by
+       its own turn - so he runs and turns the way he does with a controller (the game's own smooth turning), only once the
+       view has swung far enough (0.05 rad, 3 degrees) to be worth a turn. The view stays one to one with the mouse. */
+    if (fabsf(e) < (held ? 0.015f : 0.05f)) { held = 0; return 0; }
+    held = (e > 0.f) == (cam_plus_dir > 0) ? 1 : -1;
+    return (int16_t)(held * 30000);
+}
+static void cam_w(uint32_t a, float f) { uint32_t w; memcpy(&w, &f, 4); MEM_WRITE32(a, w); }
+/* The game's own camera collision test, for our camera: 802C1160 (SwiftCamera) casts from a point near the player to where
+   the camera wants to be - its four near-plane corners too, a box f1 wide - through the world (the player and what it holds
+   left out) and, on a hit, writes a camera position short of it to r6 and returns 1. Called here as the game would: on the
+   game's own thread, the registers kept and put back, its three points in a little room made below the stack. 0: nothing in
+   the way (or not asked: native_camera.txt "collision=off"). */
+static int cam_col_off = -1;
+static int cam_collide(CPUContext *ctx, uint32_t actor, const float from[3], const float to[3], float out[3])
+{
+    if (cam_col_off < 0) {
+        char path[1100], w[64] = {0};
+        cfg_path(path, sizeof path, "native_camera.txt");
+        FILE *f = fopen(path, "r");
+        if (f) { size_t k = fread(w, 1, sizeof w - 1, f); w[k] = 0; fclose(f); }
+        cam_col_off = strstr(w, "collision=off") != NULL;
+    }
+    if (cam_col_off || !qte_addr_ok(MEM_READ32(0x8070AEE0u - 20368u))) return 0;
+    const CPUContext keep = *ctx;
+    const uint32_t sp = (ctx->r[1] - 96u) & ~15u;           /* our room: sp+16 from, +32 to, +48 out (the callee keeps its own frame
+                                                             below sp, and saves its return address at sp+4) */
+    if (!qte_addr_ok(sp)) return 0;
+    for (int i = 0; i < 3; i++) { cam_w(sp + 16u + 4u * (uint32_t)i, from[i]); cam_w(sp + 32u + 4u * (uint32_t)i, to[i]); cam_w(sp + 48u + 4u * (uint32_t)i, to[i]); }
+    MEM_WRITE32(sp, ctx->r[1]);                            /* (the stack's back chain) */
+    ctx->r[1] = sp;
+    ctx->r[3] = sp + 16u; ctx->r[4] = sp + 32u; ctx->r[5] = actor; ctx->r[6] = sp + 48u;
+    ctx->r[13] = 0x8070AEE0u; ctx->r[2] = 0x8070FAC0u;
+    ctx->f[1] = 0.15;                                      /* the near-plane box: small (at half a unit its lower corners grazed the
+                                                             floor with the camera low, and the answer came and went: the bouncing) */
+    ctx->ps1[1] = 0.15;
+    ctx->lr = keep.lr;
+    call_indirect(ctx, 0x802C1160u);
+    const int hit = ctx->r[3] != 0;
+    for (int i = 0; i < 3; i++) out[i] = cam_f(sp + 48u + 4u * (uint32_t)i);
+    *ctx = keep;
+    return hit && isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
+}
+/* One picture's step for the camera's easing: the game's own step for this picture (its clock, 80705C70, seconds), not the
+   time between pictures on the PC. The player moves by the game's step each picture; eased by the PC's time - which comes in
+   uneven slices - the camera kept him a slightly different distance behind each picture: he jittered while running and
+   turning with the mouse, and not with a controller (the game's own camera springs by its own step). */
+static float cam_step(void)
+{
+    const float st = cam_f(0x80705C70u);
+    return isfinite(st) && st > 0.004f && st < 0.1f ? st : 1.f / 60.f;
+}
+void rt_cam_pos(CPUContext *ctx)
+{
+    if (cam_saved_view) return;
+    const uint32_t act = MEM_READ32(0x80605088u + 4u);
+    if (!qte_addr_ok(act)) return;
+    const uint32_t view = MEM_READ32(act + 3804u);
+    if (!qte_addr_ok(view) || ctx->r[3] != view + 4u) return;
+    if (!cam_on_now()) { cam_shown_ok = 0; return; }
+    const float px = cam_f(view + 4u), py = cam_f(view + 8u), pz = cam_f(view + 12u), pitch = cam_f(view + 16u), yaw = cam_f(view + 20u);
+    const float fx = cam_f(act + 0x3Cu), fy = cam_f(act + 0x40u), fz = cam_f(act + 0x44u);   /* the player's feet */
+    if (!isfinite(px) || !isfinite(pitch) || !isfinite(yaw) || !isfinite(fx) || !isfinite(fy) || !isfinite(fz)) return;
+    const float h = sqrtf((fx - px) * (fx - px) + (fz - pz) * (fz - pz)), cp = cosf(pitch);
+    {
+        /* A cutscene shot: the game's camera isn't its follow camera behind the player. The follow camera looks at him: its
+           line passes over his feet (within 2.5 units to the side, between 2 below and 10 above them), in front, 2 to 40 units
+           away. A shot near him that doesn't (some cutscenes run while his own update still does, so the rest didn't catch
+           them, and the debounce kept ours on for the first seconds of others) is the game's, at once; ours comes back once
+           the game's camera has been following him again for a third of a second, where the game had it. */
+        static uint64_t follow_since;
+        static int scripted;
+        const uint64_t now = tb_now();
+        const float sy_ = sinf(yaw), cy_ = cosf(yaw), vx = fx - px, vz = fz - pz;
+        const float along = vx * sy_ + vz * cy_, side = fabsf(vx * cy_ - vz * sy_);
+        const float line_y = cp > 0.05f ? py - sinf(pitch) / cp * along : py;
+        const int follows = along > 2.f && along < 40.f && side < 2.5f && line_y > fy - 2.f && line_y < fy + 10.f;
+        if (!follows) { follow_since = 0; scripted = 1; }
+        else if (!follow_since) follow_since = now;
+        if (scripted && follow_since && now - follow_since > 60750000u / 3) {
+            scripted = 0;
+            cam_yaw_mouse = 0; cam_pitch_add = NAN;           /* (from where the game's camera is now) */
+        }
+        if (scripted) { cam_shown_ok = 0; return; }
+    }
+    const int own = cam_yaw_mouse && !(cam_gripping && host_us() - cam_grip_us < 150000);   /* the mouse's camera: our own, nothing
+                                                             taken from the game's (below) */
+    if (cam_kb_off < 0) cam_cfg_load();
+    if (own ? cam_kb_off : cam_pad_off) { cam_shown_ok = 0; return; }   /* (the game's original camera, as asked in the launcher) */
+    if ((own ? h > 60.f : (h < 1.f || h > 60.f || cp < 0.2f))) { return; }   /* (not
+                                                             the usual camera behind the player: a scripted one, the game's) */
+    cam_pitch_game = pitch;
+    const float t = cp > 0.2f ? h / cp : 18.f;             /* to the point it looks at, above the player */
+    /* the mouse's own camera: it looks at a point 4 units above the player's feet from 18 units away (the game's own follow
+       camera at rest, in native_camlog), at its own angles - the game's camera (its springing, snaps, turning back behind
+       you) isn't used at all. The game's turn still follows yours (cam_mouse_hold), so moving, grips and what the game draws
+       line up. No collision with walls here (the game's was for its own camera); not under the floor, as before. */
+    float qx = fx, qz = fz;
+    if (own) {
+        /* the point followed, eased (a fourteenth of a second behind): tied rigidly to the player's position, each uneven step of
+           it while running showed as the character jittering in a still-looking view (the game's own camera springs after him,
+           which hid it). Native_camlog had the keys and the view smooth then. */
+        static float sx_ = 0, sz_ = 0, sy_ = 0;
+        static uint64_t st_;
+        const uint64_t now = tb_now();
+        float dt = st_ && now - st_ < 60750000u / 4 ? cam_step() : 1.f;
+        st_ = now;
+        if (dt > 0.25f || dt < 0.f || fabsf(sx_ - fx) > 6.f || fabsf(sz_ - fz) > 6.f || fabsf(sy_ - fy) > 6.f) { sx_ = fx; sz_ = fz; sy_ = fy; }
+        else {
+            float k = dt * 14.f; if (k > 1.f) k = 1.f;
+            sx_ += (fx - sx_) * k; sz_ += (fz - sz_) * k; sy_ += (fy - sy_) * k;
+        }
+        qx = sx_; qz = sz_;
+        cam_feet_y_shown = sy_;
+    }
+    const float qy = own ? cam_feet_y_shown + 4.f : py - sinf(pitch) * t;   /* the height it looks at; around the player itself (the game's
+                                                             camera springs behind its own turn: a point worked out from it wobbled) */
+    {   /* eased: up / down and the mouse's left / right reach what is asked within about a tenth of a second */
+        const uint64_t now = tb_now();
+        float k = cam_shown_ok && now - cam_shown_t < 60750000u / 4 ? cam_step() * 18.f : 1.f;
+        if (k > 1.f || k < 0.f) k = 1.f;
+        static int gripped;
+        float pt = isfinite(cam_pitch_add) ? cam_pitch_add : pitch;
+        const int grip_on = cam_gripping && host_us() - cam_grip_us < 150000;
+        if (grip_on) pt = pitch + cam_grip_py * 0.5f;   /* (the held thing's height in the game's view, half of the view's
+                                                             height either way, about half a radian) */
+        else if (gripped) cam_pitch_add = cam_pitch_shown;   /* let go: up / down stays where the grip left it */
+        gripped = grip_on;
+        if (pt < -1.2f) pt = -1.2f;
+        if (pt > 1.35f) pt = 1.35f;
+        if (!cam_shown_ok) { cam_pitch_shown = pt; cam_yaw_shown = yaw; }
+        cam_shown_t = now; cam_shown_ok = 1;
+        cam_pitch_shown += (pt - cam_pitch_shown) * k;
+        const float yt = cam_yaw_mouse ? cam_yaw_want : yaw;
+        cam_yaw_shown = cam_wrap(cam_yaw_shown + cam_wrap(yt - cam_yaw_shown) * k);
+    }
+    const float yaw2 = cam_yaw_shown;
+    /* (the controller's camera is always placed by us too now: its distance comes from our collision, below) */
+    float p2 = cam_pitch_shown;
+    if (p2 < -1.2f) p2 = -1.2f;
+    if (p2 > 1.35f) p2 = 1.35f;
+    const float s2 = sinf(p2), c2 = cosf(p2);
+    {
+        /* The game's camera now and then snaps in close for a moment and springs back out over a second, with nobody touching
+           anything (native_camlog at 70.8 s: from 18 to 3.9 for a fifth of a second) - the zoom you saw. A big step in is
+           followed only once it has lasted a quarter of a second (a wall you stand by); a snap that springs back sooner is
+           ignored. Smaller changes are followed, in a little faster than out. */
+        const float k_in = 8.f, k_out = 6.f;
+        static uint64_t td_t, big_in_at;
+        const uint64_t now = tb_now();
+        float dt = td_t && now - td_t < 60750000u / 4 ? cam_step() : 1.f;
+        if (dt > 0.25f || dt < 0.f) dt = 0.25f;
+        td_t = now;
+        float want = t;
+        if (cam_dist_shown > 0.f && t < cam_dist_shown * 0.8f) {
+            if (!big_in_at) big_in_at = now;
+            if (now - big_in_at < 60750000u / 4) want = cam_dist_shown;   /* (not yet: maybe a snap) */
+        } else big_in_at = 0;
+        if (!(cam_dist_shown > 0.f) || dt >= 0.25f) cam_dist_shown = t;
+        else { float k = (want < cam_dist_shown ? k_in : k_out) * dt; if (k > 1.f) k = 1.f; cam_dist_shown += (want - cam_dist_shown) * k; }
+    }
+    float t2 = 18.f;
+    {                                                      /* walls: the game's own collision test, along our camera's line - for
+                                                             the controller's camera too: the game's own distance had the same
+                                                             snaps in (its test finding the player himself) */
+        static float col_d = 18.f;
+        static uint64_t col_t;
+        /* the test starts 2.5 units out from the point looked at, towards the camera: from inside the player it kept finding
+           him - his swinging sabers, his arms - for a moment here and there, standing still: native_camlog at 787-798 s, the
+           camera pulled in to 5-6 units again and again with nothing behind him (the game's own camera did the same: its
+           "snaps" to 3.9) */
+        const float bx = -sinf(yaw2) * c2, by = s2, bz = -cosf(yaw2) * c2, st0 = 2.5f;
+        const float from[3] = {qx + bx * st0, qy + by * st0, qz + bz * st0}, to[3] = {qx + bx * 18.f, qy + by * 18.f, qz + bz * 18.f};
+        float hitp[3], d = 18.f;
+        if (cam_collide(ctx, act, from, to, hitp)) {
+            d = sqrtf((hitp[0] - qx) * (hitp[0] - qx) + (hitp[1] - qy) * (hitp[1] - qy) + (hitp[2] - qz) * (hitp[2] - qz));
+            if (d < 1.f) d = 1.f;
+            if (d > 18.f) d = 18.f;
+        }
+        /* a hit seen in only one picture is left out: the test now and then says "something here" for a single picture with
+           nothing there (native_camlog: 18 -> 4.9 -> 18 at 18.35 s, the view still) - the bouncing. A wall stays in the way:
+           the furthest of the last three answers is taken, so a real one pulls the camera in three pictures later. */
+        static float last_d[6] = {18.f, 18.f, 18.f, 18.f, 18.f, 18.f};
+        static unsigned last_i;
+        last_d[last_i++ % 6] = d;
+        d = last_d[0];
+        for (int i = 1; i < 6; i++) if (last_d[i] > d) d = last_d[i];   /* (the furthest of the last six: a tenth of a second) */
+        if (fabsf(d - col_d) < 0.75f && d > col_d) d = col_d;   /* (and small steps out left alone: standing still, the answer
+                                                             wandered between 13.4 and 15.8 with nothing moving - native_camlog at 237 s) */
+        const uint64_t now = tb_now();
+        float dt = col_t && now - col_t < 60750000u / 4 ? cam_step() : 1.f;
+        if (dt > 0.25f || dt < 0.f) dt = 0.25f;
+        col_t = now;
+        if (d < col_d) col_d = d;                          /* in at once (never through the wall) ... */
+        else { float k = 4.f * dt; if (k > 1.f) k = 1.f; col_d += (d - col_d) * k; }   /* ... out gently */
+        t2 = col_d;
+    }
+    /* the camera is never below the player's feet: the lowest it may be is a little above them (the feet as they are now, or
+       as followed, eased, whichever is higher - going up a slope or onto a bridge the eased ones are behind, lower). Looking up,
+       it comes in closer first; if that isn't enough it is raised. (Before, the game's own camera was used when there was no
+       room - and on some bridges it went through the floor.) */
+    const float floor_y = (own && cam_feet_y_shown > fy ? cam_feet_y_shown : fy) + 0.6f;
+    if (s2 < 0.f) {                                        /* looking up: the camera goes down - not into the floor */
+        const float room = qy - floor_y;
+        if (room > 0.f && t2 * -s2 > room) t2 = room / -s2;
+        if (t2 < 1.5f) t2 = 1.5f;
+    }
+    float cam_y = qy + s2 * t2;
+    if (cam_y < floor_y) cam_y = floor_y;
+    cam_saved_view = view;
+    for (int i = 0; i < 5; i++) cam_saved[i] = MEM_READ32(view + 4u + 4u * (uint32_t)i);
+    cam_w(view + 4u, qx - sinf(yaw2) * c2 * t2);
+    cam_w(view + 8u, cam_y);
+    cam_w(view + 12u, qz - cosf(yaw2) * c2 * t2);
+    cam_w(view + 16u, p2);
+    cam_w(view + 20u, yaw2);
+    cam_keep_yaw = own;
+    cam_saved_yaw_ours = MEM_READ32(view + 20u);
+}
+void rt_cam_done(CPUContext *ctx)
+{
+    (void)ctx;
+    const uint32_t view = cam_saved_view;
+    if (!view) return;
+    for (int i = 0; i < 4; i++) MEM_WRITE32(view + 4u + 4u * (uint32_t)i, cam_saved[i]);
+    /* left / right: the mouse's camera leaves its own yaw in the view (position and up / down go back as the game had them).
+       The player's next steps are worked out from the view's yaw: you go straight where you look, with nothing turned in
+       between - the game's camera, catching up behind in bursts with its turn's momentum, had the character wobbling and
+       then going diagonally. (The controller's camera: the game's yaw goes back too.) */
+    MEM_WRITE32(view + 20u, cam_saved[4]);   /* (leaving ours in was tried: the game's camera and its moves ignored it, and
+                                                the port then thought the game had caught up - native_camlog at 34.5 s: 2.6 rad apart) */
+    cam_saved_view = 0;
+}
+/* Up / down from the mouse (pixels) or a stick (its share of full tilt over dt seconds). */
+static void cam_pitch_input(float mouse_dy, float stick_y, float dt)
+{
+    if (cam_invert < 0) {
+        char path[1100], w[32] = {0};
+        cfg_path(path, sizeof path, "native_camera.txt");
+        FILE *f = fopen(path, "r");
+        if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
+        cam_invert = strstr(w, "invert=on") != NULL;
+    }
+    const float sgn = cam_invert ? -1.f : 1.f;
+    float a = (isfinite(cam_pitch_add) ? cam_pitch_add : cam_pitch_game) + sgn * (mouse_dy * 0.0025f - stick_y * 1.6f * dt);   /* mouse
+                                                             down / stick down: look down */
+    if (a < -1.2f) a = -1.2f;
+    if (a > 1.35f) a = 1.35f;
+    cam_pitch_add = a;
+}
+static void pause_look(void)
+{
+    static uint64_t out_at;
+    const uint64_t now = tb_now();
+    if (in_fight) out_at = 0;
+    else if (!out_at) out_at = now;
+    else if (now - out_at > 60750000u * 2) { cam_pitch_add = NAN; cam_yaw_mouse = 0; }   /* (a new level, a video: the camera as the
+                                                             game has it until you move it) */
+    else if (game_paused && now - out_at > 60750000u * 2) game_paused = 0;   /* (quit to a menu: the pause screen closed without saying) */
+}
 static uint16_t input_read(void)
+{
+    pause_look();
+    kb_duel = TFU2_PAD && in_fight && !game_paused && !wm_ir_on && duel_player(0);
+    kb_story = TFU2_PAD && in_fight && !game_paused && !duel_player(0) && in_on() && in_cur.front == 2 && pad_slot < 0 &&
+               (ply_dev[0] < 0 || ply_dev[0] == 5);
+    const uint16_t b = input_read_();
+    kb_duel = 0; kb_story = 0;
+    return b;
+}
+static uint16_t input_read_(void)
 {
     bind_load();
     input_help();
@@ -10962,7 +11960,7 @@ static uint16_t input_read(void)
     in_take();
     fight_look();
     nc_strong = TFU2_PAD;
-    const int front = in_front(), fight = in_fight && !wm_ir_on;
+    const int front = in_front(), fight = in_fight && !wm_ir_on && !game_paused;   /* (paused: its menu) */
     pc_fight = fight;
     if (front) {
         if (front == 2 && gx_pic_w > 0) {   /* the mouse is the pointer */
@@ -10983,7 +11981,13 @@ static uint16_t input_read(void)
             static uint64_t click_t;
             if (click && !click_was) click_t = tb_now();
             if (!fight) { if (click) b |= WB_A; if ((key(0x02) && !pad_in_use) || (click && !wm_ir_on && tb_now() - click_t > 60750000u * 2 / 5)) b |= WB_B; }   /* left click = A (held: A and B), right click = B */
-            else {                                                        /* in a fight: left click = strike, right click = block */
+            else if (TFU2_PAD) {                                          /* TFU2 in a fight: left click = the saber attack (the Remote's A,
+                                                                 as a controller's X; a swing did nothing), right click = B (jump) -
+                                                                 in a multiplayer duel nothing: there Space jumps */
+                if (click && !locked) b |= WB_A;
+                if (click && !click_was) { wm_user_presses++; wm_last_user = tb_now(); wm_ulog_add(0xFFFF); }
+                if (key(0x02) && !duel_player(0)) b |= WB_B;
+            } else {                                                      /* in a fight: left click = strike, right click = block */
                 if (click && !click_was && !locked) {
                     int now_at = (hn + 15) & 15, then = hn > 15 ? hn & 15 : 0, dx = hx[now_at] - hx[then], dy = hy[now_at] - hy[then];
                     int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
@@ -11013,8 +12017,11 @@ static uint16_t input_read(void)
                 if (kp_on) { mouse_ptr = 1; wm_ptr_x = kp_x; wm_ptr_y = kp_y; }
             } else {
                 kp_on = 0;
-                sx += ax * 0x60; sy -= ay * 0x60;
-                if (!fight) { if (ax < 0) b |= WB_LEFT; if (ax > 0) b |= WB_RIGHT; if (ay > 0) b |= WB_DOWN; if (ay < 0) b |= WB_UP; }
+                /* a menu: the Remote's cross only (the stick too moved the choice: every press went two steps); the
+                   multiplayer select screen, whose cursor the stick moves: the stick only; a fight: the stick */
+                const int sel_up = sel_cur_at && host_us() - sel_cur_at < 500000;
+                if (fight || sel_up) { sx += ax * 0x60; sy -= ay * 0x60; }
+                else { if (ax < 0) b |= WB_LEFT; if (ax > 0) b |= WB_RIGHT; if (ay > 0) b |= WB_DOWN; if (ay < 0) b |= WB_UP; }
             }
         }
         if (alias('J')) b |= WB_LEFT; if (alias('L')) b |= WB_RIGHT;    /* I J K L: always the remote's own cross */
@@ -11022,7 +12029,7 @@ static uint16_t input_read(void)
         if (held(C_OK)) {                                             /* Enter / Space = A; held in a menu: A and B together ("press A + B") */
             uint64_t tn = tb_now();
             if (!ok_t) ok_t = tn;
-            b |= WB_A;
+            b |= TFU2_PAD && fight && duel_player(0) ? WB_B : WB_A;   /* (TFU2, a multiplayer duel: jump - the Remote's B) */
             if (!fight && !wm_ir_on && tn - ok_t > 60750000u * 2 / 5) b |= WB_B;
         } else ok_t = 0;
         {   /* like other PC games: Esc pauses a fight (elsewhere it goes back) */
@@ -11093,17 +12100,97 @@ static uint16_t input_read(void)
             }
         }
         if (slot != pad_slot) { pad_slot = slot; pad_rumble_was = -1; }
-        if (slot < 0) { pad_owns = 0; pad_qte = 0; for (int i = 0; i < 10; i++) pad_force[i] = 0; }   /* no controller: the game's own motions again */
-        if (slot >= 0) {
+        /* The story on the keyboard and mouse: they play as an Xbox controller, so every Force power and combo works as
+           on it (attack, attack, Push: the special). Space A (jump), left click X (attack), E B (Force push), Q Y
+           (Lightning), Ctrl LT (block; with it: left click Saber Throw, Q Mind Trick, E Repulse), right click RT (grab /
+           Grip), Shift LB (Force Dash), 1 D-pad up (Force Sight), 2 D-pad right (Force Fury), Esc Back (pause menu); the
+           mouse (pointer off, Alt) the right stick: turning the camera. W A S D move as before; G holds the Force (below). */
+        const int kb_vpad = slot < 0 && kb_story;
+        if (kb_vpad) {
+            memset(st, 0, 16);
+            uint16_t v = 0;
+            if (key_raw(0x20)) v |= 0x1000;
+            if (key_raw(0x01)) v |= 0x4000;
+            if (key_raw('E')) v |= 0x2000;
+            if (key_raw('Q')) v |= 0x8000;
+            if (key_raw(0x1B)) v |= 0x0020;                   /* Esc: Back - a tap is the Wii's 2, the pause menu (Start is +: TFU2
+                                                                 turns the camera with - and +) */
+            if (key_raw('1')) v |= 0x0001;                    /* 1: D-pad up, Force Sight */
+            if (key_raw('2')) v |= 0x0008;                    /* 2: D-pad right, Force Fury */
+            if (key_raw(0x10)) v |= 0x0100;                   /* Shift: LB, Force Dash */
+            st[4] = (uint8_t)v; st[5] = (uint8_t)(v >> 8);
+            st[6] = key_raw(0x11) ? 255 : 0;                  /* Ctrl: LT, block (and the combo powers with it) */
+            st[7] = key_raw(0x02) ? 255 : 0;                  /* right click: RT, grab (Force Grip) */
+            {   /* the mouse (pointer off, Alt): the camera - left / right and up / down drawn at once, smoothly (rt_cam_pos), the
+                   game's own turn following behind - or, while right click grips, what you hold (as the right stick). It is read
+                   straight from Windows and put back in the middle of the picture each time, so no movement is lost. */
+                static int (__stdcall *setcp)(int, int);
+                static int centred;
+                if (!setcp) setcp = (int (__stdcall *)(int, int))GetProcAddress(LoadLibraryA("user32.dll"), "SetCursorPos");
+                int16_t rx = 0, ry = 0;
+                int pt[2];
+                if (!kb_ptr && setcp && w_GetCursorPos && w_GetCursorPos(pt) && in_cur.cur_ok && in_cur.cli_ok && gx_pic_w > 0 && gx_pic_h > 0) {
+                    const int cx = in_cur.cur[0] - in_cur.cli[0] + gx_pic_x + gx_pic_w / 2, cy = in_cur.cur[1] - in_cur.cli[1] + gx_pic_y + gx_pic_h / 2;
+                    const int dx = centred ? pt[0] - cx : 0, dy = centred ? pt[1] - cy : 0;
+                    if (pt[0] != cx || pt[1] != cy) setcp(cx, cy);
+                    centred = 1;
+                    cam_mouse_cap_us = host_us();
+                    if (key_raw(0x02)) {                       /* gripping: the mouse moves what you hold, every way; pushed on at the
+                                                                 screen's side, the game's camera turns that way (cam_grip_turn) */
+                        float fx = (float)dx / 8.f, fy = (float)-dy / 8.f;
+                        if (fx < -1.f) fx = -1.f; if (fx > 1.f) fx = 1.f; if (fy < -1.f) fy = -1.f; if (fy > 1.f) fy = 1.f;
+                        rx = (int16_t)(fx * 32767.f); ry = (int16_t)(fy * 32767.f);
+                        static uint64_t turn_until;
+                        static int turn_dir;
+                        const uint64_t tn2 = tb_now();
+                        if ((pad_px > 0.93f && dx > 0) || (pad_px < -0.93f && dx < 0)) {
+                            turn_dir = dx > 0 ? 1 : -1;
+                            turn_until = tn2 + 60750000u / 6;   /* (a while after the last push: the game's turn needs a held button) */
+                        }
+                        cam_grip_turn = tn2 < turn_until ? turn_dir : 0;   /* (right: +, as the mouse's turn) */
+                        cam_yaw_mouse = 0;                     /* (drawn as the game's camera looks: what you hold stays under the pointer) */
+                    } else {                                   /* raw: the view turns with the mouse at once, one to one (rt_cam_pos
+                                                                 draws it), and the game's own turn follows behind (cam_mouse_hold),
+                                                                 so its collision and your movement catch up; W A S D go the way you
+                                                                 see meanwhile (below). The controller keeps the game's own turn. */
+                        cam_grip_turn = 0;
+                        /* a dead zone for wobble: a hand on a mouse twitches back and forth by a pixel or two; that is dropped.
+                           A move only counts once it has gone 4 pixels one way (then all of it, and on the same way at once);
+                           turning back needs 4 pixels back again. Steady slow movement still turns. Forgotten after 0.15 s still. */
+                        static int acc[2], way[2];
+                        static uint64_t moved[2];
+                        const uint64_t tw = tb_now();
+                        int use[2] = {0, 0};
+                        const int in[2] = {dx, dy};
+                        for (int a = 0; a < 2; a++) {
+                            if (tw - moved[a] > 60750000u * 3 / 20) { acc[a] = 0; way[a] = 0; }
+                            if (!in[a]) continue;
+                            moved[a] = tw;
+                            const int sg = in[a] > 0 ? 1 : -1;
+                            if (way[a] == sg) { use[a] = in[a]; continue; }
+                            acc[a] += in[a];
+                            if (acc[a] >= 4 || acc[a] <= -4) { way[a] = acc[a] > 0 ? 1 : -1; use[a] = acc[a]; acc[a] = 0; }
+                        }
+                        cam_mouse_turn(use[0]);
+                        if (use[1]) cam_pitch_input((float)use[1], 0.f, 0.f);
+                        rx = cam_mouse_hold();
+                    }
+                } else { centred = 0; cam_yaw_mouse = 0; }
+                st[12] = (uint8_t)rx; st[13] = (uint8_t)((uint16_t)rx >> 8);
+                st[14] = (uint8_t)ry; st[15] = (uint8_t)((uint16_t)ry >> 8);
+            }
+        }
+        if (slot < 0 && !kb_vpad) { pad_owns = 0; pad_qte = 0; for (int i = 0; i < 10; i++) pad_force[i] = 0; }   /* no controller: the game's own motions again */
+        if (slot >= 0 || kb_vpad) {
             int want = wm_rumble && wm_state == 2;                            /* the game shakes the remote: shake the controller */
-            if (p_XInputSetState && want != pad_rumble_was) {
+            if (slot >= 0 && p_XInputSetState && want != pad_rumble_was) {
                 uint16_t v[2] = {(uint16_t)(want ? 42000 : 0), (uint16_t)(want ? 30000 : 0)};
                 if (in_on()) { in_rumble_slot = slot; __atomic_store_n(&in_rumble, want, __ATOMIC_RELEASE); }   /* its thread does it */
                 else p_XInputSetState((unsigned)slot, v);
                 pad_rumble_was = want;
             }
             uint16_t x = (uint16_t)(st[4] | st[5] << 8);
-            memcpy(lock_pad, st, 16); lock_pad_ok = 1;
+            memcpy(lock_pad, st, 16); lock_pad_ok = slot >= 0;   /* (the keyboard as a controller: still the keyboard's icons) */
             {                                                 /* the controller's own changes, for the report: buttons, triggers past
                                                                  their thresholds, sticks by eighths (so a stray button or axis shows) */
                 const int16_t lx = (int16_t)(st[8] | st[9] << 8), ly = (int16_t)(st[10] | st[11] << 8), rx = (int16_t)(st[12] | st[13] << 8), ry = (int16_t)(st[14] | st[15] << 8);
@@ -11129,7 +12216,8 @@ static uint16_t input_read(void)
                3D scene get the menu layout (A = A, B = B), or A would jump (Wii B = back) and B push there */
             const int tfu2_live = !TFU2_PAD || tb_now() - pw_last_ask < 60750000u * 3 / 2;   /* (1.5 s: half a second switched to the menu
                                                                                  layout while you stood still in play) */
-            const int pad_play = in_fight && (TFU2_PAD || !wm_ir_on) && tfu2_live;
+            const int pad_play = in_fight && !game_paused && (TFU2_PAD || !wm_ir_on) && (tfu2_live || kb_duel);   /* (a multiplayer duel: always the play
+                                                                 layout - the game's power checks don't run there, so tfu2_live stays 0) */
             if (pad_play) pad_play_s_add();
             const int menu_ptr = wm_ir_on && !(TFU2_PAD && pad_play);       /* a menu you point in: the D-pad moves the pointer (with Back: the remote's own cross) */
             if (!menu_ptr || (x & 0x0020)) {
@@ -11178,7 +12266,13 @@ static uint16_t input_read(void)
                 static int grip_was;
                 const int grip_now = st[7] > 80;                  /* (Grip is on RT) */
                 if (grip_now) {
-                    if (!grip_was) pad_px = pad_py = 0.f;
+                    if (!grip_was) {                                  /* a new grip: the pointer starts on the character nearest you
+                                                                 on the screen, or in the middle (what the camera looks at); the
+                                                                 grip itself (C) comes a fifth of a second later, on it */
+                        float tx, ty;
+                        pad_px = pad_py = 0.f;
+                        if (aim_nearest(&tx, &ty)) { pad_px = tx; pad_py = ty; }
+                    }
                     float fx = (rx > 7849 || rx < -7849) ? (float)rx / 32768.f : 0.f;
                     float fy = (ry > 7849 || ry < -7849) ? (float)ry / 32768.f : 0.f;
                     pad_px += fx * 1.6f * (float)dt; pad_py -= fy * 1.6f * (float)dt;
@@ -11186,6 +12280,7 @@ static uint16_t input_read(void)
                     if (pad_py < -1.f) pad_py = -1.f; if (pad_py > 1.f) pad_py = 1.f;
                 } else pad_px = pad_py = 0.f;
                 grip_was = grip_now;
+                cam_grip_py = pad_py; cam_gripping = grip_now; cam_grip_us = host_us();   /* (the camera's up / down follows what you hold: rt_cam_pos) */
                 pad_ptr_on = 1; kp_on = 0;
                 wm_ptr_x = pad_px; wm_ptr_y = pad_py;
                 mouse_ptr = grip_now || tb_now() < tfu2_aim_until;
@@ -11243,7 +12338,8 @@ static uint16_t input_read(void)
                 if (x & 0x0010) b |= WB_PLUS;                                 /* Start: + everywhere. Never the Wii's 1: in TFU2 it starts a Force
                                                                                  power, and some controllers report Start by themselves when the
                                                                                  left stick moves (native_report showed it: "1" with nobody pressing) */
-                if ((x & 0x0020) && !pad_play) b |= TFU2_PAD ? WB_B : WB_TWO;  /* Create / Back: 2 (in play: on a tap, below). TFU2's menus: B,
+                if ((x & 0x0020) && !pad_play) b |= TFU2_PAD && !(in_fight && !game_paused && duel_player(0)) ? WB_B : WB_TWO;   /* (a multiplayer
+                                                                                 duel: 2, the menu - B would jump) */  /* Create / Back: 2 (in play: on a tap, below). TFU2's menus: B,
                                                                                  "back" as the screen says (its 2 acts in some menus) */
                 const int dbg_combo = dbg_menus > 0 && (x & 0x0030) == 0x0030;   /* Back + Start together: the Wii's 1, the developer menu
                                                                                  (only with the launcher's "Debug menu: On", native_debug.txt);
@@ -11254,6 +12350,7 @@ static uint16_t input_read(void)
                        else set a button or C / Z this time (keyboard code, a key from outside) is dropped, so no
                        Force power can come from anything but its own button. The sticks only move and look. */
                     b = 0; cz = 0;
+                    if (kb_vpad && key_raw('G')) cz |= 1;                     /* the story's keyboard: G holds the Force (Z) */
                     if (x & 0x0001) b |= WB_UP;    if (x & 0x0008) b |= WB_RIGHT; /* D-pad up / right: the Remote's (up: Force Vision). Down (Dash) is on
                                                                                      LB, left (Mind Trick) on LT + Y; Back held: quick-time swings, below */
                     if (x & 0x0010) b |= WB_PLUS;                                 /* Start: + (in play the Wii's 1 is a Force power, and some
@@ -11267,7 +12364,7 @@ static uint16_t input_read(void)
                        Remote's: down Force Dash, left Mind Trick, up Force Vision. */
                     /* LT: block, and with it the combo powers: LT + B Repulse, LT + X Saber Throw, LT + Y Mind Trick.
                        While LT is held, B, X and Y do only those (no Push, attack or Lightning). */
-                    const int l2 = st[6] > 30, r2 = st[7] > 80, back = (x & 0x0020) != 0;
+                    const int l2 = st[6] > 30 && !kb_duel, r2 = st[7] > 80, back = (x & 0x0020) != 0;   /* (a duel: LT is the Force, below) */
                     static uint64_t rep_at, left_until, left_from, push_until;
                     const uint64_t shake = T * 2 / 5 + T / 20;        /* a Nunchuk shake, and a little more: Z or A stay held that long */
                     if ((x & 0x1000)) b |= WB_B;                              /* A / Cross: jump (B) */
@@ -11292,6 +12389,12 @@ static uint16_t input_read(void)
                     {
                         const int blk = l2 && !combo_busy;                    /* LT / L2: block = the Remote held on its side (let go while a combo runs) */
                         if (blk != tfu2_block) { tfu2_block = blk; wm_pose_rest = blk ? 2 : 0; }
+                    }
+                    if (kb_duel) {                                            /* a multiplayer duel: players 2-4's layout */
+                        if (st[6] > 60) cz |= 1;                              /* LT held: the Force (Z) */
+                        if ((edge & 0x0200) && !back) mv_start(MV_GRAB, 0, 0);    /* RB: grab (C, then a shake) */
+                        if (x & 0x0004) b |= WB_LEFT;                         /* D-pad left / down: the Remote's */
+                        if (x & 0x0002) b |= WB_DOWN;
                     }
                     if (l2 && !tfu2_l2) TFU2_LOG(11);
                     tfu2_l2 = l2;
@@ -11359,6 +12462,12 @@ static uint16_t input_read(void)
                                                                                    easy to click while running, and every motion is on a button of its own */
                     if (now < c_until) cz |= 2;
                     if (edge & 0x0040) TFU2_LOG(12);                          /* L3: a marker in the report's press log only ("phantom push just now") */
+                    if (!grip && !kb_vpad) {                                  /* right stick up / down: the camera's up / down (rt_cam_pos) */
+                        const float fy = (ry > 7849 || ry < -7849) ? (float)ry / 32768.f : 0.f;
+                        if (fy != 0.f) cam_pitch_input(0.f, fy, (float)dt);
+                    }
+                    if (grip && kb_vpad && cam_grip_turn) b |= cam_grip_turn > 0 ? WB_PLUS : WB_MINUS;   /* the story's mouse: what you grip at
+                                                                                 the screen's side turns the camera */
                     if (!grip) {                                              /* right stick left / right: turn the camera (- and +, TFU2's look left / right) */
                         const int cam = rx < -12000 ? -1 : rx > 12000 ? 1 : 0;
                         if (cam < 0) b |= WB_MINUS;
@@ -11414,6 +12523,13 @@ static uint16_t input_read(void)
             }
             if (hit && !pad_logged) { wm_user_presses++; wm_last_user = tb_now(); wm_ulog_add(0xFFFF); }
             pad_logged = 0;
+            if (kb_vpad && kb_ptr) {                                          /* the story's keyboard, pointer on (Alt): the mouse is the pointer */
+                int pt[2];
+                if (in_cursor(pt, 1) && gx_pic_w > 0 && gx_pic_h > 0) {
+                    const float mx = (float)(pt[0] - gx_pic_x) / (float)gx_pic_w * 2.f - 1.f, my = (float)(pt[1] - gx_pic_y) / (float)gx_pic_h * 2.f - 1.f;
+                    if (mx >= -1.f && mx <= 1.f && my >= -1.f && my <= 1.f) { mouse_ptr = 1; wm_ptr_x = mx; wm_ptr_y = my; }
+                }
+            }
         }
     }
     {   /* a saber lock: each new press is one gesture */
@@ -11487,6 +12603,71 @@ static uint16_t input_read(void)
     lock_pad_ok = 0;
     if (sx < -0x60) sx = -0x60;  if (sx > 0x60) sx = 0x60;
     if (sy < -0x60) sy = -0x60;  if (sy > 0x60) sy = 0x60;
+    if (0 && kb_story && cam_yaw_mouse && (sx || sy)) {   /* (off: the keys go straight, as a controller's stick does - see
+                                                             cam_mouse_hold; turning them by the view's lead had the game see a
+                                                             direction that changed by a hair all the time: jitter, a diagonal) */           /* the story's mouse camera: the view is drawn ahead of the game's own
+                                                                 turn (it follows behind), so W A S D are turned by the difference - you
+                                                                 move the way you see, not the way the game's camera faces yet */
+        const float g = cam_game_yaw();
+        if (isfinite(g)) {
+            /* the game reads the keys a moment later, its camera turned on a little by then: where it will be (0.05 s on), and
+               the turn applied changed smoothly (about a tenth of a second) - each burst of the game's catching up had the
+               running character re-turning in little jerks */
+            static float o_s;
+            static uint64_t o_t;
+            const uint64_t tn = tb_now();
+            /* the way to run: the view's, eased over about a fifth of a second - he turns at his own speed with some momentum,
+               so quick wiggles of the mouse had him swinging past and back (native_camlog at 25.9-26.3 s: keys dead ahead, and
+               still 9 degrees one way, 7 the other); deliberate turns still arrive, a little softened */
+            static float mv_yaw;
+            static uint64_t mv_t;
+            {
+                /* and held still for small differences: the way to run stays exactly as it is while the view is within 0.1 rad
+                   (6 degrees) of it, and only then follows - at most 4 rad a second, eased in. The game has no animations for a
+                   direction that changes by a hair all the time (a mouse's tiny wobble had him stuttering); it gets a steady
+                   direction, changed now and then by a clear step it turns smoothly to. The view itself stays one to one. */
+                static int following;
+                const float dtm = mv_t ? (float)(tn - mv_t) / 60750000.f : 1.f;
+                mv_t = tn;
+                const float diff = cam_wrap(cam_yaw_want - mv_yaw);
+                if (dtm > 0.25f || dtm < 0.f) { mv_yaw = cam_yaw_want; following = 0; }   /* (just started running: the view's way) */
+                else {
+                    if (fabsf(diff) > 0.1f) following = 1;
+                    else if (fabsf(diff) < 0.02f) following = 0;
+                    if (following) {
+                        float stepm = diff * (dtm * 8.f > 1.f ? 1.f : dtm * 8.f);
+                        const float cap = 4.f * dtm;
+                        if (stepm > cap) stepm = cap; if (stepm < -cap) stepm = -cap;
+                        mv_yaw = cam_wrap(mv_yaw + stepm);
+                    }
+                }
+            }
+            const float o_now = cam_wrap(mv_yaw - (g + cam_g_vel * 0.05f));
+            float k = o_t ? (float)(tn - o_t) / 60750000.f * 30.f : 1.f;   /* (a thirtieth of a second: with small turns now reaching
+                                                             the character - the stick's dead middle allowed for below - the slower
+                                                             easing only made him weave behind the view; native_camlog at 21-27 s) */
+            if (k > 1.f || k < 0.f) k = 1.f;
+            o_t = tn;
+            o_s = cam_wrap(o_s + cam_wrap(o_now - o_s) * k);
+            const float o = o_s, c = cosf(o), sn = sinf(o);
+            const float x2 = (float)sx * c + (float)sy * sn, y2 = -(float)sx * sn + (float)sy * c;
+            sx = (int)lrintf(x2); sy = (int)lrintf(y2);
+        }
+    }
+    if (kb_duel && front) {                                   /* player 1's keyboard in a multiplayer duel: players 2-4's keys (these keys
+                                                                 do nothing else meanwhile, see kb_duel_key). Left click attack, Space jump,
+                                                                 W A S D, arrows and Esc: as before */
+        static int was;
+        const int now_k = (key_raw('E') ? 1 : 0) | (key_raw('G') ? 2 : 0), hit = now_k & ~was;
+        was = now_k;
+        if (hit & 1) mv_start(MV_PUSH, 0, 0);                 /* E: Force push */
+        else if (hit & 2) mv_start(MV_GRAB, 0, 0);            /* G: grab */
+        if (key_raw('Q')) { cz |= 1; if (tb_now() - nc_swing_t0 > 60750000u / 3) nc_swing_t0 = tb_now(); }   /* Q: lightning (Z held + shakes) */
+        if (key_raw('C')) cz |= 2;                            /* C: grip */
+        if (key_raw(0x11) || key_raw(0x02)) cz |= 1;          /* Ctrl / right click: the Force */
+        if (key_raw(0x10)) b |= WB_DOWN;                      /* Shift: Force Dash */
+        if (hit) { wm_user_presses++; wm_last_user = tb_now(); wm_ulog_add(0xFFFF); }
+    }
     mv_run(&cz);
     if (TFU2_PAD) {   /* TFU2: the stick goes where you push it over a tenth of a second, and to 90% of its way at most.
                          Jumping from the middle to the very edge in one step looked like a flick to the game
@@ -11504,9 +12685,36 @@ static uint16_t input_read(void)
         cx += tx > cx + step ? step : tx < cx - step ? -step : tx - cx;
         cy += ty > cy + step ? step : ty < cy - step ? -step : ty - cy;
         sx = (int)(cx < 0 ? cx - 0.5f : cx + 0.5f); sy = (int)(cy < 0 ? cy - 0.5f : cy + 0.5f);
+        if (kb_story && cam_yaw_mouse) {
+            /* the story's mouse camera: the keys' direction is turned by small angles (the view a little ahead of the game's
+               camera), but the game ignores a small push on either axis of the Nunchuk stick - native_camlog at 50-51 s: keys
+               turned 0.10 rad (about 10 of 96 sideways), and he ran exactly along the game's camera anyway, so slightly off
+               where you looked (the diagonal), and snapping in and out of that as the angle wobbled (the jitter). Each axis
+               starts past that dead middle (12), the rest spread over what is left. */
+            const float dz = 12.f, top = 86.f;
+            if (sx >= -1 && sx <= 1) sx = 0;              /* (a count of rounding: nothing) */
+            else { const float a = (float)(sx < 0 ? -sx : sx); sx = (sx < 0 ? -1 : 1) * (int)lrintf(dz + a * (top - dz) / top); }
+            if (sy >= -1 && sy <= 1) sy = 0;
+            else { const float a = (float)(sy < 0 ? -sy : sy); sy = (sy < 0 ? -1 : 1) * (int)lrintf(dz + a * (top - dz) / top); }
+        }
     }
     nc_x = (uint8_t)(0x80 + sx); nc_y = (uint8_t)(0x80 + sy); nc_cz = cz;
     wm_ptr_vis = mouse_ptr;
+    {   /* the launcher's "Wii Remote pointer: Hide" (native_pointer.txt "hide"): in play (a fight, not paused) the Remote points
+           away from the screen - no pointer drawn - except while gripping or aiming Mind Trick, which need it */
+        static int hide = -1;
+        if (hide < 0) {
+            char path[1100], w[16] = {0};
+            cfg_path(path, sizeof path, "native_pointer.txt");
+            FILE *f = fopen(path, "r");
+            if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
+            hide = strncmp(w, "show", 4) != 0;            /* (hidden unless the launcher says "show") */
+        }
+        const int gripping = (pad_slot >= 0 && lock_pad[7] > 80) || (kb_story && key_raw(0x02));
+        ptr_hide_play = hide && TFU2_PAD && in_fight && !game_paused;
+        if (ptr_hide_play && !gripping && tb_now() >= tfu2_aim_until) wm_ptr_vis = 0;
+        ptr_ring_hide = hide && TFU2_PAD && in_fight;     /* the ring: never, with the pointer hidden (auto aim does the aiming) */
+    }
     {   /* the help bar follows the way this screen is played */
         static uint64_t since;
         static int was;
@@ -12020,6 +13228,13 @@ static int hero_pos(int k, float p[3])
     }
     return p[0] != 0 || p[1] != 0 || p[2] != 0;
 }
+/* Is fighter k a duel player ("RFC_Player..." in the hero table)? Only in a multiplayer duel; in the story the game also
+   listens to Wii Remote 2 (Nunchuk shakes, A), so a bot there would play for player 1. */
+static int duel_player(int k)
+{
+    const uint32_t act = MEM_READ32(0x80605088u + 12u * (uint32_t)k + 4u);
+    return ram_ok(act, 0x48) && MEM_READ32(act + 0x08u) == 0x5246435Fu;   /* "RFC_" */
+}
 /* the nearest other fighter: its number, or -1; *dx, *dz: the way to it, flat */
 static int bot_foe(int me, const float at[3], float *dx, float *dz)
 {
@@ -12056,6 +13271,34 @@ static void mp_char_watch(void)                          /* into the window when
    cursors (x, y, 12 bytes each), +220 their panels (+A8 the pick: portrait, -1 none), +42C what is open. */
 static volatile uint32_t sel_scr;
 void rt_sel_screen(CPUContext *ctx) { sel_scr = ctx->r[3]; }
+/* 802E7280: the select screen moves its players' cursors (+280: x, y, 12 bytes each) by their sticks, speeding up the
+   longer one is held. A player on the keyboard and mouse gets its cursor put right where the mouse is instead (while
+   the mouse moved in the last 2 s) - on every page of the screen, the characters and what comes after Next. */
+void rt_sel_cursors(CPUContext *ctx)
+{
+    const uint32_t o = ctx->r[3];
+    sel_cur_at = host_us();
+    if (!qte_addr_ok(o) || (o & 3) || gx_pic_w <= 0 || gx_pic_h <= 0) return;
+    const float w = qte_f(MEM_READ32(0x8070AEE0u - 0x4E38u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E40u));   /* (as sel_cursor) */
+    const float h = qte_f(MEM_READ32(0x8070AEE0u - 0x4E34u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E3Cu));
+    if (!(w > 0 && h > 0)) return;
+    int k = -1, pt[2], ok = 0;
+    if (ply_dev[0] < 0 || ply_dev[0] == 5) { k = 0; ok = in_cursor(pt, 1); }   /* the keyboard and mouse are player 1 */
+    else for (int j = 1; j < 4; j++) if (ply_dev[j] == 5) { k = j; pt[0] = in_cur.kb_cli[0]; pt[1] = in_cur.kb_cli[1]; ok = in_cur.kb_cli_ok; }
+    if (k < 0 || !ok) return;
+    static int x_was = -99999, y_was;
+    static uint64_t moved_at;
+    const uint64_t now = host_us();
+    if (pt[0] != x_was || pt[1] != y_was) { x_was = pt[0]; y_was = pt[1]; moved_at = now; }
+    if (!moved_at || now - moved_at > 2000000) return;
+    float mx = (float)(pt[0] - gx_pic_x) / (float)gx_pic_w, my = (float)(pt[1] - gx_pic_y) / (float)gx_pic_h;
+    if (mx < 0 || mx > 1 || my < 0 || my > 1) return;
+    const float cx = mx * w, cy = my * h;
+    uint32_t bx, by;
+    memcpy(&bx, &cx, 4); memcpy(&by, &cy, 4);
+    MEM_WRITE32(o + 0x280 + 12u * (uint32_t)k, bx);
+    MEM_WRITE32(o + 0x284 + 12u * (uint32_t)k, by);
+}
 static int sel_ok(void) { return qte_addr_ok(sel_scr) && !(sel_scr & 3) && MEM_READ32(sel_scr + 0x12C) == 1; }
 static int sel_pick(int i)                                /* -2: can't be told now */
 {
@@ -12153,7 +13396,8 @@ static void bot_think(int i, uint64_t now)
                 if (fabsf(dy) >= 8) m->sy = -sel_stick(dy);
             }
         }
-    } else if (!in_fight) {                               /* other screens: hands off (A only on the character select) */
+    } else if (!in_fight || !duel_player(i)) {            /* other screens, and any fight but its own duel (the story): hands off -
+                                                             A only on the character select, fighting only as a duel player */
         wm_ptr_vis = 0;
         m->aim_t = 0; m->press_t = 0; m->picked = 0;
         m->sx = m->sy = 0;
@@ -12230,14 +13474,120 @@ static void bot_think(int i, uint64_t now)
     nc_cz = cz;
     nc_x = (uint8_t)(0x80 + m->sx); nc_y = (uint8_t)(0x80 + m->sy);
 }
+/* Players 2-4 in multiplayer: the controller and the keyboard and mouse side by side -
+     move: left stick / W A S D          jump: A / Space, Enter      attack: X / left click
+     Force push: B / E (Nunchuk shake)   lightning: Y / Q (Z held + shakes)
+     grab: RB / G (C held + a shake)     grip: RT / C (C held)       the Force: LT / right click, Ctrl (Z held)
+     Force Dash: LB / Shift (the Remote's down)
+     the Remote's cross: D-pad (up, left, right) / arrows            pause: Start / Esc
+   Jump is the Remote's B and attack its A, as player 1's controller sends them. In menus: A / Space / Enter / left
+   click select, B / Esc / Backspace / right click back, the D-pad or arrows; the mouse is the pointer. */
+static int human_seen[4];
+static void human_feed(int i, uint64_t now)
+{
+    const uint64_t T = 60750000u;
+    const int in_fight_ = in_fight && !game_paused;     /* (paused: the menu's controls) */
+    const int d = ply_dev[i];
+    static uint16_t was_x[4];
+    static uint64_t mv_at[4];                             /* a Force move under way: its start, and which (Z or C held, a shake) */
+    static int mv_c[4], mv_shook[4], kb_was[4];
+    uint8_t q[16] = {0};
+    if (d >= 0 && d < 6 && (in_cur.pads_ok >> d & 1)) memcpy(q, in_cur.pads[d], 16);
+    const uint16_t x = (uint16_t)(q[4] | q[5] << 8), edge = (uint16_t)(x & ~was_x[i]);
+    was_x[i] = x;
+    const int lx = (int16_t)(q[8] | q[9] << 8), ly = (int16_t)(q[10] | q[11] << 8);
+    uint16_t b = 0;
+    uint8_t cz = 0;
+    int sx = 0, sy = 0, block = 0;
+    if (d == 5) {                                         /* the keyboard and mouse */
+        const uint8_t *k = in_cur.kb_key;
+        static int mx_was[4], my_was[4];
+        if (in_cur.kb_cli_ok && gx_pic_w > 0 && gx_pic_h > 0) {
+            const float mx = (float)(in_cur.kb_cli[0] - gx_pic_x) / (float)gx_pic_w * 2.f - 1.f;
+            const float my = (float)(in_cur.kb_cli[1] - gx_pic_y) / (float)gx_pic_h * 2.f - 1.f;
+            if (in_cur.kb_cli[0] != mx_was[i] || in_cur.kb_cli[1] != my_was[i]) { mx_was[i] = in_cur.kb_cli[0]; my_was[i] = in_cur.kb_cli[1]; }
+            const int inside = mx >= -1.f && mx <= 1.f && my >= -1.f && my <= 1.f;
+            if (wm_ir_on) { wm_ptr_vis = inside; if (inside) { wm_ptr_x = mx; wm_ptr_y = my; } }   /* menus you point in (the select
+                                                                 screen's own cursor: put on the mouse by rt_sel_cursors) */
+            else wm_ptr_vis = 0;
+        } else wm_ptr_vis = 0;
+        if (k[0x26]) b |= WB_UP; if (k[0x28]) b |= WB_DOWN; if (k[0x25]) b |= WB_LEFT; if (k[0x27]) b |= WB_RIGHT;
+        if (k['W']) sy += 0x60; if (k['S']) sy -= 0x60; if (k['D']) sx += 0x60; if (k['A']) sx -= 0x60;
+        if (in_fight_) {
+            if (k[0x01]) b |= WB_A;                       /* left click: attack */
+            if (k[0x20] || k[0x0D]) b |= WB_B;            /* Space / Enter: jump */
+            if (k[0x1B]) b |= WB_PLUS;                    /* Esc: pause */
+            if (k[0x10]) b |= WB_DOWN;                    /* Shift: Force Dash */
+            if (k[0x11]) cz |= 1;                         /* Ctrl: the Force (Z) */
+            if (k['C']) cz |= 2;                          /* C: grip (C held) */
+            if (k['Q']) { cz |= 1; if (now - nc_swing_t0 > T / 3) nc_swing_t0 = now; }   /* Q: lightning (Z held + shakes) */
+            if (k[0x02]) cz |= 1;                         /* right click: the Force (Z held) */
+            const int now_k = (k['E'] ? 1 : 0) | (k['G'] ? 2 : 0), hit = now_k & ~kb_was[i];
+            kb_was[i] = now_k;
+            if (hit & 1) nc_swing_t0 = now;               /* E: Force push (a Nunchuk shake) */
+            if (!mv_at[i] && (hit & 2)) { mv_at[i] = now; mv_c[i] = 1; mv_shook[i] = 0; }   /* G: grab (C, then a shake) */
+        } else {
+            if (k[0x20] || k[0x0D] || k[0x01]) b |= WB_A;   /* Space / Enter / left click: select */
+            if (k[0x1B] || k[0x08] || k[0x02]) b |= WB_B;   /* Esc / Backspace / right click: back */
+            if (k[0x09]) b |= WB_PLUS;
+            kb_was[i] = 0;
+        }
+    } else {                                              /* a controller */
+        if (x & 0x0001) b |= WB_UP;
+        if (x & 0x0010) b |= WB_PLUS;
+        if (in_fight_) {
+            if (x & 0x0004) b |= WB_LEFT;                 /* D-pad left: the Remote's (Mind Trick) */
+            if (x & 0x0008) b |= WB_RIGHT;
+            if (x & 0x0100) b |= WB_DOWN;                 /* LB: Force Dash (the Remote's down) */
+            if (x & 0x0020) b |= WB_TWO;                  /* Back: the menu (the Wii's 2, as player 1's Back in play) */
+            if (x & 0x1000) b |= WB_B;                    /* A: jump (the Remote's B) */
+            if (x & 0x4000) b |= WB_A;                    /* X: attack (the Remote's A) */
+            if (edge & 0x2000) nc_swing_t0 = now;         /* B: Force push (a Nunchuk shake) */
+            if (x & 0x8000) { cz |= 1; if (now - nc_swing_t0 > T / 3) nc_swing_t0 = now; }   /* Y: lightning (Z held + shakes) */
+            if (q[7] > 80) cz |= 2;                       /* RT: grip (C held) */
+            if ((edge & 0x0200) && !mv_at[i]) { mv_at[i] = now; mv_c[i] = 1; mv_shook[i] = 0; }   /* RB: grab (C, then a shake) */
+            if (q[6] > 60) cz |= 1;                       /* LT held: the Force (Z held) */
+        } else {
+            if (x & 0x0002) b |= WB_DOWN; if (x & 0x0004) b |= WB_LEFT; if (x & 0x0008) b |= WB_RIGHT;
+            if (x & 0x0020) b |= WB_MINUS;
+            if (x & 0x1000) b |= WB_A;                    /* A: select */
+            if (x & 0x2000) b |= WB_B;                    /* B: back */
+        }
+        const int dz = 10000;                             /* (a little wider than player 1's: a resting stick mustn't walk) */
+        if (lx > dz || lx < -dz) sx = lx / 341;
+        if (ly > dz || ly < -dz) sy = ly / 341;
+    }
+    if (mv_at[i]) {                                       /* a Force move: Z or C held for 0.5 s, the shake 0.1 s in (as player 1's) */
+        if (now - mv_at[i] > T / 2) mv_at[i] = 0;
+        else {
+            cz |= mv_c[i] ? 2 : 1;
+            if (!mv_shook[i] && now - mv_at[i] >= T / 10) { nc_swing_t0 = now; mv_shook[i] = 1; }
+        }
+    }
+    if (!in_fight_) block = 0;
+    wm_pose_rest = block ? 2 : 0;                         /* block: the Remote on its side */
+    wm_pose_now = wm_pose_rest;
+    if (sx < -0x60) sx = -0x60; if (sx > 0x60) sx = 0x60;
+    if (sy < -0x60) sy = -0x60; if (sy > 0x60) sy = 0x60;
+    wm_buttons = b;
+    nc_cz = cz;
+    nc_x = (uint8_t)(0x80 + sx); nc_y = (uint8_t)(0x80 + sy);
+}
 static void bots_tick(uint64_t now)
 {
-    const int n = 1 + bots_want();
+    const int n = WM_DEVS;
     static uint64_t last;
     const int beat = now - last >= 60750000u / 100u;
     if (beat) last = now;
     for (int i = 1; i < n; i++) {
+        if (!wm_active(i)) continue;
+        const int human = ply_dev[i] >= 0;
         wm_cur = i;
+        if (human && !human_seen[i]) {                    /* a new player: its remote connects (a bot there makes way) */
+            human_seen[i] = 1;
+            ios_note("Controller: device %d is player %d", ply_dev[i], i + 1);
+            if (wm_scan && wm_state == 0 && !wm_when) wm_when = now + 60750000u / 2;
+        }
         wm_watch(now);
         if (wm_scan && wm_state == 0 && wm_when && now >= wm_when) { wm_connect(); bt_pump(); ipc_update(); }
         if (wm_state == 2 && (!wm_link_at || now >= wm_link_at) && !wm_open(1)) {
@@ -12248,7 +13598,7 @@ static void bots_tick(uint64_t now)
         }
         if (beat && wm_reporting && wm_open(1) && bt_acl_n <= 32) {
             BotMind *m = &bot_m[i];
-            bot_think(i, now);
+            if (human) human_feed(i, now); else bot_think(i, now);
             const uint32_t nc = (uint32_t)nc_x << 16 | (uint32_t)nc_y << 8 | nc_cz;
             if (wm_buttons != m->sent_b || nc != m->sent_nc || wm_swing_kind || now - nc_swing_t0 < 60750000u / 4 || wm_ptr_vis ||
                 (wm_cont && now >= wm_next_report)) {
@@ -12401,7 +13751,19 @@ static void wm_tick(uint64_t now)
     int auto_sx = 0, auto_sy = 0;
     static int test_presser = -1, test_sx, test_sy;                         /* NATIVE_TEST_PRESSER=1: test runs go to Multiplayer (below), not exploring */
     if (test_presser < 0) test_presser = getenv("NATIVE_TEST_PRESSER") != NULL;
-    if (!wm_user_presses && !test_presser && g_idle_since && now - g_idle_since > 3 * T && wm_reporting) {
+    /* (The presser that tries buttons by itself when nobody has pressed anything for 3 s - it found the way through the
+       menus while the port was being made - is off unless the launcher's Debug tab turns it on (native_autopress.txt
+       "on") or NATIVE_AUTO_PRESS is set: it plays for player 1, even into a game.) */
+    static int auto_press_on = -1;
+    if (auto_press_on < 0) {
+        char path[1100], w[8] = {0};
+        cfg_path(path, sizeof path, "native_autopress.txt");
+        FILE *f = fopen(path, "r");
+        if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
+        auto_press_on = getenv("NATIVE_AUTO_PRESS") != NULL || !strncmp(w, "on", 2);
+        if (auto_press_on) printf("Auto press: on (tries buttons by itself when nobody presses anything)\n");
+    }
+    if (auto_press_on && !wm_user_presses && !test_presser && g_idle_since && now - g_idle_since > 3 * T && wm_reporting) {
         int go = -3;
         if (now >= auto_next && (go = map_step(now, npt, ntries)) == -2) { auto_next = now + 2 * T / 5; goto auto_wait; }
         if (now >= auto_next) {
@@ -12644,7 +14006,7 @@ static uint32_t sysconf_find(const uint8_t *f, const char *name, int *type, uint
 static int dinf_add_remote(uint8_t *dinf)
 {
     int changed = 0;
-    const int nd = 1 + bots_want();
+    const int nd = WM_DEVS;                               /* all four paired: players 2-4 may join any time */
     for (int r = 0; r < nd; r++)
     for (int e = 0; e < 2; e++) {
         uint8_t want[6];
@@ -13921,6 +15283,17 @@ static void spd_write(const SpdRow *r)
     char t[400];
     spd_line(t, sizeof t, r);
     fputs(t, spd_file);
+    {   /* the game's own clock (for the Frame Rate setting): its total time (r13-20104, grows by each step), the step
+           now (r13-21100 ms, r13-21104 s), what the frame limiter asks (807086A8) and its lock (r13-29564) */
+        static double was_at = -1, was_game;
+        uint32_t gw = MEM_READ32(0x80706058u), sw = MEM_READ32(0x80705C70u), lw = MEM_READ32(0x807086A8u);
+        float game, step, lim;
+        memcpy(&game, &gw, 4); memcpy(&step, &sw, 4); memcpy(&lim, &lw, 4);
+        if (was_at >= 0 && r->at > was_at)
+            fprintf(spd_file, "           game clock: %.2f game seconds a second; step now %d ms (%.4f s); limiter asks %.0f a second, lock %u\n",
+                    (game - was_game) / (r->at - was_at), (int)MEM_READ32(0x80705C74u), step, lim, MEM_READ8(0x80703B64u));
+        was_at = r->at; was_game = game;
+    }
     if (r->tris > 15000) {                                /* a fight: also into native_fights.txt, which later runs don't empty */
         char path[1200];
         snprintf(path, sizeof path, "%s", g_report_path);
@@ -14001,7 +15374,7 @@ static unsigned long __stdcall spd_thread(void *arg)
         spd_sample();
         frz_check();
         if (n % 32 == 0) side_jobs();
-        if (n % 64 == 7 && (pad_slot < 0 || pad_slot == 4)) pad_look();
+        if (n % 64 == 7) pad_look();                      /* (every controller: players 2-4 too) */
         if ((double)tb_now() / 60750000.0 - spd_base.at >= 10) spd_close();
     }
     return 0;
@@ -14461,6 +15834,15 @@ static void rt_stop(const char *fmt, ...)
     if (wm_hangups)
         snprintf(hang, sizeof hang, " (last: reason %02X, %.1f s before the stop)", wm_hang_reason,
                  (double)(tb_now() - wm_hang_at) / 60750000.0);
+    {   /* who is which player (devices: 0-3 the Xbox-type slots, 4 PlayStation / Switch read directly, 5 keyboard and mouse) */
+        static const char *const dn[6] = {"Xbox-type slot 1", "Xbox-type slot 2", "Xbox-type slot 3", "Xbox-type slot 4", "PlayStation / Switch", "keyboard and mouse"};
+        out("Players: ");
+        for (int k = 0; k < 4; k++) out("%sP%d %s", k ? ", " : "", k + 1, ply_dev[k] >= 0 && ply_dev[k] < 6 ? dn[ply_dev[k]] : k && k <= bots_want() ? "duel bot" : k ? "-" : "nothing used yet");
+        out("; Xbox-type controllers plugged in:");
+        for (int d = 0; d < 4; d++) if (pad_x_mask >> d & 1) out(" slot %d", d + 1);
+        if (!pad_x_mask) out(" none");
+        out("; PlayStation / Switch read directly: %s\n", hid_there() ? "yes" : "no");
+    }
     out("Controller: %s, data channel %s, mode %02X%s, %llu reports sent, %llu output reports from the game,\n"
         "            add-on: %s, set-up: %s\n"
         "            channel openings refused by the game: %llu, times the controller started over: %llu%s\n"
@@ -15624,7 +17006,14 @@ int main(int argc, char **argv)
         const char *q = strstr(menu, "fps=");
         if (q) fps = q + 4;
     }
-    if (fps && fps[0] == '6' && fps[1] == '0') { vi_hz = 120; printf("Frame rate: 60 (experimental)\n"); }
+    /* Frame Rate 60: the game's own frame limiter (801F2710) is asked for 30 pictures a second (the float at 807086A8,
+       chosen at 80100068 while the "lock" byte is set; unlocked it asks 1024). Its step time is measured each picture
+       and kept between 1/60 and 1/30 s, so the game itself copes with 60: only that 30 becomes 60. The display stays
+       at 60 interrupts a second (the picture waits for one of them, so no more than 60). */
+    if (fps && fps[0] == '6' && fps[1] == '0') {
+        if (MEM_READ32(0x807086A8u) == 0x41F00000u) { MEM_WRITE32(0x807086A8u, 0x42700000u); printf("Frame rate: 60 (experimental)\n"); }
+        else printf("Frame rate: 60 asked for, but this isn't the game's limiter as known: left at 30\n");
+    }
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
     if (res && sscanf(res, "%dx%d", &res_w, &res_h) == 2 && res_w >= 320 && res_h >= 240 && res_w <= 7680 && res_h <= 4320) {
         if (!shape_mode) shape_mode = res_w * 3 >= res_h * 4 + res_h / 2 ? 2 : 1;   /* (16:9 or 4:3, as the resolution is) */
