@@ -3,11 +3,15 @@
 Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0). Each release raises the last number
 (0.1.1, 0.1.2 ...); the middle one goes up only for a big step (0.2.0).
 
-## Next (not released yet)
+## 0.1.3
 
-- No more stop when the game reaches new code: it runs that code at once in a small PowerPC interpreter and
-  goes on, with no restart from the start. The address is saved as before, and the launcher builds it in as C
-  when you close the game, so it runs at full speed next time. The report lists what the interpreter ran.
+**For other launchers and front ends**
+- "TFU2PC.exe --build" only builds the game: no window, no questions, progress as text, exit code 0 when it is ready.
+- "TFU2PC.exe --play" now stays open until the game is closed, so a launcher knows when you stop playing. If it is
+  stopped, the game stops too.
+- launcher.json in the repository describes all of this.
+
+The game itself is unchanged.
 
 ## 0.1.2
 
@@ -36,7 +40,7 @@ Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0)
 
 **Install**
 - Nothing to install any more: the exe carries the Zig C compiler (MIT licence, ZIG_LICENSE.txt) and unpacks it once
-  into TFU2PC_update\zig. "winget install zig.zig" isn't needed. The exe is about 85 MB now.
+  into TFU2PC_update\zig. The exe is about 85 MB now.
 
 **Not checked yet**
 - Whether every arena is open on the arena page.

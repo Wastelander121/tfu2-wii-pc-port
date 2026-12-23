@@ -9,7 +9,7 @@ HOW TO INSTALL: you only need TFU2PC.exe and your own copy of the game.
    Extract Entire Disc. You get a folder with sys\main.dol and files\ in it.
 3. Put TFU2PC.exe in that folder (or next to it, if the folder is called DATA) and double-click it. The launcher
    window opens: press LAUNCH (or START on a controller).
-4. Nothing else to install: the exe brings its own C compiler (Zig) and unpacks it the first time.
+4. Nothing else to install.
    Then TFU2PC.exe translates the game's code into PC code and builds TFU2Native.exe. That takes a few minutes the
    first time; afterwards it starts in seconds.
 
