@@ -6524,15 +6524,26 @@ static void gx_threads_init(void)
    one starts as soon as the helpers finish the current one, and a frame lasts 16.7 ms. Only when the current
    one needs clearly longer than that is the next picture not worth recording. */
 static int gx_no_room(void) { return gx_draw_last > host_us() - gx_frame_t0 + 14000; }
+static unsigned long long gx_thin_left_out;              /* (for the report) pictures with the scene left out, not shown */
 static void gx_dispatch(int x0, int y0, int w, int h)    /* a finished picture: draw it, let it wait, or drop it */
 {
     GxFrame *f = &gx_fr[gx_rec];
     gx_tc_epoch++;                                        /* also after a dropped picture: the next one's textures may be new */
     f->sx = x0; f->sy = y0; f->sw = w; f->sh = h;
+    /* In play TFU2 now and then sends a picture with only its frame around it and no scene (25 jobs instead of 5 000 - 11 000:
+       the screen cleared, the screen copies, the final copy), or with only part of it (2 700 of 11 300) - shown, it is a
+       black flash, or a floor or a wall missing. Such a picture is left out: the one before stays on the screen. At most two
+       in a row (a real change of scene, a loading screen, goes through). */
+    static int last_nj, thin_run;
+    const int thin = !gx_drop && last_nj > 4000 && f->nj < last_nj / 3 && thin_run < 2;
+    if (thin) { thin_run++; gx_thin_left_out++; }
+    else if (!gx_drop) { thin_run = 0; last_nj = f->nj; }   /* (a picture not even recorded - no room - says nothing: it was
+                                                             counted as one with its scene left out, and two of those let the
+                                                             next real one through, a black frame) */
     gx_take_lock();
     int full = gx_busy && gx_ready >= 0;
     int drop_next;
-    if (!gx_drop && !full) {
+    if (!gx_drop && !full && !thin) {
         if (gx_busy) gx_ready = gx_rec; else gx_start(gx_rec);
         for (int i = 0; i < 3; i++) if (i != gx_ready && i != gx_ren) { gx_rec = i; break; }
         drop_next = gx_ready >= 0 && gx_no_room();
@@ -6636,7 +6647,12 @@ static void gx_tri(const GxVert *a, const GxVert *b, const GxVert *c)
     if (G.cull == 3) return;
     gx_tris++;
     shape_tris[shape_now]++;
-    const int planes = xf_reg[5] & 1 ? 1 : 3;             /* the game can switch the two distance limits off */
+    /* the nearest distance always cuts: XF register 1005's bit 0 only turns off the chip's counting of what it cut (as the
+       Dolphin emulator has it), not the cutting itself. Left uncut, a point just behind the camera went to the far edge of
+       the picture (cut at w = 0.00001): TFU2's lightsaber glow, drawn with that bit set, became a white wedge across the
+       screen whenever the glow reached past the camera (native_flashframes: 42 triangles near the blade, one picture
+       1 494 x 2 695 pixels). The farthest distance stays off with the bit, as before. */
+    const int planes = xf_reg[5] & 1 ? 2 : 3;
     const GxVert *in[3] = {a, b, c};
     int all = 7, any = 0;
     for (int i = 0; i < 3; i++) {
@@ -16444,6 +16460,13 @@ static void deliver(CPUContext *ctx, int exc)
     if (!handler || !c || !rt_has_function(handler)) return;
     if (!g_irqs++) out("  cpu: first interrupt goes to the game's handler %08X\n", handler);
     ctx_store(ctx, c);
+    /* The interrupted thread's floating-point registers are now kept in its state block, and that copy is the one that
+       counts: what the handler does with them afterwards is not that thread's. Left as their owner, they were stored
+       again over it when the handler switched to another thread (a picture finished wakes the drawing thread) - with
+       the handler's values in them. The interrupted thread then went on with wrong numbers in its saved registers
+       (f14-f31 of the functions below it): now and then a point of the saber glow far off (the white wedge), the
+       character or the level flickering. On the Wii the handler runs with the FPU off, so the thread's own stay. */
+    g_fpu_owner = 0;
     MEM_WRITE32(c + OSC_SRR0, vec);
     MEM_WRITE32(c + OSC_SRR1, ctx->msr);
     MEM_WRITE16(c + OSC_STATE, MEM_READ16(c + OSC_STATE) | 2);   /* saved by an interrupt */
@@ -17078,11 +17101,12 @@ static void rt_stop(const char *fmt, ...)
         double lit; unsigned ncol;
         gx_picture_stats(&lit, &ncol);
         out("Picture: %llu triangles, %llu pixels drawn, %llu pictures shown%s, %llu skipped to keep full speed;\n"
-            "         drawing took %.1f ms per picture (%d helper threads)\n",
+            "         drawing took %.1f ms per picture (%d helper threads)\n"
+            "         pictures the game sent without its scene, left out (the one before shown instead): %llu\n",
             gx_tris, gx_pixels, gx_presents, gx_hwnd ? " in the window" : "", gx_skipped,
-            gx_presents ? (double)gx_render_us / 1000.0 / (double)gx_presents : 0.0, gx_nw);
+            gx_presents ? (double)gx_render_us / 1000.0 / (double)gx_presents : 0.0, gx_nw, gx_thin_left_out);
         out("         cut at the nearest or farthest distance: %llu triangles; very wide ones cut to size: %llu; distance limits %s\n",
-            gx_cut_near, gx_cut_wide, xf_reg[5] & 1 ? "switched off by the game" : "on");
+            gx_cut_near, gx_cut_wide, xf_reg[5] & 1 ? "the farthest switched off by the game" : "on");
         out("         last picture %dx%d: %.0f%% not black, %u different colours (saved as native_screen.bmp)\n",
             gx_shown_w, gx_shown_h, lit, ncol);
         out("         texture formats used:");
