@@ -8,6 +8,7 @@ Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0)
 Mostly by Wastelander121 (pull request 3).
 
 **Game**
+- The help bar shows the fight controls in a fight. It could keep showing the menu's buttons there.
 - New code no longer stops the game: it runs at once, and is built in when you close the game. (by Wastelander121)
 - Fewer short freezes: the report isn't written any more while you play. (by Wastelander121)
 - The health and Force bars no longer show up as a big rectangle. (by Wastelander121)
