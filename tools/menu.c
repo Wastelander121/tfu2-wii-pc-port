@@ -529,7 +529,7 @@ static void load_settings(void)
     caminv_sel = read_text(L"native_camera.txt", b, sizeof b) && strstr(b, "invert=on") != NULL;
     kbcam_off = strstr(b, "kbcam=off") != NULL;
     padcam_off = strstr(b, "padcam=off") != NULL;
-    ptrhide_sel = read_text(L"native_pointer.txt", b, sizeof b) && !strncmp(b, "hide", 4);
+    ptrhide_sel = !(read_text(L"native_pointer.txt", b, sizeof b) && !strncmp(b, "show", 4));   /* hidden unless chosen otherwise */
     if (read_text(L"native_overlay.txt", b, sizeof b)) {
         ov_fps = !strstr(b, "fps=hide"); ov_cpu = !strstr(b, "cpu=hide"); ov_gpu = !strstr(b, "gpu=hide");
     }

@@ -8012,7 +8012,9 @@ static WmDev wm_dev[WM_DEVS] = {[0 ... WM_DEVS - 1] = {.wm_cid = {0x0040, 0x0041
 static _Thread_local int wm_cur;                          /* 0 = player 1 */
 static int bots_n = -1;                                   /* duel bots wanted (native_bots.txt); -1 = not read yet */
 /* Players. Player 1 is whatever is used first - a controller's button, or a key or click in the game window - and
-   only it moves player 1 (sticks and triggers don't count: a resting or drifting one must not take it). The others
+   only it moves player 1 (sticks and triggers don't count: a resting or drifting one must not take it). While nobody
+   else has joined, player 1 may change between the keyboard and a controller at any time: whichever is pressed next
+   (but not from one controller to another). A controller gone for 2 s gives player 1 up: the next one used takes it. The others
    join whenever they like: a controller with Back + Start together, the keyboard and mouse with left click + Space
    together - each becomes the next free player 2-4, its own Wii Remote 2-4 connecting then (a duel bot there makes
    way). Devices: 0-3 the Xbox-type slots, 4 the PlayStation / Switch controller read directly, 5 the keyboard and
@@ -10148,6 +10150,12 @@ static void in_ask(InSnap *o)
             memcpy(kb_was, o->key, 256); kb_seen = 1;
         } else { memset(kb_was, 0, sizeof kb_was); kb_seen = 0; }
         const int kb_combo = o->front == 2 && o->key[0x01] && o->key[0x20];   /* left click + Space */
+        static uint64_t p1_gone;                          /* since when player 1's controller has been missing */
+        const int p1_was = ply_dev[0];
+        if (p1_was < 0 || p1_was > 4 || (ok >> p1_was & 1)) p1_gone = 0;
+        else if (!p1_gone) p1_gone = hu;
+        else if (hu - p1_gone > 2000000) { ply_dev[0] = -1; p1_gone = 0; }   /* unplugged or its battery empty: free again */
+        const int alone = ply_dev[1] < 0 && ply_dev[2] < 0 && ply_dev[3] < 0;
         for (int d = 0; d < 5; d++) {
             if (!(ok >> d & 1)) { x_was[d] = 0; calm_since[d] = 0; continue; }
             const uint8_t *q = o->pads[d];
@@ -10161,6 +10169,7 @@ static void in_ask(InSnap *o)
             for (int k = 0; k < 4; k++) if (ply_dev[k] == d) mine = k;
             if (mine < 0) {
                 if (combo) { sb_at[d] = 0; for (int k = 1; k < 4; k++) if (ply_dev[k] < 0) { ply_dev[k] = d; break; } }   /* joins */
+                else if (alone && ply_dev[0] == 5) { if (press & ~0x0030) ply_dev[0] = d; }   /* from the keyboard to this controller */
                 else if (ply_dev[0] < 0) {
                     if (press & ~0x0030) ply_dev[0] = d;          /* the first button pressed: player 1 */
                     else if (press) sb_at[d] = hu;                /* Start or Back alone: wait a moment, it may become the join */
@@ -10173,6 +10182,8 @@ static void in_ask(InSnap *o)
         int kb = ply_dev[0] == 5 ? 0 : -1;
         for (int k = 1; k < 4; k++) if (ply_dev[k] == 5) kb = k;
         if (kb < 0 && kb_combo && !kb_combo_was) { kb_at = 0; for (int k = 1; k < 4; k++) if (ply_dev[k] < 0) { ply_dev[k] = 5; kb = k; break; } }
+        else if (alone && kb < 0 && ply_dev[0] >= 0 && ply_dev[0] < 5 && kb_edge_other) { ply_dev[0] = 5; kb = 0; }   /* from the controller
+                                                             to the keyboard: a key (left click or Space alone is not enough) */
         else if (ply_dev[0] < 0 && kb < 0) {
             if (kb_edge_other) { ply_dev[0] = 5; kb = 0; }   /* a key or button besides left click and Space */
             else if (kb_edge) kb_at = hu;
@@ -12697,7 +12708,7 @@ static uint16_t input_read_(void)
             cfg_path(path, sizeof path, "native_pointer.txt");
             FILE *f = fopen(path, "r");
             if (f) { if (!fgets(w, sizeof w, f)) w[0] = 0; fclose(f); }
-            hide = !strncmp(w, "hide", 4);
+            hide = strncmp(w, "show", 4) != 0;            /* (hidden unless the launcher says "show") */
         }
         const int gripping = (pad_slot >= 0 && lock_pad[7] > 80) || (kb_story && key_raw(0x02));
         ptr_hide_play = hide && TFU2_PAD && in_fight && !game_paused;
