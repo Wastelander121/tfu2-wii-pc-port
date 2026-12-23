@@ -16,7 +16,7 @@
 
 # TFU2 Wii PC Port
 
-Play the Wii version of **Star Wars: The Force Unleashed II** as a native Windows program. No emulator, no Wii Remote, no waving at the TV. It's a work in progress: it's playable, but not every part has been played through yet.
+Play the Wii version of **Star Wars: The Force Unleashed II** as a native Windows program. You don't need an emulator or a Wii Remote. It's a work in progress: it's playable, but not every part has been played through yet.
 
 > [!IMPORTANT]
 > **You need your own copy of the game.** No game files are included, and none will ever be provided.
@@ -27,7 +27,7 @@ Play the Wii version of **Star Wars: The Force Unleashed II** as a native Window
 2. **Put [TFU2PC.exe](https://github.com/philippberk3l-ops/tfu2-wii-pc-port/releases/latest) in that folder**, the one with `sys\main.dol` in it.
 3. **Double-click it and press LAUNCH** (or START on a controller).
 
-The first start builds the game on your PC. That takes about 10 minutes or more, so it's a good time for a snack. After that it starts in seconds.
+The first start builds the game on your PC. That takes about 10 minutes or more. After that it starts in seconds.
 
 | You need | |
 |---|---|
@@ -38,9 +38,9 @@ The first start builds the game on your PC. That takes about 10 minutes or more,
 
 ## What you get
 
-- **Proper controls.** Keyboard and mouse, or an Xbox, PlayStation or Switch controller, with a button for each Force power.
-- **Someone to fight.** Up to three duel bots join your multiplayer matches and pick their own characters.
-- **Everyone's invited.** All eight multiplayer characters are open from the start. Your saves aren't changed.
+- **Controls.** Keyboard and mouse, or an Xbox, PlayStation or Switch controller, with a button for each Force power.
+- **Duel bots.** Up to three duel bots join your multiplayer matches and pick their own characters.
+- **Characters unlocked.** All eight multiplayer characters are open from the start. Your saves aren't changed.
 - **Working saves and movies.**
 - **Sharper pictures**, if you like: [make an HD texture pack](#good-to-know) from your own copy.
 
@@ -76,7 +76,7 @@ Switch controllers use the buttons in the same places. On the keyboard, move wit
 
 Still stuck? [Open an issue](https://github.com/philippberk3l-ops/tfu2-wii-pc-port/issues) and add `native_report.txt` from the game's folder. Please never attach game files.
 
-One thing nobody has checked yet: whether every arena is open on the arena page. If you find out, tell us!
+One thing nobody has checked yet: whether every arena is open on the arena page. If you know, please open an issue.
 
 ## Good to know
 
@@ -93,7 +93,7 @@ Set the number (none to 3) in the launcher's Settings. They pick random characte
 1. Make the folder `TFU2PC_textures\dump` next to the game and play. Every picture the game shows is saved there once.
 2. Get [`hdpack.py`](tools/hdpack.py) from this repository. It needs Python and NumPy (`python -m pip install numpy`).
 3. Run `python tools\hdpack.py <the game's folder>`. It makes the pictures 4 times as big (at most 1024 pixels a side) and puts them in `TFU2PC_textures`, where the game uses them instead of its own. It leaves out video frames and pictures you made yourself. Run it again after playing more: only new pictures are made.
-4. Changed your mind? `python tools\hdpack.py <the game's folder> --remove` takes out only the pictures it made.
+4. To undo it, `python tools\hdpack.py <the game's folder> --remove` takes out only the pictures it made.
 
 It uses Real-ESRGAN (`realesrgan-ncnn-vulkan`, on the graphics card) when it finds it, and otherwise Lanczos with a light sharpening.
 
