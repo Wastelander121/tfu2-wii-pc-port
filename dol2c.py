@@ -11719,6 +11719,27 @@ void rt_cam_pos(CPUContext *ctx)
     const float fx = cam_f(act + 0x3Cu), fy = cam_f(act + 0x40u), fz = cam_f(act + 0x44u);   /* the player's feet */
     if (!isfinite(px) || !isfinite(pitch) || !isfinite(yaw) || !isfinite(fx) || !isfinite(fy) || !isfinite(fz)) return;
     const float h = sqrtf((fx - px) * (fx - px) + (fz - pz) * (fz - pz)), cp = cosf(pitch);
+    {
+        /* A cutscene shot: the game's camera isn't its follow camera behind the player. The follow camera looks at him: its
+           line passes over his feet (within 2.5 units to the side, between 2 below and 10 above them), in front, 2 to 40 units
+           away. A shot near him that doesn't (some cutscenes run while his own update still does, so the rest didn't catch
+           them, and the debounce kept ours on for the first seconds of others) is the game's, at once; ours comes back once
+           the game's camera has been following him again for a third of a second, where the game had it. */
+        static uint64_t follow_since;
+        static int scripted;
+        const uint64_t now = tb_now();
+        const float sy_ = sinf(yaw), cy_ = cosf(yaw), vx = fx - px, vz = fz - pz;
+        const float along = vx * sy_ + vz * cy_, side = fabsf(vx * cy_ - vz * sy_);
+        const float line_y = cp > 0.05f ? py - sinf(pitch) / cp * along : py;
+        const int follows = along > 2.f && along < 40.f && side < 2.5f && line_y > fy - 2.f && line_y < fy + 10.f;
+        if (!follows) { follow_since = 0; scripted = 1; }
+        else if (!follow_since) follow_since = now;
+        if (scripted && follow_since && now - follow_since > 60750000u / 3) {
+            scripted = 0;
+            cam_yaw_mouse = 0; cam_pitch_add = NAN;           /* (from where the game's camera is now) */
+        }
+        if (scripted) { cam_shown_ok = 0; return; }
+    }
     const int own = cam_yaw_mouse && !(cam_gripping && host_us() - cam_grip_us < 150000);   /* the mouse's camera: our own, nothing
                                                              taken from the game's (below) */
     if ((own ? h > 60.f : (h < 1.f || h > 60.f || cp < 0.2f))) { return; }   /* (not
@@ -11829,16 +11850,22 @@ void rt_cam_pos(CPUContext *ctx)
         else { float k = 4.f * dt; if (k > 1.f) k = 1.f; col_d += (d - col_d) * k; }   /* ... out gently */
         t2 = col_d;
     }
+    /* the camera is never below the player's feet: the lowest it may be is a little above them (the feet as they are now, or
+       as followed, eased, whichever is higher - going up a slope or onto a bridge the eased ones are behind, lower). Looking up,
+       it comes in closer first; if that isn't enough it is raised. (Before, the game's own camera was used when there was no
+       room - and on some bridges it went through the floor.) */
+    const float floor_y = (own && cam_feet_y_shown > fy ? cam_feet_y_shown : fy) + 0.6f;
     if (s2 < 0.f) {                                        /* looking up: the camera goes down - not into the floor */
-        const float room = qy - (fy + 0.6f);
-        if (room < 0.f) { return; }
-        if (t2 * -s2 > room) t2 = room / -s2;
+        const float room = qy - floor_y;
+        if (room > 0.f && t2 * -s2 > room) t2 = room / -s2;
         if (t2 < 1.5f) t2 = 1.5f;
     }
+    float cam_y = qy + s2 * t2;
+    if (cam_y < floor_y) cam_y = floor_y;
     cam_saved_view = view;
     for (int i = 0; i < 5; i++) cam_saved[i] = MEM_READ32(view + 4u + 4u * (uint32_t)i);
     cam_w(view + 4u, qx - sinf(yaw2) * c2 * t2);
-    cam_w(view + 8u, qy + s2 * t2);
+    cam_w(view + 8u, cam_y);
     cam_w(view + 12u, qz - cosf(yaw2) * c2 * t2);
     cam_w(view + 16u, p2);
     cam_w(view + 20u, yaw2);
