@@ -64,6 +64,7 @@ static int page;                          /* 0 play, 1 settings, 2 controls */
 static int tab;                           /* controls: 0 moves, 1 strikes, 2 saber lock, 3 menus */
 static int stab;                          /* settings: 0 General, 1 Graphics, 2 Debug */
 static int ov_fps = 1, ov_cpu = 1, ov_gpu = 1;   /* Debug: what F3 shows in the game (native_overlay.txt) */
+static int autopress_sel;                       /* Debug: the presser that tries buttons by itself (native_autopress.txt) */
 /* Render Resolution: the size the game is drawn in (the graphics card draws in steps of 640 x 480 at least as big,
    and the window opens at this size). 16:9 ones first, then 4:3, up to 4K. */
 static const struct { short w, h; } RES[] = {
@@ -90,7 +91,7 @@ enum { B_NPLAY, B_NSET, B_NCTL, B_NREL, B_MIN, B_CLOSE,
        B_GPU0, B_GPU1, B_GPU2, B_WIN, B_FULL, B_SH0, B_SH1, B_SH2, B_UN1, B_UN0, B_BOT0, B_BOT1, B_BOT2, B_BOT3,
        B_LOGO0, B_LOGO1, B_HELP0, B_HELP1, B_DBG0, B_DBG1,
        B_STAB0, B_STAB1, B_LOC, B_RES, B_MENU0, B_MENU1, B_FPS30, B_FPS60, B_STRAP0, B_STRAP1,
-       B_STAB2, B_OFPS0, B_OFPS1, B_OCPU0, B_OCPU1, B_OGPU0, B_OGPU1,
+       B_STAB2, B_OFPS0, B_OFPS1, B_OCPU0, B_OCPU1, B_OGPU0, B_OGPU1, B_AUTO0, B_AUTO1,
        B_TAB0, B_TAB1, B_TAB2, B_TAB3, B_RESET, B_N };
 #define LSD 1
 #define TFU 2
@@ -124,6 +125,7 @@ static const struct { int x, y, w, h, page, only, st; } box[B_N] = {
     {MX, 260, 100, 40, 1, 0, 3}, {MX + 112, 260, 100, 40, 1, 0, 3},                /* Debug (F3 in the game): frame rate show / hide */
     {MX, 346, 100, 40, 1, 0, 3}, {MX + 112, 346, 100, 40, 1, 0, 3},                /*   CPU use */
     {MX, 432, 100, 40, 1, 0, 3}, {MX + 112, 432, 100, 40, 1, 0, 3},                /*   GPU use */
+    {MX + 330, 260, 100, 40, 1, TFU, 3}, {MX + 442, 260, 100, 40, 1, TFU, 3},      /* Debug: auto press on / off */
     {MX, 100, 160, 34, 2, LSD}, {MX + 168, 100, 160, 34, 2, LSD}, {MX + 336, 100, 160, 34, 2, LSD}, {MX + 504, 100, 160, 34, 2, LSD},
     {MX, 510, 210, 34, 2, LSD},
 };
@@ -344,6 +346,15 @@ static void write_overlay(void)
     write_text(L"native_overlay.txt", t);
 }
 
+static void write_autopress(int on)
+{
+    char t[600];
+    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: on = when nobody has pressed anything for 3 seconds, the game presses buttons\n"
+             "by itself (as player 1) and replays the way through the menus it learned - for testing; off = never (normal play).\n",
+             on ? "on" : "off", G_TITLE);
+    write_text(L"native_autopress.txt", t);
+}
+
 static void write_help(int hide)
 {
     char t[400];
@@ -379,6 +390,7 @@ static void load_settings(void)
     help_sel = read_text(L"native_help.txt", b, sizeof b) && !strncmp(b, "hide", 4);
     strap_sel = read_text(L"native_strap.txt", b, sizeof b) && !strncmp(b, "skip", 4);
     debug_sel = read_text(L"native_debug.txt", b, sizeof b) && !strncmp(b, "on", 2);
+    autopress_sel = read_text(L"native_autopress.txt", b, sizeof b) && !strncmp(b, "on", 2);
     if (read_text(L"native_overlay.txt", b, sizeof b)) {
         ov_fps = !strstr(b, "fps=hide"); ov_cpu = !strstr(b, "cpu=hide"); ov_gpu = !strstr(b, "gpu=hide");
     }
@@ -882,6 +894,7 @@ static void click(int b)
     case B_OFPS0: case B_OFPS1: ov_fps = b == B_OFPS0; write_overlay(); break;
     case B_OCPU0: case B_OCPU1: ov_cpu = b == B_OCPU0; write_overlay(); break;
     case B_OGPU0: case B_OGPU1: ov_gpu = b == B_OGPU0; write_overlay(); break;
+    case B_AUTO0: case B_AUTO1: autopress_sel = b == B_AUTO0; write_autopress(autopress_sel); break;
     case B_LOC: choose_folder(); break;
     case B_WIN: full_sel = 0; save_menu(); break;
     case B_FULL: full_sel = 1; save_menu(); break;
@@ -1133,6 +1146,13 @@ static void page_settings(HDC dc)
         ONE(MX, 408, L"GPU utilisation", 14, 600, MID);
         button(dc, B_OGPU0, L"Show", ov_gpu, 15);
         button(dc, B_OGPU1, L"Hide", !ov_gpu, 15);
+        if (THIS_GAME == TFU) {
+            ONE(MX + 330, 236, L"Auto press  (testing)", 14, 600, MID);
+            button(dc, B_AUTO0, L"On", autopress_sel, 15);
+            button(dc, B_AUTO1, L"Off", !autopress_sel, 15);
+            text(dc, MX + 330, 306, 330, 40, autopress_sel ? L"On: with nobody pressing anything, the game plays itself through the menus." :
+                 L"Off: the game only does what you press.", 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
+        }
         text(dc, MX, 494, 640, 44, !ov_fps && !ov_cpu && !ov_gpu ? L"All three hidden: F3 does nothing in the game." :
              L"It shows in the top left corner of the picture. CPU and GPU give the whole PC's use, and the game's share in brackets.",
              12, 400, DIM, DT_LEFT | DT_WORDBREAK);
