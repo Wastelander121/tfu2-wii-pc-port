@@ -64,7 +64,9 @@ static int page;                          /* 0 play, 1 settings, 2 controls */
 static int tab;                           /* controls: 0 moves, 1 strikes, 2 saber lock, 3 menus */
 static int stab;                          /* settings: 0 General, 1 Graphics, 2 Debug */
 static int ov_fps = 1, ov_cpu = 1, ov_gpu = 1;   /* Debug: what F3 shows in the game (native_overlay.txt) */
-static int autopress_sel;                       /* Debug: the presser that tries buttons by itself (native_autopress.txt) */
+static int autopress_sel;
+static int ptrhide_sel;                         /* General (TFU2): no Wii Remote pointer in play (native_pointer.txt) */
+static int caminv_sel;                          /* General (TFU2): the story camera's up / down inverted (native_camera.txt) */                       /* Debug: the presser that tries buttons by itself (native_autopress.txt) */
 /* Render Resolution: the size the game is drawn in (the graphics card draws in steps of 640 x 480 at least as big,
    and the window opens at this size). 16:9 ones first, then 4:3, up to 4K. */
 static const struct { short w, h; } RES[] = {
@@ -92,6 +94,7 @@ enum { B_NPLAY, B_NSET, B_NCTL, B_NREL, B_MIN, B_CLOSE,
        B_LOGO0, B_LOGO1, B_HELP0, B_HELP1, B_DBG0, B_DBG1,
        B_STAB0, B_STAB1, B_LOC, B_RES, B_MENU0, B_MENU1, B_FPS30, B_FPS60, B_STRAP0, B_STRAP1,
        B_STAB2, B_OFPS0, B_OFPS1, B_OCPU0, B_OCPU1, B_OGPU0, B_OGPU1, B_AUTO0, B_AUTO1,
+       B_CAM0, B_CAM1, B_PTR0, B_PTR1,
        B_TAB0, B_TAB1, B_TAB2, B_TAB3, B_RESET, B_N };
 #define LSD 1
 #define TFU 2
@@ -126,6 +129,8 @@ static const struct { int x, y, w, h, page, only, st; } box[B_N] = {
     {MX, 346, 100, 40, 1, 0, 3}, {MX + 112, 346, 100, 40, 1, 0, 3},                /*   CPU use */
     {MX, 432, 100, 40, 1, 0, 3}, {MX + 112, 432, 100, 40, 1, 0, 3},                /*   GPU use */
     {MX + 330, 260, 100, 40, 1, TFU, 3}, {MX + 442, 260, 100, 40, 1, TFU, 3},      /* Debug: auto press on / off */
+    {MX + 330, 432, 100, 40, 1, TFU, 1}, {MX + 442, 432, 100, 40, 1, TFU, 1},      /* General: the story camera's up / down: normal / inverted */
+    {MX + 500, 518, 100, 40, 1, TFU, 1}, {MX + 612, 518, 100, 40, 1, TFU, 1},      /* General: the Wii Remote's pointer in play: show / hide */
     {MX, 100, 160, 34, 2, LSD}, {MX + 168, 100, 160, 34, 2, LSD}, {MX + 336, 100, 160, 34, 2, LSD}, {MX + 504, 100, 160, 34, 2, LSD},
     {MX, 510, 210, 34, 2, LSD},
 };
@@ -346,6 +351,22 @@ static void write_overlay(void)
     write_text(L"native_overlay.txt", t);
 }
 
+static void write_pointer(int hide)
+{
+    char t[500];
+    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: hide = while you play (not in menus), the Wii Remote's pointer isn't drawn,\n"
+             "except while you grip something with the Force or aim Mind Trick; show = as the game draws it.\n", hide ? "hide" : "show", G_TITLE);
+    write_text(L"native_pointer.txt", t);
+}
+
+static void write_camera(int inv)
+{
+    char t[500];
+    snprintf(t, sizeof t, "invert=%s\n\nThis file belongs to %ls: the story camera's up and down. off = mouse up or the right stick up\n"
+             "looks up; on = they look down (as a flight stick).\n", inv ? "on" : "off", G_TITLE);
+    write_text(L"native_camera.txt", t);
+}
+
 static void write_autopress(int on)
 {
     char t[600];
@@ -391,6 +412,8 @@ static void load_settings(void)
     strap_sel = read_text(L"native_strap.txt", b, sizeof b) && !strncmp(b, "skip", 4);
     debug_sel = read_text(L"native_debug.txt", b, sizeof b) && !strncmp(b, "on", 2);
     autopress_sel = read_text(L"native_autopress.txt", b, sizeof b) && !strncmp(b, "on", 2);
+    caminv_sel = read_text(L"native_camera.txt", b, sizeof b) && strstr(b, "invert=on") != NULL;
+    ptrhide_sel = read_text(L"native_pointer.txt", b, sizeof b) && !strncmp(b, "hide", 4);
     if (read_text(L"native_overlay.txt", b, sizeof b)) {
         ov_fps = !strstr(b, "fps=hide"); ov_cpu = !strstr(b, "cpu=hide"); ov_gpu = !strstr(b, "gpu=hide");
     }
@@ -895,6 +918,8 @@ static void click(int b)
     case B_OCPU0: case B_OCPU1: ov_cpu = b == B_OCPU0; write_overlay(); break;
     case B_OGPU0: case B_OGPU1: ov_gpu = b == B_OGPU0; write_overlay(); break;
     case B_AUTO0: case B_AUTO1: autopress_sel = b == B_AUTO0; write_autopress(autopress_sel); break;
+    case B_CAM0: case B_CAM1: caminv_sel = b == B_CAM1; write_camera(caminv_sel); break;
+    case B_PTR0: case B_PTR1: ptrhide_sel = b == B_PTR1; write_pointer(ptrhide_sel); break;
     case B_LOC: choose_folder(); break;
     case B_WIN: full_sel = 0; save_menu(); break;
     case B_FULL: full_sel = 1; save_menu(); break;
@@ -1177,7 +1202,13 @@ static void page_settings(HDC dc)
             LABEL(MX, 408, L"Wii strap screen at the start");
             button(dc, B_STRAP0, L"Show", !strap_sel, 15);
             button(dc, B_STRAP1, L"Skip", strap_sel, 15);
-            ONE(MX, 494, L"Duel bots in multiplayer  (experimental: the PC plays Wii Remotes 2 to 4)", 14, 600, MID);
+            LABEL(MX + 330, 408, L"Camera up / down");
+            button(dc, B_CAM0, L"Normal", !caminv_sel, 15);
+            button(dc, B_CAM1, L"Inverted", caminv_sel, 15);
+            LABEL(MX + 500, 494, L"Wii pointer while playing");
+            button(dc, B_PTR0, L"Show", !ptrhide_sel, 15);
+            button(dc, B_PTR1, L"Hide", ptrhide_sel, 15);
+            ONE(MX, 494, L"Duel bots in multiplayer  (experimental)", 14, 600, MID);
             static const wchar_t *n[4] = {L"None", L"1", L"2", L"3"};
             for (int i = 0; i < 4; i++) button(dc, B_BOT0 + i, n[i], bots_sel == i, 15);
         }
