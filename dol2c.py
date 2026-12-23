@@ -1099,11 +1099,14 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x80076C50: "rt_hud_qte_icon",
              0x800A6570: "rt_move_event",
              0x800B22E0: "rt_mind_event",   # the player's input events: action 33 pressed is Mind Trick (the Wii's D-pad Left)
+             0x802E7280: "rt_sel_cursors",    # the multiplayer select screen (r3) moves its players' cursors (each picture, every page)
              0x802E81E0: "rt_sel_screen",     # the multiplayer select screen (r3) looks up which characters are open
              0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
+             0x802EE660: "rt_pause_set", 0x8033F860: "rt_pause_set",   # the pause screen (story / multiplayer) pauses (r4 1) or
+                                              # resumes (r4 0) the game: meanwhile the controls are the menu's
              0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
              0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
-QTE_SIGN = ((0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
+QTE_SIGN = ((0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
 QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0)      # the runtime may answer these itself: 1 = the game's function is left out
@@ -1483,6 +1486,8 @@ void rt_dbg_print(CPUContext *ctx);                              /* the game's d
 void rt_hud_qte_icon(CPUContext *ctx);                           /* the HUD shows a quick-time motion */
 void rt_move_event(CPUContext *ctx);
 void rt_sel_screen(CPUContext *ctx);                             /* the multiplayer select screen */
+void rt_sel_cursors(CPUContext *ctx);
+void rt_pause_set(CPUContext *ctx);                              /* the pause screen pauses / resumes the game */                            /* ... moves its cursors: a mouse player's goes where the mouse is */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
 void rt_mind_event(CPUContext *ctx);                             /* the player's input events: Mind Trick (action 33) */
 int rt_strap_make(CPUContext *ctx);                              /* the Wii strap screen is made: 1 = left out (native_strap.txt "skip") */
@@ -9875,7 +9880,7 @@ static float pad_px, pad_py;
 /* Asking Windows about keys, the mouse and the controller can take 20-30 ms while the window is
    being painted. So a thread of its own asks, 125 times a second, and the game's thread takes the newest
    answer. Without that thread (tests) the game's thread asks itself. */
-typedef struct { uint8_t key[256], pad[16], pads[6][16]; int front, cur_ok, cli_ok, cur[2], cli[2], slot, pads_ok, kb_cli[2], kb_cli_ok; } InSnap;   /* front: 1 the console, 2 the game window */
+typedef struct { uint8_t key[256], pad[16], pads[6][16], kb_key[256]; int front, cur_ok, cli_ok, cur[2], cli[2], slot, pads_ok, kb_cli[2], kb_cli_ok; } InSnap;   /* front: 1 the console, 2 the game window */
 static InSnap in_snap[4], in_cur;                         /* 4 places in turn, so the one being read is never written */
 static int in_newest = -1;
 static int in_rumble, in_rumble_slot = -1;                /* what the game wants the controller to do */
@@ -9955,6 +9960,8 @@ static void in_ask(InSnap *o)
         (void)s0; (void)s1;
         static uint16_t x_was[5];
         static uint64_t sb_at[5];                         /* Start or Back alone pressed first: player 1 only if no join follows */
+        static uint64_t calm_since[5];                    /* since when its buttons have all been up (a press counts only after 0.5 s
+                                                             of that: Steam's controllers send stray buttons as they appear) */
         static uint8_t kb_was[256];
         static int kb_combo_was, kb_seen;
         int kb_edge = 0, kb_edge_other = 0;
@@ -9965,10 +9972,14 @@ static void in_ask(InSnap *o)
         } else { memset(kb_was, 0, sizeof kb_was); kb_seen = 0; }
         const int kb_combo = o->front == 2 && o->key[0x01] && o->key[0x20];   /* left click + Space */
         for (int d = 0; d < 5; d++) {
-            if (!(ok >> d & 1)) { x_was[d] = 0; continue; }
+            if (!(ok >> d & 1)) { x_was[d] = 0; calm_since[d] = 0; continue; }
             const uint8_t *q = o->pads[d];
-            const uint16_t x = (uint16_t)(q[4] | q[5] << 8), press = (uint16_t)(x & ~x_was[d]);
-            const int combo = (x & 0x0030) == 0x0030 && (x_was[d] & 0x0030) != 0x0030;   /* Back + Start, just now */
+            const uint16_t x = (uint16_t)(q[4] | q[5] << 8);
+            static int hold_ok[5];                        /* this hold of buttons began after a calm half second */
+            if (!x) { if (!calm_since[d]) calm_since[d] = hu; hold_ok[d] = 0; }
+            else if (!x_was[d]) { hold_ok[d] = calm_since[d] && hu - calm_since[d] >= 500000; calm_since[d] = 0; }
+            const uint16_t press = hold_ok[d] ? (uint16_t)(x & ~x_was[d]) : 0;
+            const int combo = hold_ok[d] && (x & 0x0030) == 0x0030 && (x_was[d] & 0x0030) != 0x0030;   /* Back + Start, just now */
             int mine = -1;
             for (int k = 0; k < 4; k++) if (ply_dev[k] == d) mine = k;
             if (mine < 0) {
@@ -9991,7 +10002,8 @@ static void in_ask(InSnap *o)
             else if (kb_at && hu - kb_at > 250000 && !kb_combo) { ply_dev[0] = 5; kb = 0; kb_at = 0; }
         }
         kb_combo_was = kb_combo;
-        if (kb > 0) { o->kb_cli[0] = o->cli[0]; o->kb_cli[1] = o->cli[1]; o->kb_cli_ok = o->cli_ok && o->front == 2; }   /* its mouse: that player's */
+        if (kb > 0) { o->kb_cli[0] = o->cli[0]; o->kb_cli[1] = o->cli[1]; o->kb_cli_ok = o->cli_ok && o->front == 2; memcpy(o->kb_key, o->key, 256); }   /* its
+                                                                  mouse and keys: that player's */
         if (kb > 0 || (kb < 0 && ply_dev[0] >= 0)) { memset(o->key, 0, sizeof o->key); o->cur_ok = o->cli_ok = 0; }   /* the keyboard and mouse
                                                                   are another player, or player 1 is a controller: they don't move player 1 */
     }
@@ -10027,7 +10039,15 @@ static unsigned long __stdcall in_thread(void *arg)
 }
 static int in_on(void) { return __atomic_load_n(&in_newest, __ATOMIC_ACQUIRE) >= 0; }
 static void in_take(void) { int n = __atomic_load_n(&in_newest, __ATOMIC_ACQUIRE); if (n >= 0) in_cur = in_snap[n]; }
-static int key(int vk) { return in_on() ? in_cur.key[vk & 255] : key_ask(vk); }
+static int key_raw(int vk) { return in_on() ? in_cur.key[vk & 255] : key_ask(vk); }
+static int kb_duel;                                        /* player 1 in a multiplayer duel (input_read): these keys are the duel layout's */
+static int kb_duel_key(int vk)
+{
+    switch (vk & 255) { case 'Q': case 'E': case 'G': case 'C': case 'X': case 'T': case 'R': case 'F': case 'V': case 'Z':
+                        case 0x10: case 0x11: case 0xA0: case 0xA1: case 0xA2: case 0xA3: case 0x02: case 0x09: return 1; }
+    return 0;
+}
+static int key(int vk) { return kb_duel && kb_duel_key(vk) ? 0 : key_raw(vk); }
 static int held(int a) { return (bind[a].k1 && key(bind[a].k1)) || (bind[a].k2 && key(bind[a].k2)); }
 static int bound(int vk) { for (int a = 0; a < C_N; a++) if (bind[a].k1 == vk || bind[a].k2 == vk) return 1; return 0; }
 static int alias(int vk) { return !bound(vk) && key(vk); }   /* a second key that always worked, unless you gave it something else */
@@ -11332,7 +11352,39 @@ static uint8_t seen_end[0x00600000u >> 5];                /* g_seen at the secon
 static unsigned raw_n;
 static uint32_t raw_last = 0xFFFFFFFFu;
 static int lock_pad_ok;
+static int sel_cursor(int i, float *x, float *y);
+static int sel_stick(float d);
+static volatile uint64_t sel_cur_at;                       /* host_us: the select screen last moved its cursors (rt_sel_cursors) */
+static int duel_player(int k);
+static uint16_t input_read_(void);
+/* The game paused: its pause screen is up (story: 802EE660, multiplayer: 8033F860 - both set the screen's +364 and tell
+   the game object to stop or run, unless its +27016 says otherwise). Meanwhile every player has the menu's controls:
+   A / Space select, B / Back / Esc back (resume), the D-pad and arrows move the choice. (The game's clock runs on
+   while paused, so it can't tell.) */
+static volatile int game_paused;
+void rt_pause_set(CPUContext *ctx)
+{
+    int p = ctx->r[4] != 0;
+    if (p) { const uint32_t g = MEM_READ32(ctx->r[13] - 18404u); if (!qte_addr_ok(g) || MEM_READ32(g + 27016u) != 0) p = 0; }
+    if (p != game_paused) { game_paused = p; ios_note("Controller: the game %s", p ? "is paused (its pause screen)" : "runs again"); }
+}
+static void pause_look(void)
+{
+    static uint64_t out_at;
+    const uint64_t now = tb_now();
+    if (in_fight) out_at = 0;
+    else if (!out_at) out_at = now;
+    else if (game_paused && now - out_at > 60750000u * 2) game_paused = 0;   /* (quit to a menu: the pause screen closed without saying) */
+}
 static uint16_t input_read(void)
+{
+    pause_look();
+    kb_duel = TFU2_PAD && in_fight && !game_paused && !wm_ir_on && duel_player(0);
+    const uint16_t b = input_read_();
+    kb_duel = 0;
+    return b;
+}
+static uint16_t input_read_(void)
 {
     bind_load();
     input_help();
@@ -11345,7 +11397,7 @@ static uint16_t input_read(void)
     in_take();
     fight_look();
     nc_strong = TFU2_PAD;
-    const int front = in_front(), fight = in_fight && !wm_ir_on;
+    const int front = in_front(), fight = in_fight && !wm_ir_on && !game_paused;   /* (paused: its menu) */
     pc_fight = fight;
     if (front) {
         if (front == 2 && gx_pic_w > 0) {   /* the mouse is the pointer */
@@ -11366,7 +11418,13 @@ static uint16_t input_read(void)
             static uint64_t click_t;
             if (click && !click_was) click_t = tb_now();
             if (!fight) { if (click) b |= WB_A; if ((key(0x02) && !pad_in_use) || (click && !wm_ir_on && tb_now() - click_t > 60750000u * 2 / 5)) b |= WB_B; }   /* left click = A (held: A and B), right click = B */
-            else {                                                        /* in a fight: left click = strike, right click = block */
+            else if (TFU2_PAD) {                                          /* TFU2 in a fight: left click = the saber attack (the Remote's A,
+                                                                 as a controller's X; a swing did nothing), right click = B (jump) -
+                                                                 in a multiplayer duel nothing: there Space jumps */
+                if (click && !locked) b |= WB_A;
+                if (click && !click_was) { wm_user_presses++; wm_last_user = tb_now(); wm_ulog_add(0xFFFF); }
+                if (key(0x02) && !duel_player(0)) b |= WB_B;
+            } else {                                                      /* in a fight: left click = strike, right click = block */
                 if (click && !click_was && !locked) {
                     int now_at = (hn + 15) & 15, then = hn > 15 ? hn & 15 : 0, dx = hx[now_at] - hx[then], dy = hy[now_at] - hy[then];
                     int ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
@@ -11396,8 +11454,11 @@ static uint16_t input_read(void)
                 if (kp_on) { mouse_ptr = 1; wm_ptr_x = kp_x; wm_ptr_y = kp_y; }
             } else {
                 kp_on = 0;
-                sx += ax * 0x60; sy -= ay * 0x60;
-                if (!fight) { if (ax < 0) b |= WB_LEFT; if (ax > 0) b |= WB_RIGHT; if (ay > 0) b |= WB_DOWN; if (ay < 0) b |= WB_UP; }
+                /* a menu: the Remote's cross only (the stick too moved the choice: every press went two steps); the
+                   multiplayer select screen, whose cursor the stick moves: the stick only; a fight: the stick */
+                const int sel_up = sel_cur_at && host_us() - sel_cur_at < 500000;
+                if (fight || sel_up) { sx += ax * 0x60; sy -= ay * 0x60; }
+                else { if (ax < 0) b |= WB_LEFT; if (ax > 0) b |= WB_RIGHT; if (ay > 0) b |= WB_DOWN; if (ay < 0) b |= WB_UP; }
             }
         }
         if (alias('J')) b |= WB_LEFT; if (alias('L')) b |= WB_RIGHT;    /* I J K L: always the remote's own cross */
@@ -11405,7 +11466,7 @@ static uint16_t input_read(void)
         if (held(C_OK)) {                                             /* Enter / Space = A; held in a menu: A and B together ("press A + B") */
             uint64_t tn = tb_now();
             if (!ok_t) ok_t = tn;
-            b |= WB_A;
+            b |= TFU2_PAD && fight && duel_player(0) ? WB_B : WB_A;   /* (TFU2, a multiplayer duel: jump - the Remote's B) */
             if (!fight && !wm_ir_on && tn - ok_t > 60750000u * 2 / 5) b |= WB_B;
         } else ok_t = 0;
         {   /* like other PC games: Esc pauses a fight (elsewhere it goes back) */
@@ -11512,7 +11573,8 @@ static uint16_t input_read(void)
                3D scene get the menu layout (A = A, B = B), or A would jump (Wii B = back) and B push there */
             const int tfu2_live = !TFU2_PAD || tb_now() - pw_last_ask < 60750000u * 3 / 2;   /* (1.5 s: half a second switched to the menu
                                                                                  layout while you stood still in play) */
-            const int pad_play = in_fight && (TFU2_PAD || !wm_ir_on) && tfu2_live;
+            const int pad_play = in_fight && !game_paused && (TFU2_PAD || !wm_ir_on) && (tfu2_live || kb_duel);   /* (a multiplayer duel: always the play
+                                                                 layout - the game's power checks don't run there, so tfu2_live stays 0) */
             if (pad_play) pad_play_s_add();
             const int menu_ptr = wm_ir_on && !(TFU2_PAD && pad_play);       /* a menu you point in: the D-pad moves the pointer (with Back: the remote's own cross) */
             if (!menu_ptr || (x & 0x0020)) {
@@ -11626,7 +11688,8 @@ static uint16_t input_read(void)
                 if (x & 0x0010) b |= WB_PLUS;                                 /* Start: + everywhere. Never the Wii's 1: in TFU2 it starts a Force
                                                                                  power, and some controllers report Start by themselves when the
                                                                                  left stick moves (native_report showed it: "1" with nobody pressing) */
-                if ((x & 0x0020) && !pad_play) b |= TFU2_PAD ? WB_B : WB_TWO;  /* Create / Back: 2 (in play: on a tap, below). TFU2's menus: B,
+                if ((x & 0x0020) && !pad_play) b |= TFU2_PAD && !(in_fight && !game_paused && duel_player(0)) ? WB_B : WB_TWO;   /* (a multiplayer
+                                                                                 duel: 2, the menu - B would jump) */  /* Create / Back: 2 (in play: on a tap, below). TFU2's menus: B,
                                                                                  "back" as the screen says (its 2 acts in some menus) */
                 const int dbg_combo = dbg_menus > 0 && (x & 0x0030) == 0x0030;   /* Back + Start together: the Wii's 1, the developer menu
                                                                                  (only with the launcher's "Debug menu: On", native_debug.txt);
@@ -11650,7 +11713,7 @@ static uint16_t input_read(void)
                        Remote's: down Force Dash, left Mind Trick, up Force Vision. */
                     /* LT: block, and with it the combo powers: LT + B Repulse, LT + X Saber Throw, LT + Y Mind Trick.
                        While LT is held, B, X and Y do only those (no Push, attack or Lightning). */
-                    const int l2 = st[6] > 30, r2 = st[7] > 80, back = (x & 0x0020) != 0;
+                    const int l2 = st[6] > 30 && !kb_duel, r2 = st[7] > 80, back = (x & 0x0020) != 0;   /* (a duel: LT is the Force, below) */
                     static uint64_t rep_at, left_until, left_from, push_until;
                     const uint64_t shake = T * 2 / 5 + T / 20;        /* a Nunchuk shake, and a little more: Z or A stay held that long */
                     if ((x & 0x1000)) b |= WB_B;                              /* A / Cross: jump (B) */
@@ -11675,6 +11738,12 @@ static uint16_t input_read(void)
                     {
                         const int blk = l2 && !combo_busy;                    /* LT / L2: block = the Remote held on its side (let go while a combo runs) */
                         if (blk != tfu2_block) { tfu2_block = blk; wm_pose_rest = blk ? 2 : 0; }
+                    }
+                    if (kb_duel) {                                            /* a multiplayer duel: players 2-4's layout */
+                        if (st[6] > 60) cz |= 1;                              /* LT held: the Force (Z) */
+                        if ((edge & 0x0200) && !back) mv_start(MV_GRAB, 0, 0);    /* RB: grab (C, then a shake) */
+                        if (x & 0x0004) b |= WB_LEFT;                         /* D-pad left / down: the Remote's */
+                        if (x & 0x0002) b |= WB_DOWN;
                     }
                     if (l2 && !tfu2_l2) TFU2_LOG(11);
                     tfu2_l2 = l2;
@@ -11870,6 +11939,20 @@ static uint16_t input_read(void)
     lock_pad_ok = 0;
     if (sx < -0x60) sx = -0x60;  if (sx > 0x60) sx = 0x60;
     if (sy < -0x60) sy = -0x60;  if (sy > 0x60) sy = 0x60;
+    if (kb_duel && front) {                                   /* player 1's keyboard in a multiplayer duel: players 2-4's keys (these keys
+                                                                 do nothing else meanwhile, see kb_duel_key). Left click attack, Space jump,
+                                                                 W A S D, arrows and Esc: as before */
+        static int was;
+        const int now_k = (key_raw('E') ? 1 : 0) | (key_raw('G') ? 2 : 0), hit = now_k & ~was;
+        was = now_k;
+        if (hit & 1) mv_start(MV_PUSH, 0, 0);                 /* E: Force push */
+        else if (hit & 2) mv_start(MV_GRAB, 0, 0);            /* G: grab */
+        if (key_raw('Q')) { cz |= 1; if (tb_now() - nc_swing_t0 > 60750000u / 3) nc_swing_t0 = tb_now(); }   /* Q: lightning (Z held + shakes) */
+        if (key_raw('C')) cz |= 2;                            /* C: grip */
+        if (key_raw(0x11) || key_raw(0x02)) cz |= 1;          /* Ctrl / right click: the Force */
+        if (key_raw(0x10)) b |= WB_DOWN;                      /* Shift: Force Dash */
+        if (hit) { wm_user_presses++; wm_last_user = tb_now(); wm_ulog_add(0xFFFF); }
+    }
     mv_run(&cz);
     if (TFU2_PAD) {   /* TFU2: the stick goes where you push it over a tenth of a second, and to 90% of its way at most.
                          Jumping from the middle to the very edge in one step looked like a flick to the game
@@ -12446,6 +12529,34 @@ static void mp_char_watch(void)                          /* into the window when
    cursors (x, y, 12 bytes each), +220 their panels (+A8 the pick: portrait, -1 none), +42C what is open. */
 static volatile uint32_t sel_scr;
 void rt_sel_screen(CPUContext *ctx) { sel_scr = ctx->r[3]; }
+/* 802E7280: the select screen moves its players' cursors (+280: x, y, 12 bytes each) by their sticks, speeding up the
+   longer one is held. A player on the keyboard and mouse gets its cursor put right where the mouse is instead (while
+   the mouse moved in the last 2 s) - on every page of the screen, the characters and what comes after Next. */
+void rt_sel_cursors(CPUContext *ctx)
+{
+    const uint32_t o = ctx->r[3];
+    sel_cur_at = host_us();
+    if (!qte_addr_ok(o) || (o & 3) || gx_pic_w <= 0 || gx_pic_h <= 0) return;
+    const float w = qte_f(MEM_READ32(0x8070AEE0u - 0x4E38u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E40u));   /* (as sel_cursor) */
+    const float h = qte_f(MEM_READ32(0x8070AEE0u - 0x4E34u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E3Cu));
+    if (!(w > 0 && h > 0)) return;
+    int k = -1, pt[2], ok = 0;
+    if (ply_dev[0] < 0 || ply_dev[0] == 5) { k = 0; ok = in_cursor(pt, 1); }   /* the keyboard and mouse are player 1 */
+    else for (int j = 1; j < 4; j++) if (ply_dev[j] == 5) { k = j; pt[0] = in_cur.kb_cli[0]; pt[1] = in_cur.kb_cli[1]; ok = in_cur.kb_cli_ok; }
+    if (k < 0 || !ok) return;
+    static int x_was = -99999, y_was;
+    static uint64_t moved_at;
+    const uint64_t now = host_us();
+    if (pt[0] != x_was || pt[1] != y_was) { x_was = pt[0]; y_was = pt[1]; moved_at = now; }
+    if (!moved_at || now - moved_at > 2000000) return;
+    float mx = (float)(pt[0] - gx_pic_x) / (float)gx_pic_w, my = (float)(pt[1] - gx_pic_y) / (float)gx_pic_h;
+    if (mx < 0 || mx > 1 || my < 0 || my > 1) return;
+    const float cx = mx * w, cy = my * h;
+    uint32_t bx, by;
+    memcpy(&bx, &cx, 4); memcpy(&by, &cy, 4);
+    MEM_WRITE32(o + 0x280 + 12u * (uint32_t)k, bx);
+    MEM_WRITE32(o + 0x284 + 12u * (uint32_t)k, by);
+}
 static int sel_ok(void) { return qte_addr_ok(sel_scr) && !(sel_scr & 3) && MEM_READ32(sel_scr + 0x12C) == 1; }
 static int sel_pick(int i)                                /* -2: can't be told now */
 {
@@ -12621,14 +12732,23 @@ static void bot_think(int i, uint64_t now)
     nc_cz = cz;
     nc_x = (uint8_t)(0x80 + m->sx); nc_y = (uint8_t)(0x80 + m->sy);
 }
-/* Players 2-4 on a controller (or the keyboard and mouse made one, see in_ask): the duel's own controls, as the bots use them (Remote + Nunchuk). Left stick: move
-   (the Nunchuk's stick; in menus it also moves the cursor), D-pad: the Remote's cross, A: select / jump (in a fight),
-   X: attack, B: back / Force push (in a fight: a Nunchuk shake), Y: lightning, LT / L2: block, Start: +, Back: -. */
+/* Players 2-4 in multiplayer: the controller and the keyboard and mouse side by side -
+     move: left stick / W A S D          jump: A / Space, Enter      attack: X / left click
+     Force push: B / E (Nunchuk shake)   lightning: Y / Q (Z held + shakes)
+     grab: RB / G (C held + a shake)     grip: RT / C (C held)       the Force: LT / right click, Ctrl (Z held)
+     Force Dash: LB / Shift (the Remote's down)
+     the Remote's cross: D-pad (up, left, right) / arrows            pause: Start / Esc
+   Jump is the Remote's B and attack its A, as player 1's controller sends them. In menus: A / Space / Enter / left
+   click select, B / Esc / Backspace / right click back, the D-pad or arrows; the mouse is the pointer. */
 static int human_seen[4];
 static void human_feed(int i, uint64_t now)
 {
+    const uint64_t T = 60750000u;
+    const int in_fight_ = in_fight && !game_paused;     /* (paused: the menu's controls) */
     const int d = ply_dev[i];
     static uint16_t was_x[4];
+    static uint64_t mv_at[4];                             /* a Force move under way: its start, and which (Z or C held, a shake) */
+    static int mv_c[4], mv_shook[4], kb_was[4];
     uint8_t q[16] = {0};
     if (d >= 0 && d < 6 && (in_cur.pads_ok >> d & 1)) memcpy(q, in_cur.pads[d], 16);
     const uint16_t x = (uint16_t)(q[4] | q[5] << 8), edge = (uint16_t)(x & ~was_x[i]);
@@ -12636,47 +12756,77 @@ static void human_feed(int i, uint64_t now)
     const int lx = (int16_t)(q[8] | q[9] << 8), ly = (int16_t)(q[10] | q[11] << 8);
     uint16_t b = 0;
     uint8_t cz = 0;
-    if (x & 0x0001) b |= WB_UP;   if (x & 0x0002) b |= WB_DOWN;
-    if (x & 0x0004) b |= WB_LEFT; if (x & 0x0008) b |= WB_RIGHT;
-    if (x & 0x0010) b |= WB_PLUS; if (x & 0x0020) b |= WB_MINUS;
-    int sx = 0, sy = 0;
-    if (d == 5) {                                         /* the keyboard and mouse: the mouse is this player's pointer */
+    int sx = 0, sy = 0, block = 0;
+    if (d == 5) {                                         /* the keyboard and mouse */
+        const uint8_t *k = in_cur.kb_key;
         static int mx_was[4], my_was[4];
-        static uint64_t moved_at[4];
         if (in_cur.kb_cli_ok && gx_pic_w > 0 && gx_pic_h > 0) {
             const float mx = (float)(in_cur.kb_cli[0] - gx_pic_x) / (float)gx_pic_w * 2.f - 1.f;
             const float my = (float)(in_cur.kb_cli[1] - gx_pic_y) / (float)gx_pic_h * 2.f - 1.f;
-            if (in_cur.kb_cli[0] != mx_was[i] || in_cur.kb_cli[1] != my_was[i]) { mx_was[i] = in_cur.kb_cli[0]; my_was[i] = in_cur.kb_cli[1]; moved_at[i] = now; }
+            if (in_cur.kb_cli[0] != mx_was[i] || in_cur.kb_cli[1] != my_was[i]) { mx_was[i] = in_cur.kb_cli[0]; my_was[i] = in_cur.kb_cli[1]; }
             const int inside = mx >= -1.f && mx <= 1.f && my >= -1.f && my <= 1.f;
-            float cx, cy;
-            if (wm_ir_on) { wm_ptr_vis = inside; if (inside) { wm_ptr_x = mx; wm_ptr_y = my; } }   /* menus you point in */
-            else if (!in_fight && inside && moved_at[i] && now - moved_at[i] < 60750000u * 2 && sel_cursor(i, &cx, &cy)) {
-                /* the character select's own cursor (moved by the stick): steered to where the mouse is */
-                const float dx = (mx + 1.f) * 320.f - cx, dy = (my + 1.f) * 240.f - cy;
-                if (fabsf(dx) >= 8) sx = sel_stick(dx);
-                if (fabsf(dy) >= 8) sy = -sel_stick(dy);
-                wm_ptr_vis = 0;
-            } else wm_ptr_vis = 0;
+            if (wm_ir_on) { wm_ptr_vis = inside; if (inside) { wm_ptr_x = mx; wm_ptr_y = my; } }   /* menus you point in (the select
+                                                                 screen's own cursor: put on the mouse by rt_sel_cursors) */
+            else wm_ptr_vis = 0;
         } else wm_ptr_vis = 0;
-        if (!in_fight) {                                  /* in menus: left click selects, right click goes back */
-            if (x & 0x4000) b |= WB_A;
-            if (q[6] > 60) b |= WB_B;
+        if (k[0x26]) b |= WB_UP; if (k[0x28]) b |= WB_DOWN; if (k[0x25]) b |= WB_LEFT; if (k[0x27]) b |= WB_RIGHT;
+        if (k['W']) sy += 0x60; if (k['S']) sy -= 0x60; if (k['D']) sx += 0x60; if (k['A']) sx -= 0x60;
+        if (in_fight_) {
+            if (k[0x01]) b |= WB_A;                       /* left click: attack */
+            if (k[0x20] || k[0x0D]) b |= WB_B;            /* Space / Enter: jump */
+            if (k[0x1B]) b |= WB_PLUS;                    /* Esc: pause */
+            if (k[0x10]) b |= WB_DOWN;                    /* Shift: Force Dash */
+            if (k[0x11]) cz |= 1;                         /* Ctrl: the Force (Z) */
+            if (k['C']) cz |= 2;                          /* C: grip (C held) */
+            if (k['Q']) { cz |= 1; if (now - nc_swing_t0 > T / 3) nc_swing_t0 = now; }   /* Q: lightning (Z held + shakes) */
+            if (k[0x02]) cz |= 1;                         /* right click: the Force (Z held) */
+            const int now_k = (k['E'] ? 1 : 0) | (k['G'] ? 2 : 0), hit = now_k & ~kb_was[i];
+            kb_was[i] = now_k;
+            if (hit & 1) nc_swing_t0 = now;               /* E: Force push (a Nunchuk shake) */
+            if (!mv_at[i] && (hit & 2)) { mv_at[i] = now; mv_c[i] = 1; mv_shook[i] = 0; }   /* G: grab (C, then a shake) */
+        } else {
+            if (k[0x20] || k[0x0D] || k[0x01]) b |= WB_A;   /* Space / Enter / left click: select */
+            if (k[0x1B] || k[0x08] || k[0x02]) b |= WB_B;   /* Esc / Backspace / right click: back */
+            if (k[0x09]) b |= WB_PLUS;
+            kb_was[i] = 0;
+        }
+    } else {                                              /* a controller */
+        if (x & 0x0001) b |= WB_UP;
+        if (x & 0x0010) b |= WB_PLUS;
+        if (in_fight_) {
+            if (x & 0x0004) b |= WB_LEFT;                 /* D-pad left: the Remote's (Mind Trick) */
+            if (x & 0x0008) b |= WB_RIGHT;
+            if (x & 0x0100) b |= WB_DOWN;                 /* LB: Force Dash (the Remote's down) */
+            if (x & 0x0020) b |= WB_TWO;                  /* Back: the menu (the Wii's 2, as player 1's Back in play) */
+            if (x & 0x1000) b |= WB_B;                    /* A: jump (the Remote's B) */
+            if (x & 0x4000) b |= WB_A;                    /* X: attack (the Remote's A) */
+            if (edge & 0x2000) nc_swing_t0 = now;         /* B: Force push (a Nunchuk shake) */
+            if (x & 0x8000) { cz |= 1; if (now - nc_swing_t0 > T / 3) nc_swing_t0 = now; }   /* Y: lightning (Z held + shakes) */
+            if (q[7] > 80) cz |= 2;                       /* RT: grip (C held) */
+            if ((edge & 0x0200) && !mv_at[i]) { mv_at[i] = now; mv_c[i] = 1; mv_shook[i] = 0; }   /* RB: grab (C, then a shake) */
+            if (q[6] > 60) cz |= 1;                       /* LT held: the Force (Z held) */
+        } else {
+            if (x & 0x0002) b |= WB_DOWN; if (x & 0x0004) b |= WB_LEFT; if (x & 0x0008) b |= WB_RIGHT;
+            if (x & 0x0020) b |= WB_MINUS;
+            if (x & 0x1000) b |= WB_A;                    /* A: select */
+            if (x & 0x2000) b |= WB_B;                    /* B: back */
+        }
+        const int dz = 10000;                             /* (a little wider than player 1's: a resting stick mustn't walk) */
+        if (lx > dz || lx < -dz) sx = lx / 341;
+        if (ly > dz || ly < -dz) sy = ly / 341;
+    }
+    if (mv_at[i]) {                                       /* a Force move: Z or C held for 0.5 s, the shake 0.1 s in (as player 1's) */
+        if (now - mv_at[i] > T / 2) mv_at[i] = 0;
+        else {
+            cz |= mv_c[i] ? 2 : 1;
+            if (!mv_shook[i] && now - mv_at[i] >= T / 10) { nc_swing_t0 = now; mv_shook[i] = 1; }
         }
     }
-    if (in_fight) {
-        if (x & 0x1000) cz |= 2;                          /* A: jump (the Nunchuk's C) */
-        if (x & 0x4000) b |= WB_A;                        /* X: attack */
-        if (edge & 0x2000) nc_swing_t0 = now;             /* B: Force push (one Nunchuk shake) */
-        if (x & 0x8000) { b |= WB_B; if (now - nc_swing_t0 > 60750000u / 3) nc_swing_t0 = now; }   /* Y: lightning */
-    } else {
-        if (x & 0x1000) b |= WB_A;                        /* A: select */
-        if (x & 0x2000) b |= WB_B;                        /* B: back */
-    }
-    wm_pose_rest = in_fight && q[6] > 60 ? 2 : 0;         /* LT / L2: block (the Remote on its side) */
+    if (!in_fight_) block = 0;
+    wm_pose_rest = block ? 2 : 0;                         /* block: the Remote on its side */
     wm_pose_now = wm_pose_rest;
-    const int dz = 7849;
-    if (lx > dz || lx < -dz || ly > dz || ly < -dz) { sx = lx > dz || lx < -dz ? lx / 341 : 0; sy = ly > dz || ly < -dz ? ly / 341 : 0; }   /* (as player 1's:
-                                                                 up to 0x60 each way; the stick / W A S D before the mouse) */
+    if (sx < -0x60) sx = -0x60; if (sx > 0x60) sx = 0x60;
+    if (sy < -0x60) sy = -0x60; if (sy > 0x60) sy = 0x60;
     wm_buttons = b;
     nc_cz = cz;
     nc_x = (uint8_t)(0x80 + sx); nc_y = (uint8_t)(0x80 + sy);
