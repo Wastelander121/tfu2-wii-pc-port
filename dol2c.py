@@ -5927,6 +5927,124 @@ static void blob_frame(void)                              /* the picture is comp
     blob_seq++;
     blob_cur_n = 0;
 }
+/* The health / Force bar check (TFU2): the HUD's chrome strips over the two bars (flat, blended, no depth; starting at
+   x ~76 of the Wii's 640, about 16 high) are drawn the same way all game. The first ones seen are kept as "good"; if one
+   is later drawn differently (now and then they came out as a solid block of the bar's colour), that draw's settings and
+   then all of the next picture's draws go into native_bar_broken1.txt (and .bmp) - at most 3 times a run. */
+static struct { int key; uint64_t sig; } bar_good[32];   /* each HUD piece's settings as first seen (key: where it starts, its texture's size) */
+static int bar_good_n;
+static int bar_shots;
+static volatile int bar_state;                            /* 0 watching, 1 next picture to be written, 2 writing it */
+static FILE *bar_f;
+static unsigned bar_n;
+static void gx_save_screen_as(const char *name);
+static uint64_t bar_sig(void)
+{
+    const GxTex *t0 = &G.tex[0];
+    const uint8_t *td = t0->raw ? t0->raw : t0->data;
+    const uint32_t tsz = t0->fmt == 6 ? (uint32_t)((t0->w + 3) / 4) * (uint32_t)((t0->h + 3) / 4) * 64u : 0;
+    const uint64_t tsum = td && tsz && tsz <= 65536 ? gx_tc_sum(td, tsz) : 0;   /* the picture's bytes (not where they are: a new level moves them) */
+    uint64_t v = (uint64_t)G.tex[0].w | (uint64_t)G.tex[0].h << 11 | (uint64_t)G.tex[0].fmt << 22 | (uint64_t)G.nst << 26 | (uint64_t)G.tex[0].copied << 62 |
+                 (tsum << 30) ^
+                 (uint64_t)(G.sfac | G.dfac << 3 | G.cupd << 6 | G.aupd << 7 | G.acomp0 << 8) << 30;
+    for (int s = 0; s < G.nst && s < 4; s++) {
+        const GxStage *st = &G.st[s];
+        uint64_t k = (uint64_t)(st->tex_on | st->map << 1 | st->chan << 4 | st->ca << 8 | st->cb << 12 | st->cc << 16 | st->cd << 20) ^
+                     (uint64_t)(st->aa | st->ab << 3 | st->ac << 6 | st->ad << 9 | st->tswap << 22 | st->rswap << 24) << 28;   /* (not the konst choice:
+                     it changes as the HUD flashes, and these strips don't use it) */
+        v = (v ^ k) * 0x100000001B3ull + (uint64_t)s;
+    }
+    return v;
+}
+static void bar_draw_line(FILE *f, unsigned i, int type, unsigned n, float bx0, float by0, float bx1, float by1)
+{
+    fprintf(f, "%4u: type %d n %4u box %5.0f %5.0f %5.0f %5.0f proj %u vcd %05X/%08X | tex0 id %llX fmt %X %dx%d at %06X mode %06X copied %d | stages %d | "
+            "z %d %d %d | blend %d %d %d sub %d | cupd %d aupd %d dstA %d constA %d | atest %d %d %d %d %d | scissor %d %d %d %d | cull %d\n",
+            i, type, n, bx0, by0, bx1, by1, xf_reg[0x26], cp_reg[0x50] & 0x1FFFFu, cp_reg[0x60], (unsigned long long)G.tex[0].id, G.tex[0].fmt,
+            G.tex[0].w, G.tex[0].h, (bp_reg[0x94] & 0xFFFFFFu) << 5, bp_reg[0x80], G.tex[0].copied, G.nst, G.zon, G.zfunc, G.zupd, G.blend, G.sfac, G.dfac,
+            G.bsub, G.cupd, G.aupd, G.dst_alpha, G.const_alpha, G.acomp0, G.aref0, G.alogic, G.acomp1, G.aref1, G.x0, G.y0, G.x1, G.y1, G.cull);
+    for (int s = 0; s < G.nst && s < 8; s++) {
+        const GxStage *st = &G.st[s];
+        const GxTex *t = &G.tex[st->map & 7];
+        fprintf(f, "        stage %d: tex %d map %d (%dx%d fmt %X id %llX) coord %d chan %d | C %d %d %d %d b%d s%d sc%d d%d | A %d %d %d %d b%d s%d sc%d d%d | "
+                "kc %d ka %d tswap %d rswap %d\n", s, st->tex_on, st->map, t->w, t->h, t->fmt, (unsigned long long)t->id, st->coord, st->chan,
+                st->ca, st->cb, st->cc, st->cd, st->cbias, st->csub, st->cscale, st->cdest, st->aa, st->ab, st->ac, st->ad, st->abias, st->asub,
+                st->ascale, st->adest, st->kc, st->ka, st->tswap, st->rswap);
+    }
+}
+static void bar_check(const uint8_t *p, unsigned n, unsigned vs, int type)
+{
+    const uint8_t *const p0 = p;
+    if (bar_shots >= 3 || bar_state || !TFU2_PAD || xf_reg[0x26] != 1 || !G.blend || G.zon || n > 16 || type > 4 || !gx_pl.ok || !vs) return;
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (unsigned i = 0; i < n; i++, p += vs) {
+        GxVert v;
+        gx_decode(p, &v);
+        if (!(v.p[3] > 0.05f)) return;
+        const float iw = 1.0f / v.p[3], sx = v.p[0] * iw * G.wd + G.xo - G.offx, sy = v.p[1] * iw * G.ht + G.yo - G.offy;
+        if (sx < x0) x0 = sx; if (sx > x1) x1 = sx; if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
+    }
+    /* any piece of the HUD's corner (not the bars themselves: 8 x 8 textures) */
+    if (!(x0 >= 10 && y0 >= 15 && x1 <= 300 && y1 <= 110) || (G.tex[0].w == 8 && G.tex[0].h == 8)) return;
+    const int key = (int)(x0 + 0.5f) | (int)(y0 + 0.5f) << 10 | G.tex[0].w << 20 | (G.tex[0].h & 0x3F) << 26;
+    const uint64_t sig = bar_sig();
+    int k = 0;
+    while (k < bar_good_n && bar_good[k].key != key) k++;
+    if (k == bar_good_n) {                                /* new: kept (when full, in place of the oldest: a sliding HUD passes many places) */
+        static int next;
+        if (bar_good_n < 32) k = bar_good_n++; else { k = next; next = (next + 1) % 32; }
+        bar_good[k].key = key; bar_good[k].sig = sig;
+        return;
+    }
+    if (sig == bar_good[k].sig) return;
+    bar_good[k].sig = sig;                                /* (the next shot only for yet another difference) */
+    const int lower = (y0 + y1) * 0.5f > 62.f;
+    char path[1200], name[64];
+    snprintf(path, sizeof path, "%s", g_report_path);
+    char *sl = strrchr(path, '/'), *s2 = strrchr(path, '\\');
+    if (!sl || (s2 && s2 > sl)) sl = s2;
+    snprintf(name, sizeof name, "native_bar_broken%d.txt", ++bar_shots);
+    snprintf(sl ? sl + 1 : path, sizeof path - (size_t)(sl ? sl + 1 - path : 0), "%s", name);
+    bar_f = fopen(path, "w");
+    if (!bar_f) return;
+    fprintf(bar_f, "At %.1f s: a piece of the HUD's corner (%s half) was drawn differently from before. That draw:\n",
+            (double)tb_now() / 60750000.0, lower ? "lower" : "upper");
+    bar_draw_line(bar_f, 0, type, n, x0, y0, x1, y1);
+    {
+        const GxTex *t0 = &G.tex[0];
+        const uint8_t *td = t0->raw ? t0->raw : t0->data;
+        fprintf(bar_f, "its texture's first 64 bytes:");
+        for (int i = 0; td && i < 64; i++) fprintf(bar_f, "%s%02X", i % 16 ? " " : "\n  ", td[i]);
+        fprintf(bar_f, "\nits points' colours (r g b a, 0-255):");
+        p = p0;
+        for (unsigned i = 0; i < n; i++, p += vs) {
+            GxVert v;
+            gx_decode(p, &v);
+            fprintf(bar_f, " [%.0f %.0f %.0f %.0f]", v.c[0][0], v.c[0][1], v.c[0][2], v.c[0][3]);
+        }
+        fprintf(bar_f, "\n");
+    }
+    fprintf(bar_f, "\ntexture maps (BP 80-9B / A0-BB): mode0 / image0 / image3 / tlut:\n");
+    for (int m = 0; m < 8; m++) fprintf(bar_f, "  map %d: %06X %06X %06X %06X\n", m, bp_reg[m < 4 ? 0x80 + m : 0xA0 + m - 4], bp_reg[m < 4 ? 0x88 + m : 0xA8 + m - 4],
+                                        bp_reg[m < 4 ? 0x94 + m : 0xB4 + m - 4], bp_reg[m < 4 ? 0x98 + m : 0xB8 + m - 4]);
+    fprintf(bar_f, "konst: %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d\nregs:  %d %d %d %d | %d %d %d %d | %d %d %d %d | %d %d %d %d\n",
+            G.k[0][0], G.k[0][1], G.k[0][2], G.k[0][3], G.k[1][0], G.k[1][1], G.k[1][2], G.k[1][3], G.k[2][0], G.k[2][1], G.k[2][2], G.k[2][3],
+            G.k[3][0], G.k[3][1], G.k[3][2], G.k[3][3], G.reg[0][0], G.reg[0][1], G.reg[0][2], G.reg[0][3], G.reg[1][0], G.reg[1][1], G.reg[1][2],
+            G.reg[1][3], G.reg[2][0], G.reg[2][1], G.reg[2][2], G.reg[2][3], G.reg[3][0], G.reg[3][1], G.reg[3][2], G.reg[3][3]);
+    fprintf(bar_f, "\nThe whole next picture, in the order drawn (box in the Wii's 640 x 480; proj 1 = flat):\n");
+    bar_state = 1;
+}
+static void bar_frame(void)                               /* at each finished picture */
+{
+    if (bar_state == 1) { bar_state = 2; bar_n = 0; return; }
+    if (bar_state == 2) {
+        char bmp[64];
+        if (bar_f) { fprintf(bar_f, "(%u draws)\n", bar_n); fclose(bar_f); bar_f = NULL; }
+        snprintf(bmp, sizeof bmp, "native_bar_broken%d.bmp", bar_shots);
+        gx_save_screen_as(bmp);
+        bar_state = 0;
+    }
+}
 static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
 {
     int f = op & 7, type = (op >> 3) & 7;               /* quads, quads, triangles, strip, fan, lines, line strip, points */
@@ -5938,6 +6056,12 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         if (gx_nw) gx_rec_state();
         gx_dirty = 0;
     }
+    if (TFU2_PAD && !bar_state && bar_shots < 3 && xf_reg[0x26] == 1 && G.blend && !G.zon && n <= 16) {
+        gx_plan_make(op & 7);
+        bar_check(p, n, gx_pl.bytes, (op >> 3) & 7);
+    }
+    const int bar_all = bar_state == 2;                   /* this picture is being written: every draw's box too */
+
     const int scr_look = scr_on && scr_used < SCR_N / 2;  /* (full: a big scene, no need to look further) */
     if (scr_look) scr_draw();
     GxFrame *fr = &gx_fr[gx_rec];
@@ -5975,7 +6099,7 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
             if (c) c->v = w;
         }
     have:
-        if ((skinned || dlook) && v->p[3] > 0.05f) {
+        if ((skinned || dlook || bar_all) && v->p[3] > 0.05f) {
             const float iw = 1.0f / v->p[3], sx = v->p[0] * iw * G.wd + G.xo - G.offx, sy = v->p[1] * iw * G.ht + G.yo - G.offy;
             if (sx < bx0) bx0 = sx; if (sx > bx1) bx1 = sx; if (sy < by0) by0 = sy; if (sy > by1) by1 = sy;
             bvx += v->p[0]; bvy += v->p[1]; bvz += v->p[3]; bsx += sx; bsy += sy; bn++;
@@ -6001,6 +6125,7 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         d->box[0] = (short)bx0; d->box[1] = (short)by0; d->box[2] = (short)bx1; d->box[3] = (short)by1; d->w = bvz / (float)bn;
         d->tex = (uint32_t)G.tex[0].id;
     }
+    if (bar_all && bar_f) bar_draw_line(bar_f, bar_n++, type, n, bx0, by0, bx1, by1);
     if (gx_nw) return;                                    /* the helper threads draw it later */
     gx_pixels += gx_px_local;
     gx_px_local = 0;
@@ -6012,7 +6137,7 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
 /* The game copies the picture: to the screen (shown in the window), or into a texture. */
 static void gx_copy(uint32_t val)
 {
-    if ((val >> 14) & 1) { blob_frame(); gx_mix_frame(); if (chip_on) scr_picture(); else if (scr_on && !gx_drop) scr_pics++; }
+    if ((val >> 14) & 1) { bar_frame(); blob_frame(); gx_mix_frame(); if (chip_on) scr_picture(); else if (scr_on && !gx_drop) scr_pics++; }
     int *const ph = chip_on ? &chip_phase : &g_phase;
     uint32_t r0 = bp_reg[0x49], r1 = bp_reg[0x4A];
     int x0 = (int)(r0 & 0x3FF), y0 = (int)((r0 >> 10) & 0x3FF), w = (int)(r1 & 0x3FF) + 1, h = (int)((r1 >> 10) & 0x3FF) + 1;
