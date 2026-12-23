@@ -1,67 +1,150 @@
+<p align="center"><img src="docs/banner.svg" alt="The Force Unleashed II, from the Wii to Windows" width="100%"></p>
+
+<p align="center">
+  <a href="https://github.com/philippberk3l-ops/tfu2-wii-pc-port/releases/latest"><img src="https://img.shields.io/github/v/release/philippberk3l-ops/tfu2-wii-pc-port?label=latest%20version&color=2f81f7" alt="Latest version"></a>
+  <a href="https://github.com/philippberk3l-ops/tfu2-wii-pc-port/releases"><img src="https://img.shields.io/github/downloads/philippberk3l-ops/tfu2-wii-pc-port/total?label=downloads&color=2ea043" alt="Total downloads"></a>
+  <img src="https://img.shields.io/badge/Windows-64--bit-555" alt="For 64-bit Windows">
+</p>
+
+<p align="center">
+  <b><a href="https://github.com/philippberk3l-ops/tfu2-wii-pc-port/releases/latest">Download</a></b> ·
+  <a href="#play-in-three-steps">Install</a> ·
+  <a href="#controls">Controls</a> ·
+  <a href="#something-not-working">Help</a> ·
+  <a href="CHANGELOG.txt">What's new</a>
+</p>
+
 # TFU2 Wii PC Port
 
-An unofficial, work-in-progress native Windows port of **Star Wars: The Force Unleashed II** for the Wii (US release, game ID SFUE64), made by static recompilation.
+Play the Wii version of **Star Wars: The Force Unleashed II** as a native Windows program. You don't need an emulator or a Wii Remote. It's a work in progress: it's playable, but not every part has been played through yet.
 
-**No game files are included, and none will ever be provided. Bring your own copy.**
+> [!IMPORTANT]
+> **You need your own copy of the game.** No game files are included, and none will ever be provided.
 
-## How it works
+## Play in three steps
 
-`dol2c.py` reads the game's own `main.dol` from **your** extracted disc and translates its PowerPC code into C. It also writes the C runtime that stands in for the Wii hardware: graphics, sound, the Wii Remote and Nunchuk over emulated Bluetooth, the disc and the save memory. The Zig C compiler then builds that into a Windows program on your PC.
+1. **Extract your own disc** with [Dolphin](https://dolphin-emu.org): right-click the game > Properties > Filesystem > right-click the disc > *Extract Entire Disc*.
+2. **Put [TFU2PC.exe](https://github.com/philippberk3l-ops/tfu2-wii-pc-port/releases/latest) in that folder**, the one with `sys\main.dol` in it.
+3. **Double-click it and press LAUNCH** (or START on a controller).
 
-When the game reaches code that wasn't translated yet, the program saves the address (`native_learned.txt`) or the code it loaded while running (`native_modules\`) and closes. The launcher translates that too, builds again and starts the game again. So the port keeps learning the game's code as it is played.
+The first start builds the game on your PC. That takes about 10 minutes or more. After that it starts in seconds.
 
-## What you need
+| You need | |
+|---|---|
+| Game | The US Wii version (SFUE64) |
+| Processor | One with AVX2: Intel Core 4th generation (2013) or newer, AMD from 2015 on, every Ryzen |
+| Disk | A few GB free |
+| Anything else | No, the exe brings the rest |
 
-- Your own copy of the game, extracted with Dolphin: right-click the game, then Properties > Filesystem > right-click the disc > Extract Entire Disc. The folder must contain `sys\main.dol`.
-- Python 3.12 or newer.
-- A PC with an x86-64-v3 processor (AVX2 and FMA).
+## What you get
 
-## Building and playing
+- **Controls.** Keyboard and mouse, or an Xbox, PlayStation or Switch controller, with a button for each Force power.
+- **Duel bots.** Up to three duel bots join your multiplayer matches and pick their own characters.
+- **Characters unlocked.** All eight multiplayer characters are open from the start. Your saves aren't changed.
+- **Working saves and movies.**
+- **Sharper pictures**, if you like: [make an HD texture pack](#good-to-know) from your own copy.
 
-Put this folder, as `TFU2PC_update`, next to the extracted disc (the folder that holds `sys` and `files`). Then run:
+## Controls
+
+Press **F1** in the game to show or hide the help bar with your buttons.
+
+| Action | Xbox | PlayStation |
+|---|---|---|
+| Jump (twice: double jump) | A | Cross |
+| Attack | X | Square |
+| Force push | B | Circle |
+| Force lightning (hold) | Y | Triangle |
+| Force grip (hold, let go to throw) | RT | R2 |
+| Block (hold) | LT | L2 |
+| Force dash | LB | L1 |
+| Saber throw | LT + X | L2 + Square |
+| Force repulse | LT + B | L2 + Circle |
+| Mind trick | LT + Y | L2 + Triangle |
+| Move / camera | Left / right stick | Left / right stick |
+
+Switch controllers use the buttons in the same places. On the keyboard, move with WASD, strike with the left mouse button and block with the right one. The console window lists every key when the game starts. **F11** switches full screen.
+
+## Something not working?
+
+**The window closed and came back by itself.** That's normal up to version 0.1.3. The game reached code that wasn't translated yet, so the port is building it in. Leave TFU2PC.exe open and it starts the game again.
+
+**The picture is black.** Get the [latest version](https://github.com/philippberk3l-ops/tfu2-wii-pc-port/releases/latest): this was fixed in 0.1.2.
+
+**It's slow.** 3D scenes are drawn by the processor, so big scenes can be slow on some PCs. The Intel graphics setting can be even slower.
+
+**Windows warns about an unknown program.** The exe isn't signed. All of its code is in this repository, it never connects to the internet, and [SECURITY.md](SECURITY.md) shows how to check it.
+
+Still stuck? [Open an issue](https://github.com/philippberk3l-ops/tfu2-wii-pc-port/issues) and add `native_report.txt` from the game's folder. Please never attach game files.
+
+One thing nobody has checked yet: whether every arena is open on the arena page. If you know, please open an issue.
+
+## Good to know
+
+<details>
+<summary><b>Duel bots: choose how many, and who</b></summary>
+
+Set the number (none to 3) in the launcher's Settings. They pick random characters. For fixed ones, write their names in the `character:` line of `native_bots.txt` (`vader`, `kota` and so on, one per bot).
+
+</details>
+
+<details>
+<summary><b>Make an HD texture pack</b></summary>
+
+1. Make the folder `TFU2PC_textures\dump` next to the game and play. Every picture the game shows is saved there once.
+2. Get [`hdpack.py`](tools/hdpack.py) from this repository. It needs Python and NumPy (`python -m pip install numpy`).
+3. Run `python tools\hdpack.py <the game's folder>`. It makes the pictures 4 times as big (at most 1024 pixels a side) and puts them in `TFU2PC_textures`, where the game uses them instead of its own. It leaves out video frames and pictures you made yourself. Run it again after playing more: only new pictures are made.
+4. To undo it, `python tools\hdpack.py <the game's folder> --remove` takes out only the pictures it made.
+
+It uses Real-ESRGAN (`realesrgan-ncnn-vulkan`, on the graphics card) when it finds it, and otherwise Lanczos with a light sharpening.
+
+The pack is made from the game's data: keep it to yourself, and don't share it or add it to this repository.
+
+</details>
+
+<details>
+<summary><b>How it works</b></summary>
+
+This is a static recompilation, not an emulator. `dol2c.py` reads the game's own `main.dol` from **your** extracted disc and translates its PowerPC code into C. It also writes the C code that stands in for the Wii hardware: graphics, sound, the Wii Remote and Nunchuk over emulated Bluetooth, the disc and the save memory. The Zig C compiler turns all of that into a Windows program on your PC.
+
+When the game reaches code that wasn't translated yet, a small interpreter runs it at once, and the program saves the address (`native_learned.txt`) or the code it loaded while running (`native_modules\`). When you close the game, the launcher builds it in for the next time. So the port keeps learning the game as you play it. (Up to version 0.1.3, the game closes and starts again instead.)
+
+</details>
+
+<details>
+<summary><b>Build it from the source</b></summary>
+
+You need Python 3.12 or newer, [Zig](https://ziglang.org) on the PATH, and a processor with AVX2 and FMA (x86-64-v3).
+
+Put this folder, as `TFU2PC_update`, next to the extracted disc's `sys` and `files` folders. Then run:
 
 ```
 python TFU2PC_update\tools\launcher.py
 ```
 
-The launcher builds the game and starts it, and builds again by itself whenever the game learns new code. `--build` only builds, and `--clean` builds everything again from scratch.
+It builds the game, starts it, and builds again whenever the game learns new code. `--build` only builds, and `--clean` builds everything again from scratch.
 
-## Features
+What's in `tools/`:
 
-- Keyboard and mouse, and controllers with PlayStation-style button prompts. The controller layout is like the Xbox 360 version, with a button for each Force power.
-- Duel bots: virtual Wii Remotes 2 to 4, played by the runtime in multiplayer (`native_bots.txt` sets how many and which characters).
-- A texture pack folder for replacement textures, and an in-game help bar.
+- `launcher.py`: builds the port and keeps it learning.
+- `menu.c`: the launcher window for both Wii ports (`-DGAME_TFU2` for this one).
+- `make_release.py`: builds the window and adds the packed `launcher.py`, so a release is one exe.
+- `hdpack.py`: makes an HD texture pack. The Lightsaber Duels port uses it too.
+- The other scripts are helpers for bots, button icons and texture atlases. They read your own game files and write only to your own folders.
 
-## HD texture pack
+</details>
 
-`tools/hdpack.py` makes an HD texture pack from your own copy of the game, on your own PC:
+## More ports
 
-1. Make the folder `TFU2PC_textures\dump` next to the game and play. Every picture the game shows is saved there once.
-2. Run `python tools/hdpack.py <the game's folder>`. It upscales the dumped pictures 4x (at most 1024 pixels a side) and puts them
-   into `TFU2PC_textures`, where the game shows them instead of its own. Video frames are left out, and so are pictures you
-   made yourself. Run it again after playing more: only new pictures are made.
-3. `python tools/hdpack.py <the game's folder> --remove` takes out only the pictures it made.
-
-It uses Real-ESRGAN (`realesrgan-ncnn-vulkan`, on the graphics card) when it finds it, and otherwise Lanczos with a light
-sharpening. The pack is made from the game's data: keep it to yourself, and don't share it or add it to this repository.
-
-## Tools
-
-- `tools/launcher.py`: builds the port and keeps it learning. It can be packaged as an exe with PyInstaller.
-- `tools/menu.c`: the launcher window for both ports (`-DGAME_TFU2` for this one), laid out like the Battlefront III PC
-  launcher: LAUNCH, settings, duel bots, controller support. `tools/make_release.py` builds it and appends the packed
-  `launcher.py` to it, so the release is one exe.
-- `tools/hdpack.py`: makes an HD texture pack (above); it is shared with the Lightsaber Duels port.
-- `tools/*.py`: helpers for button icons and texture atlases. They read pictures from your own game files and write their results only to your own folders.
+- [The Clone Wars - Lightsaber Duels](https://github.com/philippberk3l-ops/lightsaber-duels-pc-port) (Wii)
+- [The Force Unleashed](https://github.com/philippberk3l-ops/force-unleashed-psp-pc-port) (PSP)
+- [Lethal Alliance](https://github.com/philippberk3l-ops/lethal-alliance-pc-port) (PSP)
 
 ## Credits
 
-- **Wastelander121**: working saves and movies, the Xbox 360 style controller layout, and the launcher's logo, help bar and debug menu settings, from the fork https://github.com/Wastelander121/tfu2-wii-pc-port
-- The launcher window's layout (side bar, LAUNCH button, controller hints) and the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y version
-  numbers follow **xbenjames**' Star Wars Battlefront III PC port: https://github.com/xbenjames/SWBF3-PC
-  No code from it is used here.
-- The Dolphin emulator project: the documentation of the Wii hardware, and TFU2PC_font_western.bin, its free stand-in for the Wii system font.
-- Zig (the C compiler that builds the game on your PC; the release exe carries it, MIT licence) and PyInstaller (which packs the launcher into an exe).
+- **[Wastelander121](https://github.com/Wastelander121/tfu2-wii-pc-port)**: working saves and movies, the Xbox 360 style controller layout, running new code without a restart, and many of the launcher's settings.
+- **[xbenjames](https://github.com/xbenjames/SWBF3-PC)**: the launcher's look, the release layout and the version numbers follow their Star Wars Battlefront III PC port. No code from it is used.
+- **The Dolphin emulator project**: the documentation of the Wii hardware, and `TFU2PC_font_western.bin`, its free stand-in for the Wii system font.
+- **Zig** (the C compiler that builds the game on your PC; the release exe carries it, MIT licence) and **PyInstaller** (which packs the launcher into an exe).
 
 ## Legal
 
