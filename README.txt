@@ -13,9 +13,8 @@ HOW TO INSTALL: you only need TFU2PC.exe and your own copy of the game.
    Then TFU2PC.exe translates the game's code into PC code and builds TFU2Native.exe. That takes a few minutes the
    first time; afterwards it starts in seconds.
 
-KEEPS LEARNING: when the game reaches code that wasn't translated yet, it notes it, closes, and TFU2PC.exe builds it in
-and starts the game again by itself. So it is normal that the window closes and comes back now and then: just leave
-TFU2PC.exe open. If you start TFU2Native.exe directly, it opens TFU2PC.exe by itself when it learns something.
+KEEPS LEARNING: when the game reaches code that wasn't translated yet, it runs it at once (a little slower) and notes it.
+When you close the game, TFU2PC.exe builds it in for the next time, so leave its window open until it is done.
 
 PROCESSOR: it needs AVX2 and FMA (Intel Core from the 4th generation, 2013, on; AMD from 2015 on, and every Ryzen).
 

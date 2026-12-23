@@ -3,6 +3,25 @@
 Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0). Each release raises the last number
 (0.1.1, 0.1.2 ...); the middle one goes up only for a big step (0.2.0).
 
+## Not released yet
+
+Mostly by Wastelander121 (pull request 3).
+
+**Game**
+- New code no longer stops the game: it runs at once, and is built in when you close the game. (by Wastelander121)
+- Fewer short freezes: the report isn't written any more while you play. (by Wastelander121)
+- The health and Force bars no longer show up as a big rectangle. (by Wastelander121)
+
+**Launcher** (all by Wastelander121)
+- Settings has two pages now, General and Graphics.
+- Render Resolution from 480p to 4K, 16:9 or 4:3. When the processor draws, it only sets the window's size.
+- Frame Rate 60 (experimental). In our test, menus, a story level and duels still ran at 30.
+- The Wii strap screen can be skipped, and so can the launcher window (hold Shift at the start to see it).
+- The game's folder can be chosen.
+- "Help bar: Hide" also switches F1 off.
+- NVIDIA and AMD cards can be chosen as well. Use that only with a stable graphics driver: a bad one can stop the
+  whole PC. This choice hasn't been tested for this version.
+
 ## 0.1.3
 
 **For other launchers and front ends**

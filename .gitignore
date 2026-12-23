@@ -48,3 +48,6 @@ zig.unpacking/
 
 # the upscaler for hdpack.py (downloaded, not ours)
 realesrgan/
+
+# where your own disc is, for testing from the repository
+disc_path.txt

@@ -8,12 +8,13 @@
    Nothing goes to the internet: "Releases" only opens the project's GitHub page in your own browser.
    Build (make_release.py does it):
      zig cc -target x86_64-windows-gnu -O2 -municode -Wl,--subsystem,windows [-DGAME_TFU2] menu.c
-            -lgdi32 -luser32 -lshell32 -ladvapi32 -o <prefix>.exe
+            -lgdi32 -luser32 -lshell32 -ladvapi32 -lole32 -o <prefix>.exe
    Your own pictures, if you like: menu_cover.png/.jpg (side bar) and menu_background.png/.jpg (behind the page),
    next to this program. None come with it: the port carries no game art. */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
+#include <shlobj.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,25 +62,39 @@ static DWORD game_code;                   /* how it ended */
 static int hover = -1;
 static int page;                          /* 0 play, 1 settings, 2 controls */
 static int tab;                           /* controls: 0 moves, 1 strikes, 2 saber lock, 3 menus */
+static int stab;                          /* settings: 0 General, 1 Graphics */
+/* Render Resolution: the size the game is drawn in (the graphics card draws in steps of 640 x 480 at least as big,
+   and the window opens at this size). 16:9 ones first, then 4:3, up to 4K. */
+static const struct { short w, h; } RES[] = {
+    {854, 480}, {1024, 576}, {1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3200, 1800}, {3840, 2160},
+    {640, 480}, {800, 600}, {1024, 768}, {1152, 864}, {1280, 960}, {1400, 1050}, {1600, 1200}, {1920, 1440}, {2048, 1536}, {2560, 1920}, {2880, 2160},
+};
+#define RES_N ((int)(sizeof RES / sizeof RES[0]))
+#define RES_WIDE 9                                       /* the first RES_WIDE are 16:9 */
+static int res_sel = 5;                                  /* 1920 x 1080 */
+static int dd_open, dd_hot = -1;                         /* the Render Resolution list is open; the item under the mouse or the controller */
 static int focus = -1, pad_mode;          /* the button a controller or the arrow keys are on */
 
-static int gpu_sel;                       /* 0 processor, 1 Intel chip, 2 other card (set by hand) */
+static int gpu_sel;                       /* 0 the processor, 1 the Intel chip, 2 the NVIDIA or AMD card */
 static int gpu_crashed;                   /* the game switched the card off after a bad run */
-static int full_sel, shape_sel, unlock_sel, log_sel = 1, bots_sel = 1, logos_sel, help_sel, debug_sel;   /* logos_sel (TFU2): 1 = skip the company videos;
+static int full_sel, shape_sel, unlock_sel, log_sel = 1, bots_sel = 1, logos_sel, help_sel, debug_sel, menu_sel = 1, fps60_sel, strap_sel;   /* strap_sel (TFU2): 1 = the Wii strap screen is passed */   /* logos_sel (TFU2): 1 = skip the company videos;
                                                                                           help_sel: 1 = the help bar in the game hidden;
-                                                                                          debug_sel (TFU2): 1 = the developer menus, Back + Start */
+                                                                                          debug_sel (TFU2): 1 = the developer menus, Back + Start;
+                                                                                          menu_sel: 1 = this window at every start, 0 = straight into the game */
 static wchar_t last_when[64], last_why[200], cpu_name[128], built_when[64], version[32];
 static int has_avx2, built, update_waiting;
 
 enum { B_NPLAY, B_NSET, B_NCTL, B_NREL, B_MIN, B_CLOSE,
        B_PLAY, B_LOG, B_FULLCHK, B_UNLCHK, B_REPORT, B_FOLDER,
-       B_GPU0, B_GPU1, B_WIN, B_FULL, B_SH0, B_SH1, B_SH2, B_UN1, B_UN0, B_BOT0, B_BOT1, B_BOT2, B_BOT3,
+       B_GPU0, B_GPU1, B_GPU2, B_WIN, B_FULL, B_SH0, B_SH1, B_SH2, B_UN1, B_UN0, B_BOT0, B_BOT1, B_BOT2, B_BOT3,
        B_LOGO0, B_LOGO1, B_HELP0, B_HELP1, B_DBG0, B_DBG1,
+       B_STAB0, B_STAB1, B_LOC, B_RES, B_MENU0, B_MENU1, B_FPS30, B_FPS60, B_STRAP0, B_STRAP1,
        B_TAB0, B_TAB1, B_TAB2, B_TAB3, B_RESET, B_N };
 #define LSD 1
 #define TFU 2
-/* left, top, width, height at 96 dpi; the page each one is on (-1: all); only for one game (0: both) */
-static const struct { int x, y, w, h, page, only; } box[B_N] = {
+/* left, top, width, height at 96 dpi; the page each one is on (-1: all); only for one game (0: both);
+   on the settings page, the tab (0: both, 1 General, 2 Graphics) */
+static const struct { int x, y, w, h, page, only, st; } box[B_N] = {
     {22, 166, 196, 40, -1, 0}, {22, 214, 196, 40, -1, 0}, {22, 262, 196, 40, -1, LSD},
 #if HAS_CONTROLS
     {22, 310, 196, 40, -1, 0},
@@ -89,14 +104,20 @@ static const struct { int x, y, w, h, page, only; } box[B_N] = {
     {W0 - 92, 6, 42, 32, -1, 0}, {W0 - 48, 6, 42, 32, -1, 0},
     {MX, 150, 340, 62, 0, 0}, {MX, 232, 104, 24, 0, 0}, {MX + 120, 232, 118, 24, 0, 0}, {MX + 254, 232, 200, 24, 0, LSD},
     {MX, 276, 156, 36, 0, 0}, {MX + 168, 276, 156, 36, 0, 0},
-    {MX, 154, 214, 40, 1, 0}, {MX + 226, 154, 214, 40, 1, 0},
-    {MX, 240, 214, 40, 1, 0}, {MX + 226, 240, 214, 40, 1, 0},
-    {MX, 326, 138, 40, 1, 0}, {MX + 150, 326, 138, 40, 1, 0}, {MX + 300, 326, 138, 40, 1, 0},
-    {MX, 412, 214, 40, 1, LSD}, {MX + 226, 412, 214, 40, 1, LSD},
-    {MX, 412, 100, 40, 1, TFU}, {MX + 112, 412, 100, 40, 1, TFU}, {MX + 224, 412, 100, 40, 1, TFU}, {MX + 336, 412, 100, 40, 1, TFU},
-    {MX, 498, 76, 40, 1, TFU}, {MX + 84, 498, 76, 40, 1, TFU},                    /* TFU2: the company logos: play / skip */
-    {MX + 244, 498, 76, 40, 1, 0}, {MX + 328, 498, 76, 40, 1, 0},                 /* the help bar in the game: show / hide */
-    {MX + 488, 498, 76, 40, 1, TFU}, {MX + 572, 498, 76, 40, 1, TFU},             /* TFU2: the developer (debug) menu: on / off */
+    {MX, 174, 138, 40, 1, 0, 2}, {MX + 151, 174, 138, 40, 1, 0, 2}, {MX + 302, 174, 138, 40, 1, 0, 2},   /* Graphics: drawn by CPU / Intel / NVIDIA or AMD */
+    {MX, 346, 214, 40, 1, 0, 2}, {MX + 226, 346, 214, 40, 1, 0, 2},                /* window / full screen */
+    {MX, 432, 214, 40, 1, 4, 2}, {MX, 432, 214, 40, 1, 0, 2}, {MX + 226, 432, 214, 40, 1, 0, 2},   /* aspect ratio ("as the game": gone) */
+    {MX, 260, 100, 40, 1, LSD, 1}, {MX + 112, 260, 100, 40, 1, LSD, 1},            /* General: everything unlocked */
+    {MX, 518, 100, 40, 1, TFU, 1}, {MX + 112, 518, 100, 40, 1, TFU, 1}, {MX + 224, 518, 100, 40, 1, TFU, 1}, {MX + 336, 518, 100, 40, 1, TFU, 1},   /* duel bots */
+    {MX, 260, 100, 40, 1, TFU, 1}, {MX + 112, 260, 100, 40, 1, TFU, 1},            /* company logos: play / skip */
+    {MX, 346, 100, 40, 1, 0, 1}, {MX + 112, 346, 100, 40, 1, 0, 1},                /* the help bar in the game: show / hide */
+    {MX + 330, 260, 100, 40, 1, TFU, 1}, {MX + 442, 260, 100, 40, 1, TFU, 1},      /* the developer (debug) menu: on / off */
+    {MX, 100, 160, 34, 1, 0}, {MX + 168, 100, 160, 34, 1, 0},                      /* the tabs */
+    {MX + 488, 168, 150, 36, 1, 0, 1},                                             /* General: change the game's folder */
+    {MX, 260, 440, 40, 1, 0, 2},                                                   /* Graphics: Render Resolution (a list opens below) */
+    {MX + 330, 346, 100, 40, 1, 0, 1}, {MX + 442, 346, 100, 40, 1, 0, 1},          /* General: this window at every start: show / skip */
+    {MX, 518, 214, 40, 1, 0, 2}, {MX + 226, 518, 214, 40, 1, 0, 2},                /* Graphics: frame rate 30 / 60 */
+    {MX, 432, 100, 40, 1, TFU, 1}, {MX + 112, 432, 100, 40, 1, TFU, 1},            /* General: the Wii strap screen: show / skip */
     {MX, 100, 160, 34, 2, LSD}, {MX + 168, 100, 160, 34, 2, LSD}, {MX + 336, 100, 160, 34, 2, LSD}, {MX + 504, 100, 160, 34, 2, LSD},
     {MX, 510, 210, 34, 2, LSD},
 };
@@ -105,7 +126,7 @@ static const struct { int x, y, w, h, page, only; } box[B_N] = {
 #else
 #define THIS_GAME LSD
 #endif
-static int shown(int i) { return (box[i].page < 0 || box[i].page == page) && (!box[i].only || box[i].only == THIS_GAME); }
+static int shown(int i) { return (box[i].page < 0 || box[i].page == page) && (!box[i].only || box[i].only == THIS_GAME) && (!box[i].st || box[i].st == stab + 1); }
 
 static int S(int v) { return MulDiv(v, dpi, 96); }
 
@@ -274,7 +295,7 @@ static int cell_at(int x, int y)
 static void write_gpu(const char *word)
 {
     char t[600];
-    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: it says whether your graphics card draws the game.\noff = the processor draws.\nintel = the Intel graphics chip draws, in twice the size each way. The NVIDIA or AMD card is not used.\non = the NVIDIA or AMD card draws, in four times the size: only for a PC whose graphics driver is stable.\n", word, G_TITLE);
+    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: it says whether your graphics card draws the game.\noff = the processor draws.\nintel = the Intel graphics chip draws, in twice the size each way. The NVIDIA or AMD card is not used.\non = the NVIDIA or AMD card draws, in up to eight times the size: only for a PC whose graphics driver is stable.\n", word, G_TITLE);
     write_text(L"native_gpu.txt", t);
 }
 
@@ -301,6 +322,13 @@ static void write_debug(int on)
     write_text(L"native_debug.txt", t);
 }
 
+static void write_strap(int skip)
+{
+    char t[400];
+    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: skip = the Wii Remote strap screen at the start is left out;\nshow = it stays until you press A.\n", skip ? "skip" : "show", G_TITLE);
+    write_text(L"native_strap.txt", t);
+}
+
 static void write_help(int hide)
 {
     char t[400];
@@ -318,13 +346,14 @@ static void write_logos(int skip)
 static void save_menu(void)
 {
     char t[100];
-    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\n", full_sel, shape_sel, log_sel);
+    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h, menu_sel, fps60_sel ? 60 : 30);
     write_text(L"native_menu.txt", t);
 }
 
 static void load_settings(void)
 {
     char b[600];
+    shape_sel = res_sel < RES_WIDE ? 2 : 1;
     read_text(L"native_gpu.txt", b, sizeof b);
     gpu_sel = !strncmp(b, "intel", 5) ? 1 : !strncmp(b, "on", 2) ? 2 : 0;
     gpu_crashed = !strncmp(b, "off (", 5);
@@ -333,6 +362,7 @@ static void load_settings(void)
                                                                                               unless asked (a bot is Wii Remote 2, and the story listens to it) */
     logos_sel = !(read_text(L"native_logos.txt", b, sizeof b) && !strncmp(b, "play", 4));   /* skipped unless asked for */
     help_sel = read_text(L"native_help.txt", b, sizeof b) && !strncmp(b, "hide", 4);
+    strap_sel = read_text(L"native_strap.txt", b, sizeof b) && !strncmp(b, "skip", 4);
     debug_sel = read_text(L"native_debug.txt", b, sizeof b) && !strncmp(b, "on", 2);
     if (read_text(L"native_menu.txt", b, sizeof b)) {
         const char *p = strstr(b, "full=");
@@ -341,7 +371,16 @@ static void load_settings(void)
         if (p && p[6] >= '0' && p[6] <= '2') shape_sel = p[6] - '0';
         p = strstr(b, "log=");
         if (p) log_sel = p[4] == '1';
+        p = strstr(b, "fps=");
+        fps60_sel = p && p[4] == '6';
+        p = strstr(b, "menu=");
+        if (p) menu_sel = p[5] != '0';
+        p = strstr(b, "res=");
+        int w = 0, h = 0;
+        if (p && sscanf(p + 4, "%dx%d", &w, &h) == 2)
+            for (int i = 0; i < RES_N; i++) if (RES[i].w == w && RES[i].h == h) res_sel = i;
     }
+    shape_sel = res_sel < RES_WIDE ? 2 : 1;                /* ("as the game" is gone: the resolution says which) */
 }
 
 static void file_time_text(const FILETIME *ft, wchar_t *out, size_t n)
@@ -377,14 +416,26 @@ static void load_build(void)
     wchar_t p[1200];
     char v[40];
     WIN32_FILE_ATTRIBUTE_DATA exe, up;
-    in_dir(p, 1200, G_NATIVE);
+    /* Opened by launcher.py (testing from the repository): the game is built there, with its translator */
+    wchar_t own[1100];
+    const DWORD on = GetEnvironmentVariableW(L"NATIVE_BUILD_DIR", own, 1100);
+    const int repo = on && on < 1100;
+    if (repo) { _snwprintf(p, 1200, L"%ls\\" G_NATIVE, own); p[1199] = 0; }
+    else in_dir(p, 1200, G_NATIVE);
     built = GetFileAttributesExW(p, GetFileExInfoStandard, &exe) != 0;
     built_when[0] = 0;
     if (built) file_time_text(&exe.ftLastWriteTime, built_when, 64);
-    in_dir(p, 1200, G_UPDATE L"\\dol2c.py");
+    if (repo) { _snwprintf(p, 1200, L"%ls\\dol2c.py", own); p[1199] = 0; }
+    else in_dir(p, 1200, G_UPDATE L"\\dol2c.py");
     update_waiting = GetFileAttributesExW(p, GetFileExInfoStandard, &up) && (!built || CompareFileTime(&up.ftLastWriteTime, &exe.ftLastWriteTime) > 0);
     version[0] = 0;
-    if (read_text(G_UPDATE L"\\VERSION.txt", v, sizeof v)) {
+    int vok = 0;
+    if (repo) {
+        _snwprintf(p, 1200, L"%ls\\VERSION.txt", own); p[1199] = 0;
+        FILE *f = _wfopen(p, L"rb");
+        if (f) { size_t got = fread(v, 1, sizeof v - 1, f); v[got] = 0; fclose(f); vok = 1; }
+    } else vok = read_text(G_UPDATE L"\\VERSION.txt", v, sizeof v);
+    if (vok) {
         v[strcspn(v, "\r\n ")] = 0;
         MultiByteToWideChar(CP_ACP, 0, v, -1, version, 31);
         version[31] = 0;
@@ -547,6 +598,80 @@ static void load_cpu(void)
 
 static void reload(void) { load_settings(); load_controls(); load_report(); load_build(); InvalidateRect(wnd, NULL, FALSE); }
 
+/* Where the game is: disc_path.txt (beside this program, or where NATIVE_DISC_PATH_FILE says) names the folder with
+   sys\main.dol, or the one with DATA in it. Without it, the game is here or in a DATA folder beside. */
+static void disc_cfg(wchar_t *out, size_t n)
+{
+    DWORD k = GetEnvironmentVariableW(L"NATIVE_DISC_PATH_FILE", out, (DWORD)n);
+    if (!k || k >= n) { _snwprintf(out, n, L"%ls\\disc_path.txt", dir); out[n - 1] = 0; }
+}
+static int game_in(const wchar_t *d, wchar_t *game_dir, size_t n)   /* 1: d (or d\DATA) has sys\main.dol */
+{
+    wchar_t p[1200];
+    _snwprintf(p, 1200, L"%ls\\sys\\main.dol", d); p[1199] = 0;
+    if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) { _snwprintf(game_dir, n, L"%ls", d); game_dir[n - 1] = 0; return 1; }
+    _snwprintf(p, 1200, L"%ls\\DATA\\sys\\main.dol", d); p[1199] = 0;
+    if (GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) { _snwprintf(game_dir, n, L"%ls\\DATA", d); game_dir[n - 1] = 0; return 1; }
+    return 0;
+}
+static void load_disc_path(void)                          /* disc_path.txt, if it names a game: that is where it is */
+{
+    wchar_t cfg[1200], w[1100];
+    char b[2400];
+    disc_cfg(cfg, 1200);
+    FILE *f = _wfopen(cfg, L"rb");
+    if (!f) return;
+    size_t got = fread(b, 1, sizeof b - 1, f);
+    fclose(f);
+    b[got] = 0;
+    char *line = b + (got >= 3 && (unsigned char)b[0] == 0xEF && (unsigned char)b[1] == 0xBB && (unsigned char)b[2] == 0xBF ? 3 : 0);
+    for (;;) {                                            /* the first line that isn't empty or a # note */
+        while (*line == '\r' || *line == '\n' || *line == ' ' || *line == '\t') line++;
+        if (*line != '#') break;
+        while (*line && *line != '\n') line++;
+    }
+    char *end = line;
+    while (*end && *end != '\r' && *end != '\n') end++;
+    while (end > line && (end[-1] == ' ' || end[-1] == '"')) end--;
+    if (*line == '"') line++;
+    *end = 0;
+    if (!*line || !MultiByteToWideChar(CP_UTF8, 0, line, -1, w, 1100)) return;
+    game_in(w, base, 1100);
+}
+static void unpack_builder(void);
+static void choose_folder(void)                           /* "Change...": pick the folder, write disc_path.txt */
+{
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+    BROWSEINFOW bi = {0};
+    wchar_t name[MAX_PATH], path[MAX_PATH], game_dir[1100];
+    bi.hwndOwner = wnd;
+    bi.pszDisplayName = name;
+    bi.lpszTitle = L"Where is the game? Pick the folder with sys\\main.dol in it, or the one with the DATA folder.";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE id = SHBrowseForFolderW(&bi);
+    if (!id) return;
+    const BOOL ok = SHGetPathFromIDListW(id, path);
+    CoTaskMemFree(id);
+    if (!ok) return;
+    if (!game_in(path, game_dir, 1100)) {
+        MessageBoxW(wnd, L"There is no sys\\main.dol in that folder or in a DATA folder in it.\n"
+                         L"Pick the folder of your extracted disc (in Dolphin: right-click the game > Properties > Filesystem >\n"
+                         L"right-click the disc > Extract Entire Disc).", G_TITLE, MB_ICONWARNING);
+        return;
+    }
+    char u[2400];
+    wchar_t cfg[1200];
+    if (!WideCharToMultiByte(CP_UTF8, 0, path, -1, u, sizeof u, NULL, NULL)) return;
+    disc_cfg(cfg, 1200);
+    FILE *f = _wfopen(cfg, L"wb");
+    if (!f) { MessageBoxW(wnd, L"disc_path.txt couldn't be written.", G_TITLE, MB_ICONWARNING); return; }
+    fprintf(f, "%s\n", u);
+    fclose(f);
+    wcscpy(base, game_dir);
+    unpack_builder();
+    reload();
+}
+
 static int game_running(void)
 {
     if (game && WaitForSingleObject(game, 0) != WAIT_TIMEOUT) {
@@ -620,32 +745,43 @@ static void unpack_builder(void)
     fclose(f);
 }
 
-static void start(void)
+static void game_env(void)                               /* the game reads these when it starts */
 {
-    if (game_running()) return;
-    wchar_t exe[1200], cmd[1400], num[4];
-    unpack_builder();
-    in_dir(exe, 1200, G_UPDATE L"\\" G_BUILDER);
-    if (GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
-        MessageBoxW(wnd, L"The builder (" G_UPDATE L"\\" G_BUILDER L") is missing. Download the exe again from the Releases page.", G_TITLE, MB_ICONWARNING);
-        return;
-    }
-    /* the game reads these two when it starts */
+    wchar_t num[4], rs[32];
     SetEnvironmentVariableW(L"LSD_FULL", full_sel ? L"1" : NULL);
     _snwprintf(num, 4, L"%d", shape_sel);
     SetEnvironmentVariableW(L"LSD_SHAPE", num);
-    _snwprintf(cmd, 1400, L"\"%ls\" --play", exe);
+    _snwprintf(rs, 32, L"%dx%d", RES[res_sel].w, RES[res_sel].h); rs[31] = 0;
+    SetEnvironmentVariableW(L"LSD_RES", rs);              /* Render Resolution */
+    SetEnvironmentVariableW(L"LSD_FPS", fps60_sel ? L"60" : L"30");   /* Frame Rate */
+}
+
+static int start(void)                                   /* 1: the game is on its way */
+{
+    if (game_running()) return 0;
+    wchar_t exe[1200], cmd[1400], own[1400];
+    const DWORD ownn = GetEnvironmentVariableW(L"NATIVE_BUILDER_CMD", own, 1400);   /* opened by launcher.py: it plays (python launcher.py --play) */
+    unpack_builder();
+    in_dir(exe, 1200, G_UPDATE L"\\" G_BUILDER);
+    if ((!ownn || ownn >= 1400) && GetFileAttributesW(exe) == INVALID_FILE_ATTRIBUTES) {
+        MessageBoxW(wnd, L"The builder (" G_UPDATE L"\\" G_BUILDER L") is missing. Download the exe again from the Releases page.", G_TITLE, MB_ICONWARNING);
+        return 0;
+    }
+    game_env();
+    if (ownn && ownn < 1400) wcscpy(cmd, own);
+    else _snwprintf(cmd, 1400, L"\"%ls\" --play", exe);
     cmd[1399] = 0;
     STARTUPINFOW si = {0};
     PROCESS_INFORMATION pi = {0};
     si.cb = sizeof si;
-    if (!CreateProcessW(exe, cmd, NULL, NULL, FALSE, log_sel ? CREATE_NEW_CONSOLE : CREATE_NO_WINDOW, NULL, base, &si, &pi)) {
+    if (!CreateProcessW(ownn && ownn < 1400 ? NULL : exe, cmd, NULL, NULL, FALSE, log_sel ? CREATE_NEW_CONSOLE : CREATE_NO_WINDOW, NULL, base, &si, &pi)) {
         MessageBoxW(wnd, L"Windows couldn't start " G_BUILDER L".", G_TITLE, MB_ICONWARNING);
-        return;
+        return 0;
     }
     CloseHandle(pi.hThread);
     game = pi.hProcess;
     game_code = 0;
+    return 1;
 }
 
 /* For other launchers and front ends: runs the builder without the window, waits until it is done, and gives its exit
@@ -653,11 +789,9 @@ static void start(void)
    game is closed. If this exe is stopped, the builder and the game stop with it. */
 static int run_and_wait(const wchar_t *what)
 {
-    wchar_t exe[1200], cmd[1400], num[4];
+    wchar_t exe[1200], cmd[1400];
     in_dir(exe, 1200, G_UPDATE L"\\" G_BUILDER);
-    SetEnvironmentVariableW(L"LSD_FULL", full_sel ? L"1" : NULL);
-    _snwprintf(num, 4, L"%d", shape_sel);
-    SetEnvironmentVariableW(L"LSD_SHAPE", num);
+    game_env();                                          /* the same settings as LAUNCH (resolution and frame rate too) */
     _snwprintf(cmd, 1400, L"\"%ls\" %ls", exe, what);
     cmd[1399] = 0;
     STARTUPINFOW si = {0};
@@ -692,7 +826,7 @@ static int run_and_wait(const wchar_t *what)
 }
 
 static int pages(void) { return HAS_CONTROLS ? 3 : 2; }
-static void go_page(int p) { page = p; cap_end(); reload(); if (focus >= 0 && !shown(focus)) focus = -1; }
+static void go_page(int p) { page = p; dd_open = 0; cap_end(); reload(); if (focus >= 0 && !shown(focus)) focus = -1; }
 
 static void click(int b)
 {
@@ -723,16 +857,31 @@ static void click(int b)
     case B_LOG: log_sel = !log_sel; save_menu(); break;
     case B_FULLCHK: full_sel = !full_sel; save_menu(); break;
     case B_UNLCHK: unlock_sel = !unlock_sel; write_unlock(unlock_sel); break;
-    case B_GPU0: gpu_sel = 0; gpu_crashed = 0; write_gpu("off"); break;
-    case B_GPU1: gpu_sel = 1; gpu_crashed = 0; write_gpu("intel"); break;
+    case B_GPU0: gpu_sel = 0; gpu_crashed = 0; write_gpu("off"); break;    /* the processor */
+    case B_GPU1: gpu_sel = 1; gpu_crashed = 0; write_gpu("intel"); break;  /* the Intel graphics chip */
+    case B_GPU2: gpu_sel = 2; gpu_crashed = 0; write_gpu("on"); break;     /* the NVIDIA or AMD card */
+    case B_STAB0: case B_STAB1: stab = b - B_STAB0; dd_open = 0; if (focus >= 0 && !shown(focus)) focus = b; break;
+    case B_LOC: choose_folder(); break;
     case B_WIN: full_sel = 0; save_menu(); break;
     case B_FULL: full_sel = 1; save_menu(); break;
-    case B_SH0: case B_SH1: case B_SH2: shape_sel = b - B_SH0; save_menu(); break;
+    case B_SH0: case B_SH1: case B_SH2:                   /* the aspect ratio: the nearest resolution of that shape */
+        if (b == B_SH0) break;
+        if ((b == B_SH2) != (res_sel < RES_WIDE)) {
+            int best = -1;
+            for (int i = b == B_SH2 ? 0 : RES_WIDE; i < (b == B_SH2 ? RES_WIDE : RES_N); i++)
+                if (best < 0 || abs(RES[i].h - RES[res_sel].h) < abs(RES[best].h - RES[res_sel].h)) best = i;
+            res_sel = best;
+        }
+        shape_sel = b - B_SH0; save_menu(); break;
+    case B_RES: dd_open = !dd_open; dd_hot = res_sel; break;
     case B_UN1: unlock_sel = 1; write_unlock(1); break;
     case B_UN0: unlock_sel = 0; write_unlock(0); break;
     case B_BOT0: case B_BOT1: case B_BOT2: case B_BOT3: bots_sel = b - B_BOT0; write_bots(bots_sel); break;
     case B_LOGO0: case B_LOGO1: logos_sel = b == B_LOGO1; write_logos(logos_sel); break;   /* TFU2: the company logos */
     case B_HELP0: case B_HELP1: help_sel = b == B_HELP1; write_help(help_sel); break;
+    case B_MENU0: case B_MENU1: menu_sel = b == B_MENU0; save_menu(); break;
+    case B_FPS30: case B_FPS60: fps60_sel = b == B_FPS60; save_menu(); break;
+    case B_STRAP0: case B_STRAP1: strap_sel = b == B_STRAP1; write_strap(strap_sel); break;
     case B_DBG0: case B_DBG1: debug_sel = b == B_DBG0; write_debug(debug_sel); break;   /* TFU2: the developer menu */
     }
     InvalidateRect(wnd, NULL, FALSE);
@@ -745,11 +894,46 @@ static int hit(int x, int y)
     return -1;
 }
 
+/* The Render Resolution list: two columns (16:9, 4:3) under its box. */
+#define DD_X MX
+#define DD_Y 304
+#define DD_ROW 26
+#define DD_COLW 220
+static int dd_rows(void) { return RES_N - RES_WIDE > RES_WIDE ? RES_N - RES_WIDE : RES_WIDE; }
+static int dd_item_at(int x, int y)                     /* (window pixels) */
+{
+    const int lx = MulDiv(x, 96, dpi) - DD_X, ly = MulDiv(y, 96, dpi) - DD_Y - 30;
+    if (lx < 0 || lx >= 2 * DD_COLW || ly < 0) return -1;
+    const int col = lx / DD_COLW, row = ly / DD_ROW, n = col ? RES_N - RES_WIDE : RES_WIDE;
+    return row < n ? (col ? RES_WIDE : 0) + row : -1;
+}
+static int dd_inside(int x, int y)
+{
+    const int lx = MulDiv(x, 96, dpi) - DD_X, ly = MulDiv(y, 96, dpi) - DD_Y;
+    return lx >= 0 && lx < 2 * DD_COLW && ly >= 0 && ly < 30 + dd_rows() * DD_ROW + 8;
+}
+static void dd_pick(int i)
+{
+    if (i >= 0 && i < RES_N) { res_sel = i; shape_sel = i < RES_WIDE ? 2 : 1; save_menu(); }
+    dd_open = 0; focus = B_RES;
+}
+static void dd_move(int dx, int dy)                       /* the arrows or the D-pad while the list is open */
+{
+    int i = dd_hot < 0 ? res_sel : dd_hot, col = i >= RES_WIDE, row = col ? i - RES_WIDE : i;
+    if (dx) { col = !col; }
+    row += dy;
+    const int n = col ? RES_N - RES_WIDE : RES_WIDE;
+    if (row < 0) row = 0;
+    if (row >= n) row = n - 1;
+    dd_hot = (col ? RES_WIDE : 0) + row;
+}
+
 /* A controller or the arrow keys: go to the nearest button that way. */
 static void move_focus(int dx, int dy)
 {
+    if (dd_open) { pad_mode = 1; dd_move(dx, dy); InvalidateRect(wnd, NULL, FALSE); return; }
     pad_mode = 1;
-    if (focus < 0 || !shown(focus)) { focus = page == 0 ? B_PLAY : page == 1 ? B_GPU0 : B_TAB0; InvalidateRect(wnd, NULL, FALSE); return; }
+    if (focus < 0 || !shown(focus)) { focus = page == 0 ? B_PLAY : page == 1 ? B_STAB0 + stab : B_TAB0; InvalidateRect(wnd, NULL, FALSE); return; }
     const int fx = box[focus].x + box[focus].w / 2, fy = box[focus].y + box[focus].h / 2;
     int best = -1, best_d = 1 << 30;
     for (int i = 0; i < B_N; i++) {
@@ -767,6 +951,7 @@ static void move_focus(int dx, int dy)
 static void press_focus(void)
 {
     pad_mode = 1;
+    if (dd_open) { dd_pick(dd_hot); InvalidateRect(wnd, NULL, FALSE); return; }
     if (focus >= 0 && shown(focus)) click(focus);
     else if (page == 0) click(B_PLAY);
     else move_focus(0, 1);
@@ -913,36 +1098,72 @@ static void page_play(HDC dc)
 
 static void page_settings(HDC dc)
 {
+    static const wchar_t *tabs[2] = {L"General", L"Graphics"};
     text_f(dc, MX, 50, 600, 56, L"Settings", 34, 300, L"Segoe UI Light", RGB(240, 244, 250), DT_LEFT | DT_SINGLELINE);
-    ONE(MX, 100, L"Used at the next start.", 13, 400, DIM);
-    ONE(MX, 130, gpu_sel == 2 ? L"Drawn by: graphics card (set by hand in native_gpu.txt)" : L"Drawn by", 14, 600, MID);
-    button(dc, B_GPU0, L"Processor", gpu_sel == 0, 15);
-    button(dc, B_GPU1, L"Intel graphics", gpu_sel == 1, 15);
-    ONE(MX, 216, L"Screen", 14, 600, MID);
-    button(dc, B_WIN, L"Window", !full_sel, 15);
-    button(dc, B_FULL, L"Full screen", full_sel, 15);
-    ONE(MX, 302, L"Picture shape", 14, 600, MID);
-    button(dc, B_SH0, L"As the game", shape_sel == 0, 15);
-    button(dc, B_SH1, L"4:3", shape_sel == 1, 15);
-    button(dc, B_SH2, L"16:9", shape_sel == 2, 15);
-    if (HAS_CONTROLS) {
-        ONE(MX, 388, L"Everything unlocked  (off = your own save)", 14, 600, MID);
-        button(dc, B_UN1, L"On", unlock_sel, 15);
-        button(dc, B_UN0, L"Off", !unlock_sel, 15);
+    for (int i = 0; i < 2; i++) button(dc, B_STAB0 + i, tabs[i], stab == i, 14);
+    if (stab == 0) {
+        wchar_t s[1400];
+        ONE(MX, 150, L"Game location", 14, 600, MID);
+        _snwprintf(s, 1399, L"%ls", base); s[1399] = 0;
+        text(dc, MX, 176, 470, 26, s, 13, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_PATH_ELLIPSIS);
+        button(dc, B_LOC, L"Change...", 0, 14);
+#define LABEL(x, y, t) text(dc, x, y, 320, 26, t, 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS)
+        if (HAS_CONTROLS) {
+            LABEL(MX, 236, L"Everything unlocked");
+            button(dc, B_UN1, L"On", unlock_sel, 15);
+            button(dc, B_UN0, L"Off", !unlock_sel, 15);
+        } else {
+            LABEL(MX, 236, L"Company logos at the start");
+            button(dc, B_LOGO0, L"Play", !logos_sel, 15);
+            button(dc, B_LOGO1, L"Skip", logos_sel, 15);
+            LABEL(MX + 330, 236, L"Debug menu  (Back + Start)");
+            button(dc, B_DBG0, L"On", debug_sel, 15);
+            button(dc, B_DBG1, L"Off", !debug_sel, 15);
+            LABEL(MX, 408, L"Wii strap screen at the start");
+            button(dc, B_STRAP0, L"Show", !strap_sel, 15);
+            button(dc, B_STRAP1, L"Skip", strap_sel, 15);
+            ONE(MX, 494, L"Duel bots in multiplayer  (experimental: the PC plays Wii Remotes 2 to 4)", 14, 600, MID);
+            static const wchar_t *n[4] = {L"None", L"1", L"2", L"3"};
+            for (int i = 0; i < 4; i++) button(dc, B_BOT0 + i, n[i], bots_sel == i, 15);
+        }
+        LABEL(MX, 322, L"Help bar in the game");
+        button(dc, B_HELP0, L"Show", !help_sel, 15);
+        button(dc, B_HELP1, L"Hide", help_sel, 15);
+        LABEL(MX + 330, 322, L"This launcher at every start");
+        button(dc, B_MENU0, L"Show", menu_sel, 15);
+        button(dc, B_MENU1, L"Skip", !menu_sel, 15);
+        if (!menu_sel) text(dc, MX + 330, 392, 330, 40, L"Skipped: starting goes straight into the game.",
+                            12, 400, DIM, DT_LEFT | DT_WORDBREAK);
+#undef LABEL
     } else {
-        ONE(MX, 388, L"Duel bots in multiplayer  (experimental: the PC plays Wii Remotes 2 to 4)", 14, 600, MID);
-        static const wchar_t *n[4] = {L"None", L"1", L"2", L"3"};
-        for (int i = 0; i < 4; i++) button(dc, B_BOT0 + i, n[i], bots_sel == i, 15);
-        text(dc, MX, 474, 236, 26, L"Company logos at the start", 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-        button(dc, B_LOGO0, L"Play", !logos_sel, 15);
-        button(dc, B_LOGO1, L"Skip", logos_sel, 15);
-        text(dc, MX + 488, 474, 236, 26, L"Debug menu  (Back + Start)", 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-        button(dc, B_DBG0, L"On", debug_sel, 15);
-        button(dc, B_DBG1, L"Off", !debug_sel, 15);
+        ONE(MX, 150, gpu_crashed ? L"Drawn by  (the last run stopped while the graphics card was drawing: the CPU draws now)" :
+                     gpu_sel == 2 ? L"Drawn by  (only with a stable graphics driver: a bad one can stop the whole PC)" : L"Drawn by", 14, 600, MID);
+        button(dc, B_GPU0, L"CPU", gpu_sel == 0, 15);
+        button(dc, B_GPU1, L"Intel graphics", gpu_sel == 1, 15);
+        button(dc, B_GPU2, L"NVIDIA / AMD", gpu_sel == 2, 15);
+        ONE(MX, 236, gpu_sel == 0 ? L"Render Resolution  (the CPU draws in the Wii's own size: this sets the window's size)" : L"Render Resolution", 14, 600, MID);
+        {
+            wchar_t r[64];
+            const int b = B_RES, over = hover == b || dd_open;
+            _snwprintf(r, 64, L"%d x %d   (%ls)", RES[res_sel].w, RES[res_sel].h, res_sel < RES_WIDE ? L"16:9" : L"4:3"); r[63] = 0;
+            panel(dc, box[b].x, box[b].y, box[b].w, box[b].h, 6, over ? RGB(34, 44, 58) : RGB(20, 27, 37), over ? TEAL_LIGHT : RGB(58, 72, 90));
+            text(dc, box[b].x + 14, box[b].y, box[b].w - 50, box[b].h, r, 15, 600, RGB(255, 255, 255), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+            const int ax = box[b].x + box[b].w - 26, ay = box[b].y + box[b].h / 2;   /* the arrow */
+            line(dc, ax - 6, ay - 3 + (dd_open ? 6 : 0), ax, ay + 3 - (dd_open ? 6 : 0), 2, MID);
+            line(dc, ax, ay + 3 - (dd_open ? 6 : 0), ax + 6, ay - 3 + (dd_open ? 6 : 0), 2, MID);
+            focus_ring(dc, b);
+        }
+        ONE(MX, 322, L"Screen", 14, 600, MID);
+        button(dc, B_WIN, L"Window", !full_sel, 15);
+        button(dc, B_FULL, L"Full screen", full_sel, 15);
+        ONE(MX, 408, L"Aspect Ratio", 14, 600, MID);
+        button(dc, B_SH1, L"4:3", shape_sel == 1, 15);
+        button(dc, B_SH2, L"16:9", shape_sel == 2, 15);
+        ONE(MX, 494, L"Frame Rate", 14, 600, MID);
+        button(dc, B_FPS30, L"30 (Default)", !fps60_sel, 15);
+        button(dc, B_FPS60, L"60 (Experimental)", fps60_sel, 15);
     }
-    text(dc, MX + 244, 474, 236, 26, L"Help bar in the game", 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
-    button(dc, B_HELP0, L"Show", !help_sel, 15);
-    button(dc, B_HELP1, L"Hide", help_sel, 15);
+    ONE(MX, 572, L"Changes are used at the next start.", 13, 400, DIM);
 }
 
 static void page_controls(HDC dc)
@@ -1011,6 +1232,25 @@ static void hints(HDC dc)
     x += hint_pill(dc, x, y, L"START") + 6; hint_word(dc, x, y, L"Launch");
 }
 
+static void dd_paint(HDC dc)                            /* the Render Resolution list: drawn last, over everything */
+{
+    if (dd_open && page == 1 && stab == 1) {
+        const int h = 30 + dd_rows() * DD_ROW + 8;
+        panel(dc, DD_X, DD_Y, 2 * DD_COLW, h, 6, RGB(16, 22, 31), TEAL_LIGHT);
+        text(dc, DD_X + 14, DD_Y + 4, DD_COLW - 20, 24, L"16:9", 13, 600, TEAL_LIGHT, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        text(dc, DD_X + DD_COLW + 14, DD_Y + 4, DD_COLW - 20, 24, L"4:3", 13, 600, TEAL_LIGHT, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        for (int i = 0; i < RES_N; i++) {
+            const int col = i >= RES_WIDE, row = col ? i - RES_WIDE : i;
+            const int x = DD_X + 6 + col * DD_COLW, y = DD_Y + 30 + row * DD_ROW;
+            wchar_t r[40];
+            _snwprintf(r, 40, L"%d x %d", RES[i].w, RES[i].h); r[39] = 0;
+            if (i == dd_hot || i == res_sel) panel(dc, x, y, DD_COLW - 12, DD_ROW - 2, 4, i == res_sel ? TEAL_DARK : RGB(34, 44, 58), i == dd_hot ? TEAL_LIGHT : TEAL_DARK);
+            text(dc, x + 10, y, DD_COLW - 30, DD_ROW - 2, r, 14, i == res_sel ? 600 : 400, i == res_sel || i == dd_hot ? RGB(255, 255, 255) : MID,
+                 DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        }
+    }
+}
+
 static void paint(HDC dc)
 {
     static const wchar_t *nav[4] = {L"Play", L"Settings", L"Controls", L"Releases  \x2197"};
@@ -1072,6 +1312,7 @@ static void paint(HDC dc)
     }
     hints(dc);
     panel(dc, 0, 0, W0, H0, 0, (COLORREF)-1, RGB(44, 56, 72));     /* a thin frame */
+    dd_paint(dc);
 }
 
 /* ---- the controller: polled 25 times a second while this window is in front ---- */
@@ -1104,7 +1345,7 @@ static void pad_tick(void)
     else if (go & 0x0004) move_focus(-1, 0);
     else if (go & 0x0008) move_focus(1, 0);
     if (fresh & 0x1000) press_focus();                    /* A */
-    if (fresh & 0x2000) { pad_mode = 1; if (page) go_page(0); }   /* B */
+    if (fresh & 0x2000) { pad_mode = 1; if (dd_open) dd_open = 0; else if (page) go_page(0); }   /* B */
     if (fresh & 0x0100) { pad_mode = 1; go_page((page + pages() - 1) % pages()); }   /* LB */
     if (fresh & 0x0200) { pad_mode = 1; go_page((page + 1) % pages()); }             /* RB */
     if (fresh & 0x0010) click(B_PLAY);                    /* START */
@@ -1134,6 +1375,11 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return HTCLIENT;
     }
     case WM_MOUSEMOVE: {
+        if (dd_open) {                                    /* the list is open: only it */
+            const int i = dd_item_at((short)LOWORD(lp), (short)HIWORD(lp));
+            if (i != dd_hot || hover >= 0) { dd_hot = i; hover = -1; pad_mode = 0; InvalidateRect(h, NULL, FALSE); }
+            return 0;
+        }
         int b = hit((short)LOWORD(lp), (short)HIWORD(lp)), c = cell_at((short)LOWORD(lp), (short)HIWORD(lp));
         static LPARAM at;                                 /* (Windows also sends moves when nothing moved) */
         const int moved = lp != at;
@@ -1148,6 +1394,13 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (LOWORD(lp) == HTCLIENT && (hover >= 0 || cell_hover >= 0)) { SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_HAND)); return TRUE; }
         break;
     case WM_LBUTTONUP: {
+        if (dd_open) {                                    /* a pick, or a click outside: closes it */
+            const int x = (short)LOWORD(lp), y = (short)HIWORD(lp), i = dd_item_at(x, y);
+            if (i >= 0) dd_pick(i);
+            else if (!dd_inside(x, y)) dd_open = 0;
+            InvalidateRect(h, NULL, FALSE);
+            return 0;
+        }
         int b = hit((short)LOWORD(lp), (short)HIWORD(lp)), c = cell_at((short)LOWORD(lp), (short)HIWORD(lp));
         if (b >= 0) { focus = b; click(b); }
         else if (c >= 0) { cap_end(); cap_begin(rows[tab][c / 4].act, c % 4); InvalidateRect(h, NULL, FALSE); }
@@ -1190,7 +1443,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         else if (wp == VK_RIGHT) move_focus(1, 0);
         else if (wp == VK_RETURN || wp == VK_SPACE) press_focus();
         else if (wp >= '1' && wp < '1' + (WPARAM)pages()) go_page((int)(wp - '1'));
-        else if (wp == VK_ESCAPE) { if (page) go_page(0); else DestroyWindow(h); }
+        else if (wp == VK_ESCAPE) { if (dd_open) dd_open = 0; else if (page) go_page(0); else DestroyWindow(h); }
         InvalidateRect(h, NULL, FALSE);
         return 0;
     case WM_TIMER: {
@@ -1228,6 +1481,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
         _snwprintf(probe, 1200, L"%ls\\DATA\\sys\\main.dol", dir); probe[1199] = 0;
         if (GetFileAttributesW(probe) != INVALID_FILE_ATTRIBUTES) { _snwprintf(base, 1100, L"%ls\\DATA", dir); base[1099] = 0; }
     }
+    load_disc_path();                                     /* disc_path.txt says where, if it names a game */
+    { wchar_t g[1100]; DWORD k = GetEnvironmentVariableW(L"NATIVE_GAME_DIR", g, 1100); if (k && k < 1100) wcscpy(base, g); }   /* (opened by launcher.py) */
 
     HMODULE u = GetModuleHandleW(L"user32.dll");
     BOOL (WINAPI *aware)(void) = (BOOL (WINAPI *)(void))(void *)GetProcAddress(u, "SetProcessDPIAware");
@@ -1244,6 +1499,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR args, int show)
     unpack_builder();
     if (args && wcsstr(args, L"--build")) return run_and_wait(L"--build");
     if (args && wcsstr(args, L"--play")) return run_and_wait(L"--play");   /* (the game uses it too, when it learned code) */
+    if (!menu_sel && !(args && args[0]) && !(GetAsyncKeyState(VK_SHIFT) & 0x8000) && start()) return 0;   /* "This launcher at every start: Skip"
+                                                                                       (Shift held: the window all the same) */
     load_xinput();
     start_gdiplus();
     cover = load_picture(L"menu_cover.png", L"menu_cover.jpg");

@@ -66,11 +66,11 @@ Switch controllers use the buttons in the same places. On the keyboard, move wit
 
 ## Something not working?
 
-**The window closed and came back by itself.** That's normal. The game reached code that wasn't translated yet, so the port is building it in. Leave TFU2PC.exe open and it starts the game again.
+**The window closed and came back by itself.** That's normal up to version 0.1.3. The game reached code that wasn't translated yet, so the port is building it in. Leave TFU2PC.exe open and it starts the game again.
 
 **The picture is black.** Get the [latest version](https://github.com/philippberk3l-ops/tfu2-wii-pc-port/releases/latest): this was fixed in 0.1.2.
 
-**It's slow.** 3D scenes are drawn by the processor, so big scenes can be slow on some PCs.
+**It's slow.** 3D scenes are drawn by the processor, so big scenes can be slow on some PCs. The Intel graphics setting can be even slower.
 
 **Windows warns about an unknown program.** The exe isn't signed. All of its code is in this repository, it never connects to the internet, and [SECURITY.md](SECURITY.md) shows how to check it.
 
@@ -106,7 +106,7 @@ The pack is made from the game's data: keep it to yourself, and don't share it o
 
 This is a static recompilation, not an emulator. `dol2c.py` reads the game's own `main.dol` from **your** extracted disc and translates its PowerPC code into C. It also writes the C code that stands in for the Wii hardware: graphics, sound, the Wii Remote and Nunchuk over emulated Bluetooth, the disc and the save memory. The Zig C compiler turns all of that into a Windows program on your PC.
 
-When the game reaches code that wasn't translated yet, the program saves the address (`native_learned.txt`) or the code it loaded while running (`native_modules\`) and closes. The launcher translates that too, builds again and starts the game again. So the port keeps learning the game as you play it.
+When the game reaches code that wasn't translated yet, a small interpreter runs it at once, and the program saves the address (`native_learned.txt`) or the code it loaded while running (`native_modules\`). When you close the game, the launcher builds it in for the next time. So the port keeps learning the game as you play it. (Up to version 0.1.3, the game closes and starts again instead.)
 
 </details>
 
@@ -141,7 +141,7 @@ What's in `tools/`:
 
 ## Credits
 
-- **[Wastelander121](https://github.com/Wastelander121/tfu2-wii-pc-port)**: working saves and movies, the Xbox 360 style controller layout, and the launcher's logo, help bar and debug menu settings.
+- **[Wastelander121](https://github.com/Wastelander121/tfu2-wii-pc-port)**: working saves and movies, the Xbox 360 style controller layout, running new code without a restart, and many of the launcher's settings.
 - **[xbenjames](https://github.com/xbenjames/SWBF3-PC)**: the launcher's look, the release layout and the version numbers follow their Star Wars Battlefront III PC port. No code from it is used.
 - **The Dolphin emulator project**: the documentation of the Wii hardware, and `TFU2PC_font_western.bin`, its free stand-in for the Wii system font.
 - **Zig** (the C compiler that builds the game on your PC; the release exe carries it, MIT licence) and **PyInstaller** (which packs the launcher into an exe).
