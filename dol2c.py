@@ -2674,7 +2674,7 @@ static const char hlsl_smaa_tail[] =
 
 typedef struct { uint64_t key; ID3D11ShaderResourceView *v; uint32_t used, size; } Kept;
 typedef struct { uint32_t at; int W, H, fmt; ID3D11Texture2D *t; ID3D11ShaderResourceView *v; ID3D11RenderTargetView *r; uint32_t used; } Copied;
-typedef struct { int w, h; ID3D11Texture2D *t, *back; ID3D11RenderTargetView *r; } Out;
+typedef struct { int w, h; ID3D11Texture2D *t, *back[2]; ID3D11RenderTargetView *r; } Out;   /* (two read-back copies: see gpu_show) */
 static ID3D11Device *D;
 static ID3D11DeviceContext *X;
 static int S = 1, lost;
@@ -3203,9 +3203,10 @@ void *gpu_tex_make(uint64_t key, int w, int h, const uint32_t *px)
 static int out_make(Out *o, int w, int h)
 {
     if (o->t && o->w == w && o->h == h) return 1;
-    if (o->t) { ID3D11Texture2D_Release(o->t); ID3D11Texture2D_Release(o->back); ID3D11RenderTargetView_Release(o->r); memset(o, 0, sizeof *o); }
+    if (o->t) { ID3D11Texture2D_Release(o->t); ID3D11Texture2D_Release(o->back[0]); ID3D11Texture2D_Release(o->back[1]); ID3D11RenderTargetView_Release(o->r); memset(o, 0, sizeof *o); }
     if (!make_tex(w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, &o->t) ||
-        !make_tex(w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, &o->back) || wrong(ID3D11Device_CreateRenderTargetView(D, RES(o->t), NULL, &o->r))) return 0;
+        !make_tex(w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, &o->back[0]) || !make_tex(w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, &o->back[1]) ||
+        wrong(ID3D11Device_CreateRenderTargetView(D, RES(o->t), NULL, &o->r))) return 0;
     o->w = w; o->h = h;
     return 1;
 }
@@ -3219,6 +3220,8 @@ static int read_back(ID3D11Texture2D *t, int w, int h, uint32_t *to)
 }
 int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, uint32_t *big)
 {
+    static int cur, pending, have_last, lw, lh, lbw, lbh, lbig;     /* the read-back copy written now; one waiting to be read; the sizes
+                                                                      of the picture in the buffers */
     if (!soft) {
         D3D11_SAMPLER_DESC d;
         memset(&d, 0, sizeof d);
@@ -3246,11 +3249,28 @@ int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
         ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(0), 0);
         view(tw, th);
         ID3D11DeviceContext_Draw(X, 3, 0);
-        ID3D11DeviceContext_CopyResource(X, RES(outs[i].back), RES(outs[i].t));
+        ID3D11DeviceContext_CopyResource(X, RES(outs[i].back[cur]), RES(outs[i].t));
     }
     ID3D11DeviceContext_Flush(X);
-    if (!read_back(outs[0].back, w, h, small_px)) return 0;
-    if (big && !read_back(outs[1].back, bw, bh, big)) return 0;
+    /* The picture comes back one frame late: the card's copy of THIS picture is left to finish while the game goes on, and the
+       one from the frame before (long finished) is read now. Waiting for each picture had the card and the processor take
+       turns - 14 ms a picture at 3200 x 2640 with nothing else happening (native_report). When the sizes change (another
+       part of the picture, the window resized) this picture is waited for once, as before; the next one is then shown a
+       second time while the line fills again. */
+    const int same = have_last && lw == w && lh == h && lbw == bw && lbh == bh && lbig == (big != NULL);
+    if (same) {
+        if (pending) {
+            if (!read_back(outs[0].back[cur ^ 1], w, h, small_px)) return 0;
+            if (big && !read_back(outs[1].back[cur ^ 1], bw, bh, big)) return 0;
+        }
+        pending = 1;
+        cur ^= 1;
+    } else {
+        if (!read_back(outs[0].back[cur], w, h, small_px)) return 0;
+        if (big && !read_back(outs[1].back[cur], bw, bh, big)) return 0;
+        pending = 0;
+        have_last = 1; lw = w; lh = h; lbw = bw; lbh = bh; lbig = big != NULL;
+    }
     return !lost;
 }
 int gpu_peek(uint32_t *colour, uint32_t *z)
