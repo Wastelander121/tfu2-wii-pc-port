@@ -6072,46 +6072,6 @@ static void bar_key(void)
     bar_f = f;
     bar_state = 1;
 }
-/* F4 (a camera study, TFU2): the game's whole memory as it is now - native_ram1.bin (MEM1 then MEM2, as the Wii holds
-   them) - and native_ram1.txt with where the player and its camera are. Up to 4 a run. */
-static int qte_addr_ok(uint32_t a);
-static void ram_key(void)
-{
-    static int n;
-    if (n >= 4) return;
-    char path[1200], name[64];
-    snprintf(path, sizeof path, "%s", g_report_path);
-    char *sl = strrchr(path, '/'), *s2 = strrchr(path, '\\');
-    if (!sl || (s2 && s2 > sl)) sl = s2;
-    n++;
-    snprintf(name, sizeof name, "native_ram%d.bin", n);
-    snprintf(sl ? sl + 1 : path, sizeof path - (size_t)(sl ? sl + 1 - path : 0), "%s", name);
-    FILE *f = fopen(path, "wb");
-    if (!f) return;
-    fwrite(mem1, 1, MEM1_SIZE, f);
-    fwrite(mem2, 1, MEM2_SIZE, f);
-    fclose(f);
-    snprintf(name, sizeof name, "native_ram%d.txt", n);
-    snprintf(sl ? sl + 1 : path, sizeof path - (size_t)(sl ? sl + 1 - path : 0), "%s", name);
-    f = fopen(path, "w");
-    if (!f) return;
-    fprintf(f, "At %.1f s. MEM1 at 80000000 (%u bytes), then MEM2 at 90000000 (%u bytes).\n", (double)tb_now() / 60750000.0, MEM1_SIZE, MEM2_SIZE);
-    for (int k = 0; k < 4; k++) {
-        const uint32_t act = MEM_READ32(0x80605088u + 12u * (uint32_t)k + 4u);
-        fprintf(f, "hero %d: actor %08X", k, act);
-        if (qte_addr_ok(act)) {
-            const uint32_t node = MEM_READ32(act + 0x0Cu), view = MEM_READ32(act + 3804u);
-            fprintf(f, " node %08X view %08X", node, view);
-            if (qte_addr_ok(view)) {
-                float v[8];
-                for (int i = 0; i < 8; i++) { uint32_t w = MEM_READ32(view + 4u * (uint32_t)i); memcpy(&v[i], &w, 4); }
-                fprintf(f, " | view +04 pos %.3f %.3f %.3f | +10 angles %.4f %.4f %.4f | +1C %.4f", v[1], v[2], v[3], v[4], v[5], v[6], v[7]);
-            }
-        }
-        fprintf(f, "\n");
-    }
-    fclose(f);
-}
 static void bar_frame(void)                               /* at each finished picture */
 {
     if (bar_state == 1) { bar_state = 2; bar_n = 0; bar_pic++; return; }
@@ -6167,14 +6127,54 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
     int f = op & 7, type = (op >> 3) & 7;               /* quads, quads, triangles, strip, fan, lines, line strip, points */
     gx_mix_note(n, f);
     if ((gx_skip && !gx_nw) || gx_drop) return;
-    if (ptr_ring_hide && TFU2_PAD && type == 0 && n == 4 && xf_reg[0x26] == 1 && G.zon && G.blend && G.tex[0].fmt == 6 && G.tex[0].w == 64 &&
-        G.tex[0].h == 64 && !G.tex[0].copied) { ptr_rings_hidden++; return; }   /* (see ptr_ring_hide) */
     uint64_t t0 = gx_nw ? 0 : host_us();
     if (gx_dirty) {
         gx_setup();
         if (gx_nw) gx_rec_state();
         gx_dirty = 0;
     }
+    if (ptr_ring_hide && TFU2_PAD && xf_reg[0x26] == 1 && G.blend && G.tex[0].fmt == 6 && G.tex[0].w == 64 && G.tex[0].h == 64 && !G.tex[0].copied) {
+        /* anything of this kind - the pointer's ring (a quad drawn with depth), the ring and cursor a grip shows (two triangles
+           or a quad, without depth) - except the HUD's own two 64 x 64 pieces, known by where they start: (19, 21) and (218, 30)
+           in the Wii's 640 x 480 (the ring also came by the HUD's corner, so the place alone wasn't enough) */
+        int ring = 0;
+        /* a ring or a star? (the grip's bright star - kept - is drawn as a flat quad without depth too, as is the ring a grip
+           shows for a moment at first): by the picture - a ring is clear in the middle and solid out at its rim, the star solid
+           in the middle */
+        int ringpic = 0;
+        {
+            const GxTex *t0 = &G.tex[0];
+            const uint8_t *td = t0->raw ? t0->raw : t0->data;
+            if (td) {
+                #define A64(x, y) td[(((y) >> 2) * 16 + ((x) >> 2)) * 64 + (((y) & 3) * 4 + ((x) & 3)) * 2]   /* RGBA8: alpha of texel x, y */
+                const int ac = (A64(31, 31) + A64(32, 32) + A64(31, 32) + A64(32, 31)) / 4;
+                int ar = 0;
+                for (int r = 20; r <= 29; r++) {
+                    const int v[4] = {A64(32 - r, 32), A64(32 + r - 1, 32), A64(32, 32 - r), A64(32, 32 + r - 1)};
+                    for (int i = 0; i < 4; i++) if (v[i] > ar) ar = v[i];
+                }
+                #undef A64
+                ringpic = ar >= 64 && ac * 2 < ar;
+            }
+        }
+        if ((type == 0 && n == 4 && (G.zon || ringpic)) || (type == 2 && n == 6)) {
+            gx_plan_make(op & 7);
+            const unsigned vsz = gx_pl.bytes;
+            float x0 = 1e9f, y0 = 1e9f;
+            int ok = 1;
+            for (unsigned i = 0; i < n; i++) {
+                GxVert v0;
+                gx_decode(p + (size_t)i * vsz, &v0);
+                if (!(v0.p[3] > 0.05f)) { ok = 0; break; }
+                const float sx = v0.p[0] / v0.p[3] * G.wd + G.xo - G.offx, sy = v0.p[1] / v0.p[3] * G.ht + G.yo - G.offy;
+                if (sx < x0) x0 = sx; if (sy < y0) y0 = sy;
+            }
+            const int hud = (fabsf(x0 - 19.f) < 4.f && fabsf(y0 - 21.f) < 4.f) || (fabsf(x0 - 218.f) < 4.f && fabsf(y0 - 30.f) < 4.f);
+            ring = ok && !hud;
+        }
+        if (ring) { ptr_rings_hidden++; return; }
+    }   /* (see ptr_ring_hide; after the set-up: this draw's own
+                                                             settings - before it, the last draw's were looked at and HUD pieces went) */
     if (0 && TFU2_PAD && !bar_state && bar_shots < 3 && xf_reg[0x26] == 1 && G.blend && !G.zon && n <= 16) {   /* (off: F2 instead) */
         gx_plan_make(op & 7);
         bar_check(p, n, gx_pl.bytes, (op >> 3) & 7);
@@ -9332,14 +9332,14 @@ static intptr_t __stdcall gx_wndproc(void *h, unsigned m, uintptr_t w, intptr_t 
     if (m == 0x0100 && w == 0x70) { if (!(l >> 30 & 1) && hint_off != 1) hint_mode = (hint_mode + 1) % 3; return 0; }   /* F1 (not when hidden in the launcher) */
     if (m == 0x0100 && w == 0x72) { if (!(l >> 30 & 1)) stats_key(); return 0; }
     if (m == 0x0100 && w == 0x71) { if (!(l >> 30 & 1)) bar_key(); return 0; }
-    if (m == 0x0100 && w == 0x73) { if (!(l >> 30 & 1)) ram_key(); return 0; }   /* F4: the game's memory, for the camera study */   /* F2: write down the next picture (the HUD's bars) */   /* F3: frame rate, CPU and GPU (the launcher's Debug tab) */
     if (m == 0x0100 && w == 0x75) { if (!(l >> 30 & 1)) ins_key(); return 0; }   /* F6 */
     if (m == 0x0100 && w == 0x76) { if (!(l >> 30 & 1)) { shape_mode = (shape_mode + 1) % 3; gx_dirty = 1; } return 0; }   /* F7 */
     if (m == 0x0100 && w == 0x78) { if (!(l >> 30 & 1)) pic_nice = !pic_nice; return 0; }   /* F9 */
     if (m == 0x0100 && w == 0x74) { if (!(l >> 30 & 1)) { saber_all = saber_all + 1 >= SC_N ? -1 : saber_all + 1; gx_dirty = 1; } return 0; }   /* F5: saber colour */
     if (m == 0x0100 && w == 0x77) { if (!(l >> 30 & 1)) gpu_key(); return 0; }   /* F8 */
     if ((m == 0x0100 && w == 0x7A) || (m == 0x0104 && w == 0x0D)) { gx_toggle_full(h); return 0; }   /* F11, Alt+Enter */
-    if (m == 0x0104 && w == 0x12 && !(l >> 30 & 1)) { kb_ptr = !kb_ptr; return 0; }   /* Alt: the story's mouse - pointer or camera */
+    if (m == 0x0104 && w == 0x12) return 0;               /* Alt: nothing (it switched the story's mouse to a pointer: no longer
+                                                             needed - the mouse is always the camera, kb_ptr stays 0) */
     if (m == 0x0106 || (m == 0x0112 && (w & 0xFFF0u) == 0xF100u)) return 0;   /* Alt alone: no menu that freezes the game */
     if (m == 0x0020 && (l & 0xFFFF) == 1 && (gx_full || wm_ir_on || ptr_hide_play || host_us() - cam_mouse_cap_us < 500000)) {   /* (also: the
                                                              story's mouse camera holds the cursor, or the pointer is hidden in play) */          /* over the picture: the game draws its own pointer */
@@ -11565,15 +11565,23 @@ void rt_pause_set(CPUContext *ctx)
 static volatile float cam_pitch_add = NAN;                /* up / down where you left it, in radians (plus: down); NAN: the game's
                                                              own until you first move it (then the game's own rises and dips -
                                                              jumping, its collision tilt - don't move it any more) */
-static volatile float cam_pitch_game = 0.1396f;           /* the game's own pitch, last seen (where your first move starts from) */
+static volatile float cam_pitch_game = 0.1396f;
+static volatile int cam_gripping;                         /* gripping with the Force just now ... */
+static volatile uint64_t cam_grip_us;                     /* (host_us: last told - an old "gripping" counts as not) */
+static volatile float cam_grip_py;                        /* ... with the pointer this high (-1 top, 1 bottom, in the game's own view):
+                                                             the camera's up / down follows it, so what you hold stays in sight up to
+                                                             a ceiling or down to the floor (the game's camera only turns sideways) */           /* the game's own pitch, last seen (where your first move starts from) */
 static volatile float cam_yaw_want;                       /* the mouse's left / right: the yaw it asks for (the game's turn follows) */
 static volatile int cam_yaw_mouse;                        /* 1: the mouse drives left / right (drawn at cam_yaw_want at once) */
 static float cam_pitch_shown, cam_yaw_shown;               /* what was drawn: eased towards what is asked, every picture */
 static int cam_shown_ok;
+static float cam_feet_y_shown;                            /* the followed point's height, eased (rt_cam_pos) */
 static float cam_dist_shown;                              /* the distance drawn: eased (the game's camera cuts in briefly as it turns) */
 static uint64_t cam_shown_t;
 static int cam_invert = -1;                               /* native_camera.txt "invert=on": mouse / stick up looks down */
 static uint32_t cam_saved_view;
+static int cam_keep_yaw;                                  /* this picture's yaw stays in the view afterwards (the mouse's camera) */
+static uint32_t cam_saved_yaw_ours;
 static uint32_t cam_saved[5];
 static int cam_on_now(void)
 {
@@ -11582,7 +11590,8 @@ static int cam_on_now(void)
        camera - the "recentring". */
     static uint64_t live_at;
     const uint64_t now = tb_now();
-    if (!TFU2_PAD || !in_fight || game_paused || duel_player(0)) return 0;
+    if (!TFU2_PAD || !in_fight || game_paused || duel_player(0) || tb_now() < qte_live_until) return 0;   /* (a quick-time event:
+                                                             the game's own camera, its shots) */
     if (now - pw_last_ask < 60750000u * 3 / 2) live_at = now;
     return live_at && now - live_at < 60750000u * 4;
 }
@@ -11607,40 +11616,97 @@ static void cam_mouse_turn(int dx)                        /* the mouse moved lef
     const float g = cam_game_yaw();
     if (!isfinite(g)) return;
     if (!cam_yaw_mouse) { cam_yaw_want = g; cam_yaw_mouse = 1; }
-    if (dx) { cam_yaw_want = cam_wrap(cam_yaw_want + (float)(cam_plus_dir * dx) * 0.0025f); cam_yaw_moved = tb_now(); }
+    if (dx) {
+        /* a soft limit: the view leads the game's camera by at most about 25 degrees (0.44 rad). Moving further ahead counts
+           less and less the nearer the view is to that (nothing at it); moving back always counts in full. Fast flicks while
+           running had the game's camera far behind, the keys sent far off to its side, and the character turning in jerks. */
+        float inc = (float)(cam_plus_dir * dx) * 0.0025f;   /* (a soft limit was tried here: it dragged, and wasn't the jitter) */
+        cam_yaw_want = cam_wrap(cam_yaw_want + inc);
+        cam_yaw_moved = tb_now();
+    }
+    /* never more than 0.5 rad (30 degrees) ahead of the game's own camera: the game prepares what to draw - and keeps its
+       camera out of walls - for where its camera faces; drawn much further round (a fast flick: native_camlog had the view
+       up to 110 degrees ahead) parts of the world flashed. It catches up at up to about 5 rad a second. */
+    (void)g;   /* (no longer: our own camera has its own collision now - the flashing was the view inside walls the game's
+                  camera had steered clear of for its own direction - and the hard limit made turning step along with the game's) */
 }
+static float cam_g_vel;                                   /* how fast the game's camera turns, rad/s (cam_mouse_hold) */
 static int16_t cam_mouse_hold(void)                       /* the right stick for the game's own turn: towards the mouse's yaw */
 {
+    /* The game's camera is kept close behind the view - W A S D are worked out from it, so the further behind the more the
+       character went off line (diagonally) - but its turn has momentum: held until it arrived, it swung past and back, and
+       the character wobbled. So the turn is let go early, by how fast the game's camera is turning: about 0.12 s ahead
+       (where it will have coasted to), and held again only for a real difference. */
     static int held;
-    static uint64_t held_at;
-    static float off_at;
+    static float g_was = NAN;
+    static uint64_t t_was;
+    float vel = cam_g_vel;
     const uint64_t now = tb_now();
     const float g = cam_game_yaw();
-    if (!isfinite(g) || !cam_yaw_mouse) { held = 0; return 0; }
-    const float off = cam_wrap(cam_yaw_want - g);
-    if (fabsf(off) < 0.08f) {                             /* caught up */
-        held = 0;                                         /* (the view stays where the mouse left it: the game's own turning behind
-                                                             you is held back, as a PC camera does) */
-        return 0;
+    if (!isfinite(g) || !cam_yaw_mouse) { held = 0; g_was = NAN; return 0; }
+    if (isfinite(g_was) && now > t_was) {
+        const float dt = (float)(now - t_was) / 60750000.f;
+        if (dt < 0.2f) vel += (cam_wrap(g - g_was) / dt - vel) * (dt * 12.f > 1.f ? 1.f : dt * 12.f);
     }
-    const int want_dir = (off > 0.f) == (cam_plus_dir > 0) ? 1 : -1;
-    if (want_dir != held) { held = want_dir; held_at = now; off_at = fabsf(off); }
-    else if (now - held_at > 60750000u * 2 / 5) {         /* held the same way 0.4 s: it should have come closer. Further away
-                                                             instead: the game's "+" turns the other way - learnt, once */
-        static int told;
-        if (told < 4) { told++; ios_note("Camera: held %c for 0.4 s: the mouse's yaw went from %.2f to %.2f away", held * cam_plus_dir > 0 ? '+' : '-', off_at, fabsf(off)); }
-        if (fabsf(off) > off_at + 0.15f) {
-            cam_plus_dir = -cam_plus_dir;
-            ios_note("Camera: the game's + turn goes the other way (now %d)", cam_plus_dir);
-            cam_yaw_want = g;                             /* (start again from where the game looks) */
-            held = 0;
-            return 0;
-        }
-        held_at = now; off_at = fabsf(off);
-    }
+    g_was = g; t_was = now;
+    cam_g_vel = vel;
+    const float off = cam_wrap(cam_yaw_want - g), e = off - vel * 0.12f;
+    /* running (W A S D held): the game's camera is left alone unless it falls a long way behind (1.2 rad). Each burst of its
+       turn changed the keys' direction as the game saw it by a little, at a moment that never quite matched when the game read
+       them: the character jittered only while running and turning. Left alone, its camera turns only smoothly by itself, and
+       the keys (turned by the difference, so you still run the way you look) change smoothly with your mouse. */
+    /* as a controller: the keys go straight, relative to the game's camera, and the game's camera is turned to the view by
+       its own turn - so he runs and turns the way he does with a controller (the game's own smooth turning), only once the
+       view has swung far enough (0.05 rad, 3 degrees) to be worth a turn. The view stays one to one with the mouse. */
+    if (fabsf(e) < (held ? 0.015f : 0.05f)) { held = 0; return 0; }
+    held = (e > 0.f) == (cam_plus_dir > 0) ? 1 : -1;
     return (int16_t)(held * 30000);
 }
 static void cam_w(uint32_t a, float f) { uint32_t w; memcpy(&w, &f, 4); MEM_WRITE32(a, w); }
+/* The game's own camera collision test, for our camera: 802C1160 (SwiftCamera) casts from a point near the player to where
+   the camera wants to be - its four near-plane corners too, a box f1 wide - through the world (the player and what it holds
+   left out) and, on a hit, writes a camera position short of it to r6 and returns 1. Called here as the game would: on the
+   game's own thread, the registers kept and put back, its three points in a little room made below the stack. 0: nothing in
+   the way (or not asked: native_camera.txt "collision=off"). */
+static int cam_col_off = -1;
+static int cam_collide(CPUContext *ctx, uint32_t actor, const float from[3], const float to[3], float out[3])
+{
+    if (cam_col_off < 0) {
+        char path[1100], w[64] = {0};
+        cfg_path(path, sizeof path, "native_camera.txt");
+        FILE *f = fopen(path, "r");
+        if (f) { size_t k = fread(w, 1, sizeof w - 1, f); w[k] = 0; fclose(f); }
+        cam_col_off = strstr(w, "collision=off") != NULL;
+    }
+    if (cam_col_off || !qte_addr_ok(MEM_READ32(0x8070AEE0u - 20368u))) return 0;
+    const CPUContext keep = *ctx;
+    const uint32_t sp = (ctx->r[1] - 96u) & ~15u;           /* our room: sp+16 from, +32 to, +48 out (the callee keeps its own frame
+                                                             below sp, and saves its return address at sp+4) */
+    if (!qte_addr_ok(sp)) return 0;
+    for (int i = 0; i < 3; i++) { cam_w(sp + 16u + 4u * (uint32_t)i, from[i]); cam_w(sp + 32u + 4u * (uint32_t)i, to[i]); cam_w(sp + 48u + 4u * (uint32_t)i, to[i]); }
+    MEM_WRITE32(sp, ctx->r[1]);                            /* (the stack's back chain) */
+    ctx->r[1] = sp;
+    ctx->r[3] = sp + 16u; ctx->r[4] = sp + 32u; ctx->r[5] = actor; ctx->r[6] = sp + 48u;
+    ctx->r[13] = 0x8070AEE0u; ctx->r[2] = 0x8070FAC0u;
+    ctx->f[1] = 0.15;                                      /* the near-plane box: small (at half a unit its lower corners grazed the
+                                                             floor with the camera low, and the answer came and went: the bouncing) */
+    ctx->ps1[1] = 0.15;
+    ctx->lr = keep.lr;
+    call_indirect(ctx, 0x802C1160u);
+    const int hit = ctx->r[3] != 0;
+    for (int i = 0; i < 3; i++) out[i] = cam_f(sp + 48u + 4u * (uint32_t)i);
+    *ctx = keep;
+    return hit && isfinite(out[0]) && isfinite(out[1]) && isfinite(out[2]);
+}
+/* One picture's step for the camera's easing: the game's own step for this picture (its clock, 80705C70, seconds), not the
+   time between pictures on the PC. The player moves by the game's step each picture; eased by the PC's time - which comes in
+   uneven slices - the camera kept him a slightly different distance behind each picture: he jittered while running and
+   turning with the mouse, and not with a controller (the game's own camera springs by its own step). */
+static float cam_step(void)
+{
+    const float st = cam_f(0x80705C70u);
+    return isfinite(st) && st > 0.004f && st < 0.1f ? st : 1.f / 60.f;
+}
 void rt_cam_pos(CPUContext *ctx)
 {
     if (cam_saved_view) return;
@@ -11653,17 +11719,49 @@ void rt_cam_pos(CPUContext *ctx)
     const float fx = cam_f(act + 0x3Cu), fy = cam_f(act + 0x40u), fz = cam_f(act + 0x44u);   /* the player's feet */
     if (!isfinite(px) || !isfinite(pitch) || !isfinite(yaw) || !isfinite(fx) || !isfinite(fy) || !isfinite(fz)) return;
     const float h = sqrtf((fx - px) * (fx - px) + (fz - pz) * (fz - pz)), cp = cosf(pitch);
-    if (h < 1.f || h > 60.f || cp < 0.2f) return;         /* (not the usual camera behind the player) */
+    const int own = cam_yaw_mouse && !(cam_gripping && host_us() - cam_grip_us < 150000);   /* the mouse's camera: our own, nothing
+                                                             taken from the game's (below) */
+    if ((own ? h > 60.f : (h < 1.f || h > 60.f || cp < 0.2f))) { return; }   /* (not
+                                                             the usual camera behind the player: a scripted one, the game's) */
     cam_pitch_game = pitch;
-    const float t = h / cp;                                /* to the point it looks at, above the player */
-    const float qy = py - sinf(pitch) * t;                 /* the height it looks at; around the player itself (the game's camera
-                                                             springs behind its own turn: a point worked out from it wobbled) */
-    const float qx = fx, qz = fz;
+    const float t = cp > 0.2f ? h / cp : 18.f;             /* to the point it looks at, above the player */
+    /* the mouse's own camera: it looks at a point 4 units above the player's feet from 18 units away (the game's own follow
+       camera at rest, in native_camlog), at its own angles - the game's camera (its springing, snaps, turning back behind
+       you) isn't used at all. The game's turn still follows yours (cam_mouse_hold), so moving, grips and what the game draws
+       line up. No collision with walls here (the game's was for its own camera); not under the floor, as before. */
+    float qx = fx, qz = fz;
+    if (own) {
+        /* the point followed, eased (a fourteenth of a second behind): tied rigidly to the player's position, each uneven step of
+           it while running showed as the character jittering in a still-looking view (the game's own camera springs after him,
+           which hid it). Native_camlog had the keys and the view smooth then. */
+        static float sx_ = 0, sz_ = 0, sy_ = 0;
+        static uint64_t st_;
+        const uint64_t now = tb_now();
+        float dt = st_ && now - st_ < 60750000u / 4 ? cam_step() : 1.f;
+        st_ = now;
+        if (dt > 0.25f || dt < 0.f || fabsf(sx_ - fx) > 6.f || fabsf(sz_ - fz) > 6.f || fabsf(sy_ - fy) > 6.f) { sx_ = fx; sz_ = fz; sy_ = fy; }
+        else {
+            float k = dt * 14.f; if (k > 1.f) k = 1.f;
+            sx_ += (fx - sx_) * k; sz_ += (fz - sz_) * k; sy_ += (fy - sy_) * k;
+        }
+        qx = sx_; qz = sz_;
+        cam_feet_y_shown = sy_;
+    }
+    const float qy = own ? cam_feet_y_shown + 4.f : py - sinf(pitch) * t;   /* the height it looks at; around the player itself (the game's
+                                                             camera springs behind its own turn: a point worked out from it wobbled) */
     {   /* eased: up / down and the mouse's left / right reach what is asked within about a tenth of a second */
         const uint64_t now = tb_now();
-        float k = cam_shown_ok ? (float)(now - cam_shown_t) / 60750000.f * 18.f : 1.f;
+        float k = cam_shown_ok && now - cam_shown_t < 60750000u / 4 ? cam_step() * 18.f : 1.f;
         if (k > 1.f || k < 0.f) k = 1.f;
-        const float pt = isfinite(cam_pitch_add) ? cam_pitch_add : pitch;
+        static int gripped;
+        float pt = isfinite(cam_pitch_add) ? cam_pitch_add : pitch;
+        const int grip_on = cam_gripping && host_us() - cam_grip_us < 150000;
+        if (grip_on) pt = pitch + cam_grip_py * 0.5f;   /* (the held thing's height in the game's view, half of the view's
+                                                             height either way, about half a radian) */
+        else if (gripped) cam_pitch_add = cam_pitch_shown;   /* let go: up / down stays where the grip left it */
+        gripped = grip_on;
+        if (pt < -1.2f) pt = -1.2f;
+        if (pt > 1.35f) pt = 1.35f;
         if (!cam_shown_ok) { cam_pitch_shown = pt; cam_yaw_shown = yaw; }
         cam_shown_t = now; cam_shown_ok = 1;
         cam_pitch_shown += (pt - cam_pitch_shown) * k;
@@ -11671,25 +11769,69 @@ void rt_cam_pos(CPUContext *ctx)
         cam_yaw_shown = cam_wrap(cam_yaw_shown + cam_wrap(yt - cam_yaw_shown) * k);
     }
     const float yaw2 = cam_yaw_shown;
-    if (fabsf(cam_pitch_shown - pitch) < 1e-4f && fabsf(cam_wrap(yaw2 - yaw)) < 1e-4f) return;
+    /* (the controller's camera is always placed by us too now: its distance comes from our collision, below) */
     float p2 = cam_pitch_shown;
     if (p2 < -1.2f) p2 = -1.2f;
     if (p2 > 1.35f) p2 = 1.35f;
     const float s2 = sinf(p2), c2 = cosf(p2);
     {
-        const float k_in = 8.f, k_out = 3.f;              /* in faster (walls), out slower */
-        static uint64_t td_t;
+        /* The game's camera now and then snaps in close for a moment and springs back out over a second, with nobody touching
+           anything (native_camlog at 70.8 s: from 18 to 3.9 for a fifth of a second) - the zoom you saw. A big step in is
+           followed only once it has lasted a quarter of a second (a wall you stand by); a snap that springs back sooner is
+           ignored. Smaller changes are followed, in a little faster than out. */
+        const float k_in = 8.f, k_out = 6.f;
+        static uint64_t td_t, big_in_at;
         const uint64_t now = tb_now();
-        float dt = td_t ? (float)(now - td_t) / 60750000.f : 1.f;
+        float dt = td_t && now - td_t < 60750000u / 4 ? cam_step() : 1.f;
         if (dt > 0.25f || dt < 0.f) dt = 0.25f;
         td_t = now;
+        float want = t;
+        if (cam_dist_shown > 0.f && t < cam_dist_shown * 0.8f) {
+            if (!big_in_at) big_in_at = now;
+            if (now - big_in_at < 60750000u / 4) want = cam_dist_shown;   /* (not yet: maybe a snap) */
+        } else big_in_at = 0;
         if (!(cam_dist_shown > 0.f) || dt >= 0.25f) cam_dist_shown = t;
-        else { float k = (t < cam_dist_shown ? k_in : k_out) * dt; if (k > 1.f) k = 1.f; cam_dist_shown += (t - cam_dist_shown) * k; }
+        else { float k = (want < cam_dist_shown ? k_in : k_out) * dt; if (k > 1.f) k = 1.f; cam_dist_shown += (want - cam_dist_shown) * k; }
     }
-    float t2 = cam_dist_shown;
+    float t2 = 18.f;
+    {                                                      /* walls: the game's own collision test, along our camera's line - for
+                                                             the controller's camera too: the game's own distance had the same
+                                                             snaps in (its test finding the player himself) */
+        static float col_d = 18.f;
+        static uint64_t col_t;
+        /* the test starts 2.5 units out from the point looked at, towards the camera: from inside the player it kept finding
+           him - his swinging sabers, his arms - for a moment here and there, standing still: native_camlog at 787-798 s, the
+           camera pulled in to 5-6 units again and again with nothing behind him (the game's own camera did the same: its
+           "snaps" to 3.9) */
+        const float bx = -sinf(yaw2) * c2, by = s2, bz = -cosf(yaw2) * c2, st0 = 2.5f;
+        const float from[3] = {qx + bx * st0, qy + by * st0, qz + bz * st0}, to[3] = {qx + bx * 18.f, qy + by * 18.f, qz + bz * 18.f};
+        float hitp[3], d = 18.f;
+        if (cam_collide(ctx, act, from, to, hitp)) {
+            d = sqrtf((hitp[0] - qx) * (hitp[0] - qx) + (hitp[1] - qy) * (hitp[1] - qy) + (hitp[2] - qz) * (hitp[2] - qz));
+            if (d < 1.f) d = 1.f;
+            if (d > 18.f) d = 18.f;
+        }
+        /* a hit seen in only one picture is left out: the test now and then says "something here" for a single picture with
+           nothing there (native_camlog: 18 -> 4.9 -> 18 at 18.35 s, the view still) - the bouncing. A wall stays in the way:
+           the furthest of the last three answers is taken, so a real one pulls the camera in three pictures later. */
+        static float last_d[6] = {18.f, 18.f, 18.f, 18.f, 18.f, 18.f};
+        static unsigned last_i;
+        last_d[last_i++ % 6] = d;
+        d = last_d[0];
+        for (int i = 1; i < 6; i++) if (last_d[i] > d) d = last_d[i];   /* (the furthest of the last six: a tenth of a second) */
+        if (fabsf(d - col_d) < 0.75f && d > col_d) d = col_d;   /* (and small steps out left alone: standing still, the answer
+                                                             wandered between 13.4 and 15.8 with nothing moving - native_camlog at 237 s) */
+        const uint64_t now = tb_now();
+        float dt = col_t && now - col_t < 60750000u / 4 ? cam_step() : 1.f;
+        if (dt > 0.25f || dt < 0.f) dt = 0.25f;
+        col_t = now;
+        if (d < col_d) col_d = d;                          /* in at once (never through the wall) ... */
+        else { float k = 4.f * dt; if (k > 1.f) k = 1.f; col_d += (d - col_d) * k; }   /* ... out gently */
+        t2 = col_d;
+    }
     if (s2 < 0.f) {                                        /* looking up: the camera goes down - not into the floor */
         const float room = qy - (fy + 0.6f);
-        if (room < 0.f) return;
+        if (room < 0.f) { return; }
         if (t2 * -s2 > room) t2 = room / -s2;
         if (t2 < 1.5f) t2 = 1.5f;
     }
@@ -11700,13 +11842,21 @@ void rt_cam_pos(CPUContext *ctx)
     cam_w(view + 12u, qz - cosf(yaw2) * c2 * t2);
     cam_w(view + 16u, p2);
     cam_w(view + 20u, yaw2);
+    cam_keep_yaw = own;
+    cam_saved_yaw_ours = MEM_READ32(view + 20u);
 }
 void rt_cam_done(CPUContext *ctx)
 {
     (void)ctx;
     const uint32_t view = cam_saved_view;
     if (!view) return;
-    for (int i = 0; i < 5; i++) MEM_WRITE32(view + 4u + 4u * (uint32_t)i, cam_saved[i]);
+    for (int i = 0; i < 4; i++) MEM_WRITE32(view + 4u + 4u * (uint32_t)i, cam_saved[i]);
+    /* left / right: the mouse's camera leaves its own yaw in the view (position and up / down go back as the game had them).
+       The player's next steps are worked out from the view's yaw: you go straight where you look, with nothing turned in
+       between - the game's camera, catching up behind in bursts with its turn's momentum, had the character wobbling and
+       then going diagonally. (The controller's camera: the game's yaw goes back too.) */
+    MEM_WRITE32(view + 20u, cam_saved[4]);   /* (leaving ours in was tried: the game's camera and its moves ignored it, and
+                                                the port then thought the game had caught up - native_camlog at 34.5 s: 2.6 rad apart) */
     cam_saved_view = 0;
 }
 /* Up / down from the mouse (pixels) or a stick (its share of full tilt over dt seconds). */
@@ -11948,39 +12098,31 @@ static uint16_t input_read_(void)
                         }
                         cam_grip_turn = tn2 < turn_until ? turn_dir : 0;   /* (right: +, as the mouse's turn) */
                         cam_yaw_mouse = 0;                     /* (drawn as the game's camera looks: what you hold stays under the pointer) */
-                    } else {                                   /* left / right: the game's own turn, as the controller's stick turns it
-                                                                 (drawing the view ahead of it fought the game's camera: recentring,
-                                                                 zooming, flips) - held while the mouse moves, a little longer the
-                                                                 further it went, never shorter than the game notices */
-                        static uint64_t yaw_until;
-                        static int yaw_dir;
-                        const uint64_t tn2 = tb_now();
+                    } else {                                   /* raw: the view turns with the mouse at once, one to one (rt_cam_pos
+                                                                 draws it), and the game's own turn follows behind (cam_mouse_hold),
+                                                                 so its collision and your movement catch up; W A S D go the way you
+                                                                 see meanwhile (below). The controller keeps the game's own turn. */
                         cam_grip_turn = 0;
-                        cam_yaw_mouse = 0;
-                        static int acc;                        /* movement not yet turned into a turn: a few pixels of wobble
-                                                                 (a hand on a mouse is never still) must not start a turn, or flip
-                                                                 one going the other way - that was the bouncing */
-                        static uint64_t acc_t;
-                        if (tn2 - acc_t > 60750000u / 5) acc = 0;  /* (old wobble forgotten) */
-                        if (dx) {
-                            acc_t = tn2;
-                            const int d = dx > 0 ? 1 : -1, ax = dx < 0 ? -dx : dx;
-                            const int turning = tn2 < yaw_until;
-                            if (turning && d == yaw_dir) {     /* going on the same way */
-                                yaw_until += (uint64_t)ax * (60750000u / 1500u);
-                                acc = 0;
-                            } else {
-                                acc += dx;
-                                if (acc >= 6 || acc <= -6) {   /* a real move: turn (the other way: only after a real move back) */
-                                    yaw_dir = acc > 0 ? 1 : -1;
-                                    yaw_until = tn2 + 60750000u / 12 + (uint64_t)(acc < 0 ? -acc : acc) * (60750000u / 1500u);
-                                    acc = 0;
-                                }
-                            }
-                            if (yaw_until > tn2 + 60750000u / 4) yaw_until = tn2 + 60750000u / 4;
+                        /* a dead zone for wobble: a hand on a mouse twitches back and forth by a pixel or two; that is dropped.
+                           A move only counts once it has gone 4 pixels one way (then all of it, and on the same way at once);
+                           turning back needs 4 pixels back again. Steady slow movement still turns. Forgotten after 0.15 s still. */
+                        static int acc[2], way[2];
+                        static uint64_t moved[2];
+                        const uint64_t tw = tb_now();
+                        int use[2] = {0, 0};
+                        const int in[2] = {dx, dy};
+                        for (int a = 0; a < 2; a++) {
+                            if (tw - moved[a] > 60750000u * 3 / 20) { acc[a] = 0; way[a] = 0; }
+                            if (!in[a]) continue;
+                            moved[a] = tw;
+                            const int sg = in[a] > 0 ? 1 : -1;
+                            if (way[a] == sg) { use[a] = in[a]; continue; }
+                            acc[a] += in[a];
+                            if (acc[a] >= 4 || acc[a] <= -4) { way[a] = acc[a] > 0 ? 1 : -1; use[a] = acc[a]; acc[a] = 0; }
                         }
-                        if (dy) cam_pitch_input((float)dy, 0.f, 0.f);
-                        rx = tn2 < yaw_until ? (int16_t)(yaw_dir * 30000) : 0;
+                        cam_mouse_turn(use[0]);
+                        if (use[1]) cam_pitch_input((float)use[1], 0.f, 0.f);
+                        rx = cam_mouse_hold();
                     }
                 } else { centred = 0; cam_yaw_mouse = 0; }
                 st[12] = (uint8_t)rx; st[13] = (uint8_t)((uint16_t)rx >> 8);
@@ -12087,6 +12229,7 @@ static uint16_t input_read_(void)
                     if (pad_py < -1.f) pad_py = -1.f; if (pad_py > 1.f) pad_py = 1.f;
                 } else pad_px = pad_py = 0.f;
                 grip_was = grip_now;
+                cam_grip_py = pad_py; cam_gripping = grip_now; cam_grip_us = host_us();   /* (the camera's up / down follows what you hold: rt_cam_pos) */
                 pad_ptr_on = 1; kp_on = 0;
                 wm_ptr_x = pad_px; wm_ptr_y = pad_py;
                 mouse_ptr = grip_now || tb_now() < tfu2_aim_until;
@@ -12409,12 +12552,53 @@ static uint16_t input_read_(void)
     lock_pad_ok = 0;
     if (sx < -0x60) sx = -0x60;  if (sx > 0x60) sx = 0x60;
     if (sy < -0x60) sy = -0x60;  if (sy > 0x60) sy = 0x60;
-    if (kb_story && cam_yaw_mouse && (sx || sy)) {           /* the story's mouse camera: the view is drawn ahead of the game's own
+    if (0 && kb_story && cam_yaw_mouse && (sx || sy)) {   /* (off: the keys go straight, as a controller's stick does - see
+                                                             cam_mouse_hold; turning them by the view's lead had the game see a
+                                                             direction that changed by a hair all the time: jitter, a diagonal) */           /* the story's mouse camera: the view is drawn ahead of the game's own
                                                                  turn (it follows behind), so W A S D are turned by the difference - you
                                                                  move the way you see, not the way the game's camera faces yet */
         const float g = cam_game_yaw();
         if (isfinite(g)) {
-            const float o = cam_wrap(cam_yaw_want - g), c = cosf(o), sn = sinf(o);
+            /* the game reads the keys a moment later, its camera turned on a little by then: where it will be (0.05 s on), and
+               the turn applied changed smoothly (about a tenth of a second) - each burst of the game's catching up had the
+               running character re-turning in little jerks */
+            static float o_s;
+            static uint64_t o_t;
+            const uint64_t tn = tb_now();
+            /* the way to run: the view's, eased over about a fifth of a second - he turns at his own speed with some momentum,
+               so quick wiggles of the mouse had him swinging past and back (native_camlog at 25.9-26.3 s: keys dead ahead, and
+               still 9 degrees one way, 7 the other); deliberate turns still arrive, a little softened */
+            static float mv_yaw;
+            static uint64_t mv_t;
+            {
+                /* and held still for small differences: the way to run stays exactly as it is while the view is within 0.1 rad
+                   (6 degrees) of it, and only then follows - at most 4 rad a second, eased in. The game has no animations for a
+                   direction that changes by a hair all the time (a mouse's tiny wobble had him stuttering); it gets a steady
+                   direction, changed now and then by a clear step it turns smoothly to. The view itself stays one to one. */
+                static int following;
+                const float dtm = mv_t ? (float)(tn - mv_t) / 60750000.f : 1.f;
+                mv_t = tn;
+                const float diff = cam_wrap(cam_yaw_want - mv_yaw);
+                if (dtm > 0.25f || dtm < 0.f) { mv_yaw = cam_yaw_want; following = 0; }   /* (just started running: the view's way) */
+                else {
+                    if (fabsf(diff) > 0.1f) following = 1;
+                    else if (fabsf(diff) < 0.02f) following = 0;
+                    if (following) {
+                        float stepm = diff * (dtm * 8.f > 1.f ? 1.f : dtm * 8.f);
+                        const float cap = 4.f * dtm;
+                        if (stepm > cap) stepm = cap; if (stepm < -cap) stepm = -cap;
+                        mv_yaw = cam_wrap(mv_yaw + stepm);
+                    }
+                }
+            }
+            const float o_now = cam_wrap(mv_yaw - (g + cam_g_vel * 0.05f));
+            float k = o_t ? (float)(tn - o_t) / 60750000.f * 30.f : 1.f;   /* (a thirtieth of a second: with small turns now reaching
+                                                             the character - the stick's dead middle allowed for below - the slower
+                                                             easing only made him weave behind the view; native_camlog at 21-27 s) */
+            if (k > 1.f || k < 0.f) k = 1.f;
+            o_t = tn;
+            o_s = cam_wrap(o_s + cam_wrap(o_now - o_s) * k);
+            const float o = o_s, c = cosf(o), sn = sinf(o);
             const float x2 = (float)sx * c + (float)sy * sn, y2 = -(float)sx * sn + (float)sy * c;
             sx = (int)lrintf(x2); sy = (int)lrintf(y2);
         }
@@ -12450,6 +12634,18 @@ static uint16_t input_read_(void)
         cx += tx > cx + step ? step : tx < cx - step ? -step : tx - cx;
         cy += ty > cy + step ? step : ty < cy - step ? -step : ty - cy;
         sx = (int)(cx < 0 ? cx - 0.5f : cx + 0.5f); sy = (int)(cy < 0 ? cy - 0.5f : cy + 0.5f);
+        if (kb_story && cam_yaw_mouse) {
+            /* the story's mouse camera: the keys' direction is turned by small angles (the view a little ahead of the game's
+               camera), but the game ignores a small push on either axis of the Nunchuk stick - native_camlog at 50-51 s: keys
+               turned 0.10 rad (about 10 of 96 sideways), and he ran exactly along the game's camera anyway, so slightly off
+               where you looked (the diagonal), and snapping in and out of that as the angle wobbled (the jitter). Each axis
+               starts past that dead middle (12), the rest spread over what is left. */
+            const float dz = 12.f, top = 86.f;
+            if (sx >= -1 && sx <= 1) sx = 0;              /* (a count of rounding: nothing) */
+            else { const float a = (float)(sx < 0 ? -sx : sx); sx = (sx < 0 ? -1 : 1) * (int)lrintf(dz + a * (top - dz) / top); }
+            if (sy >= -1 && sy <= 1) sy = 0;
+            else { const float a = (float)(sy < 0 ? -sy : sy); sy = (sy < 0 ? -1 : 1) * (int)lrintf(dz + a * (top - dz) / top); }
+        }
     }
     nc_x = (uint8_t)(0x80 + sx); nc_y = (uint8_t)(0x80 + sy); nc_cz = cz;
     wm_ptr_vis = mouse_ptr;
