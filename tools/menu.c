@@ -75,7 +75,7 @@ static int res_sel = 5;                                  /* 1920 x 1080 */
 static int dd_open, dd_hot = -1;                         /* the Render Resolution list is open; the item under the mouse or the controller */
 static int focus = -1, pad_mode;          /* the button a controller or the arrow keys are on */
 
-static int gpu_sel;                       /* 0 the processor (CPU), 1 Intel chip (set by hand), 2 the graphics card (GPU) */
+static int gpu_sel;                       /* 0 the processor, 1 the Intel chip, 2 the NVIDIA or AMD card */
 static int gpu_crashed;                   /* the game switched the card off after a bad run */
 static int full_sel, shape_sel, unlock_sel, log_sel = 1, bots_sel = 1, logos_sel, help_sel, debug_sel, menu_sel = 1, fps60_sel, strap_sel;   /* strap_sel (TFU2): 1 = the Wii strap screen is passed */   /* logos_sel (TFU2): 1 = skip the company videos;
                                                                                           help_sel: 1 = the help bar in the game hidden;
@@ -86,7 +86,7 @@ static int has_avx2, built, update_waiting;
 
 enum { B_NPLAY, B_NSET, B_NCTL, B_NREL, B_MIN, B_CLOSE,
        B_PLAY, B_LOG, B_FULLCHK, B_UNLCHK, B_REPORT, B_FOLDER,
-       B_GPU0, B_GPU1, B_WIN, B_FULL, B_SH0, B_SH1, B_SH2, B_UN1, B_UN0, B_BOT0, B_BOT1, B_BOT2, B_BOT3,
+       B_GPU0, B_GPU1, B_GPU2, B_WIN, B_FULL, B_SH0, B_SH1, B_SH2, B_UN1, B_UN0, B_BOT0, B_BOT1, B_BOT2, B_BOT3,
        B_LOGO0, B_LOGO1, B_HELP0, B_HELP1, B_DBG0, B_DBG1,
        B_STAB0, B_STAB1, B_LOC, B_RES, B_MENU0, B_MENU1, B_FPS30, B_FPS60, B_STRAP0, B_STRAP1,
        B_TAB0, B_TAB1, B_TAB2, B_TAB3, B_RESET, B_N };
@@ -104,7 +104,7 @@ static const struct { int x, y, w, h, page, only, st; } box[B_N] = {
     {W0 - 92, 6, 42, 32, -1, 0}, {W0 - 48, 6, 42, 32, -1, 0},
     {MX, 150, 340, 62, 0, 0}, {MX, 232, 104, 24, 0, 0}, {MX + 120, 232, 118, 24, 0, 0}, {MX + 254, 232, 200, 24, 0, LSD},
     {MX, 276, 156, 36, 0, 0}, {MX + 168, 276, 156, 36, 0, 0},
-    {MX, 174, 214, 40, 1, 0, 2}, {MX + 226, 174, 214, 40, 1, 0, 2},                /* Graphics: drawn by GPU / CPU */
+    {MX, 174, 138, 40, 1, 0, 2}, {MX + 151, 174, 138, 40, 1, 0, 2}, {MX + 302, 174, 138, 40, 1, 0, 2},   /* Graphics: drawn by CPU / Intel / NVIDIA or AMD */
     {MX, 346, 214, 40, 1, 0, 2}, {MX + 226, 346, 214, 40, 1, 0, 2},                /* window / full screen */
     {MX, 432, 214, 40, 1, 4, 2}, {MX, 432, 214, 40, 1, 0, 2}, {MX + 226, 432, 214, 40, 1, 0, 2},   /* aspect ratio ("as the game": gone) */
     {MX, 260, 100, 40, 1, LSD, 1}, {MX + 112, 260, 100, 40, 1, LSD, 1},            /* General: everything unlocked */
@@ -295,7 +295,7 @@ static int cell_at(int x, int y)
 static void write_gpu(const char *word)
 {
     char t[600];
-    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: it says what draws the game.\non = the graphics card (GPU) draws.\noff = the processor (CPU) draws.\nintel = the Intel graphics chip draws, in twice the size each way (set by hand: not in the launcher any more).\n", word, G_TITLE);
+    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: it says whether your graphics card draws the game.\noff = the processor draws.\nintel = the Intel graphics chip draws, in twice the size each way. The NVIDIA or AMD card is not used.\non = the NVIDIA or AMD card draws, in up to eight times the size: only for a PC whose graphics driver is stable.\n", word, G_TITLE);
     write_text(L"native_gpu.txt", t);
 }
 
@@ -325,7 +325,7 @@ static void write_debug(int on)
 static void write_strap(int skip)
 {
     char t[400];
-    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: skip = the Wii Remote strap screen at the start is passed (A is pressed for you\nuntil the first company logo starts); show = it stays until you press A.\n", skip ? "skip" : "show", G_TITLE);
+    snprintf(t, sizeof t, "%s\n\nThis file belongs to %ls: skip = the Wii Remote strap screen at the start is left out;\nshow = it stays until you press A.\n", skip ? "skip" : "show", G_TITLE);
     write_text(L"native_strap.txt", t);
 }
 
@@ -825,49 +825,6 @@ static int run_and_wait(const wchar_t *what)
     return (int)code;
 }
 
-/* For other launchers and front ends: runs the builder without the window, waits until it is done, and gives its exit
-   code. --build only builds (its text goes to whoever started this exe); --play builds, plays, and comes back when the
-   game is closed. If this exe is stopped, the builder and the game stop with it. */
-static int run_and_wait(const wchar_t *what)
-{
-    wchar_t exe[1200], cmd[1400], num[4];
-    in_dir(exe, 1200, G_UPDATE L"\\" G_BUILDER);
-    SetEnvironmentVariableW(L"LSD_FULL", full_sel ? L"1" : NULL);
-    _snwprintf(num, 4, L"%d", shape_sel);
-    SetEnvironmentVariableW(L"LSD_SHAPE", num);
-    _snwprintf(cmd, 1400, L"\"%ls\" %ls", exe, what);
-    cmd[1399] = 0;
-    STARTUPINFOW si = {0};
-    PROCESS_INFORMATION pi = {0};
-    si.cb = sizeof si;
-    DWORD flags = log_sel ? CREATE_NEW_CONSOLE : CREATE_NO_WINDOW, code = 1;
-    if (!wcscmp(what, L"--build")) {
-        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-        si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-        si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-        const int piped = si.hStdOutput && si.hStdOutput != INVALID_HANDLE_VALUE && GetFileType(si.hStdOutput) != FILE_TYPE_UNKNOWN;
-        flags = CREATE_NO_WINDOW;
-        if (piped) {
-            si.dwFlags = STARTF_USESTDHANDLES;
-            SetHandleInformation(si.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-            if (si.hStdError && si.hStdError != INVALID_HANDLE_VALUE) SetHandleInformation(si.hStdError, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-            if (si.hStdInput && si.hStdInput != INVALID_HANDLE_VALUE) SetHandleInformation(si.hStdInput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
-        } else if (AttachConsole(ATTACH_PARENT_PROCESS)) flags = 0;       /* started in a command window: write there */
-    }
-    HANDLE job = CreateJobObjectW(NULL, NULL);
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim = {0};
-    lim.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-    if (job) SetInformationJobObject(job, JobObjectExtendedLimitInformation, &lim, sizeof lim);
-    if (!CreateProcessW(exe, cmd, NULL, NULL, (si.dwFlags & STARTF_USESTDHANDLES) != 0, flags | CREATE_SUSPENDED, NULL, base, &si, &pi)) return 1;
-    if (job) AssignProcessToJobObject(job, pi.hProcess);
-    ResumeThread(pi.hThread);
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    if (!GetExitCodeProcess(pi.hProcess, &code)) code = 1;
-    CloseHandle(pi.hThread);
-    CloseHandle(pi.hProcess);
-    return (int)code;
-}
-
 static int pages(void) { return HAS_CONTROLS ? 3 : 2; }
 static void go_page(int p) { page = p; dd_open = 0; cap_end(); reload(); if (focus >= 0 && !shown(focus)) focus = -1; }
 
@@ -900,8 +857,9 @@ static void click(int b)
     case B_LOG: log_sel = !log_sel; save_menu(); break;
     case B_FULLCHK: full_sel = !full_sel; save_menu(); break;
     case B_UNLCHK: unlock_sel = !unlock_sel; write_unlock(unlock_sel); break;
-    case B_GPU0: gpu_sel = 2; gpu_crashed = 0; write_gpu("on"); break;    /* GPU: the graphics card */
-    case B_GPU1: gpu_sel = 0; gpu_crashed = 0; write_gpu("off"); break;   /* CPU: the processor */
+    case B_GPU0: gpu_sel = 0; gpu_crashed = 0; write_gpu("off"); break;    /* the processor */
+    case B_GPU1: gpu_sel = 1; gpu_crashed = 0; write_gpu("intel"); break;  /* the Intel graphics chip */
+    case B_GPU2: gpu_sel = 2; gpu_crashed = 0; write_gpu("on"); break;     /* the NVIDIA or AMD card */
     case B_STAB0: case B_STAB1: stab = b - B_STAB0; dd_open = 0; if (focus >= 0 && !shown(focus)) focus = b; break;
     case B_LOC: choose_folder(); break;
     case B_WIN: full_sel = 0; save_menu(); break;
@@ -1179,9 +1137,10 @@ static void page_settings(HDC dc)
 #undef LABEL
     } else {
         ONE(MX, 150, gpu_crashed ? L"Drawn by  (the last run stopped while the graphics card was drawing: the CPU draws now)" :
-                     gpu_sel == 1 ? L"Drawn by: the Intel graphics chip (set by hand in native_gpu.txt)" : L"Drawn by", 14, 600, MID);
-        button(dc, B_GPU0, L"GPU", gpu_sel == 2, 15);
-        button(dc, B_GPU1, L"CPU", gpu_sel == 0, 15);
+                     gpu_sel == 2 ? L"Drawn by  (only with a stable graphics driver: a bad one can stop the whole PC)" : L"Drawn by", 14, 600, MID);
+        button(dc, B_GPU0, L"CPU", gpu_sel == 0, 15);
+        button(dc, B_GPU1, L"Intel graphics", gpu_sel == 1, 15);
+        button(dc, B_GPU2, L"NVIDIA / AMD", gpu_sel == 2, 15);
         ONE(MX, 236, gpu_sel == 0 ? L"Render Resolution  (the CPU draws in the Wii's own size: this sets the window's size)" : L"Render Resolution", 14, 600, MID);
         {
             wchar_t r[64];

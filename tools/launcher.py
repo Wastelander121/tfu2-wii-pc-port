@@ -131,6 +131,8 @@ def find_repo():
     cfg = os.path.join(repo, "disc_path.txt")
     if not os.path.isfile(os.path.join(repo, "dol2c.py")):
         return None
+    if not os.path.isfile(cfg) and any(os.path.isfile(os.path.join(os.path.dirname(repo), *s, "sys", "main.dol")) for s in ((), ("DATA",))):
+        return None                        # the update folder beside the extracted disc: the normal place (find_base)
     if os.environ.get("TFU2_DISC") and disc_in(os.environ["TFU2_DISC"]):
         return repo, disc_in(os.environ["TFU2_DISC"])
     if not os.path.isfile(cfg):
