@@ -11579,6 +11579,17 @@ static float cam_feet_y_shown;                            /* the followed point'
 static float cam_dist_shown;                              /* the distance drawn: eased (the game's camera cuts in briefly as it turns) */
 static uint64_t cam_shown_t;
 static int cam_invert = -1;                               /* native_camera.txt "invert=on": mouse / stick up looks down */
+static int cam_kb_off = -1, cam_pad_off;                  /* native_camera.txt "kbcam=off" / "padcam=off" (the launcher's Experimental
+                                                             tab): the game's original camera with the keyboard and mouse / a controller */
+static void cam_cfg_load(void)
+{
+    char path[1100], w[600] = {0};
+    cfg_path(path, sizeof path, "native_camera.txt");
+    FILE *f = fopen(path, "r");
+    if (f) { size_t n = fread(w, 1, sizeof w - 1, f); w[n] = 0; fclose(f); }
+    cam_kb_off = strstr(w, "kbcam=off") != NULL;
+    cam_pad_off = strstr(w, "padcam=off") != NULL;
+}
 static uint32_t cam_saved_view;
 static int cam_keep_yaw;                                  /* this picture's yaw stays in the view afterwards (the mouse's camera) */
 static uint32_t cam_saved_yaw_ours;
@@ -11742,6 +11753,8 @@ void rt_cam_pos(CPUContext *ctx)
     }
     const int own = cam_yaw_mouse && !(cam_gripping && host_us() - cam_grip_us < 150000);   /* the mouse's camera: our own, nothing
                                                              taken from the game's (below) */
+    if (cam_kb_off < 0) cam_cfg_load();
+    if (own ? cam_kb_off : cam_pad_off) { cam_shown_ok = 0; return; }   /* (the game's original camera, as asked in the launcher) */
     if ((own ? h > 60.f : (h < 1.f || h > 60.f || cp < 0.2f))) { return; }   /* (not
                                                              the usual camera behind the player: a scripted one, the game's) */
     cam_pitch_game = pitch;

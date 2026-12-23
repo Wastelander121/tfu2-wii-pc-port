@@ -62,10 +62,11 @@ static DWORD game_code;                   /* how it ended */
 static int hover = -1;
 static int page;                          /* 0 play, 1 settings, 2 controls */
 static int tab;                           /* controls: 0 moves, 1 strikes, 2 saber lock, 3 menus */
-static int stab;                          /* settings: 0 General, 1 Graphics, 2 Debug */
+static int stab;                          /* settings: 0 General, 1 Graphics, 2 Debug, 3 Experimental (shown before Debug) */
 static int ov_fps = 1, ov_cpu = 1, ov_gpu = 1;   /* Debug: what F3 shows in the game (native_overlay.txt) */
 static int autopress_sel;
 static int ptrhide_sel;                         /* General (TFU2): no Wii Remote pointer in play (native_pointer.txt) */
+static int kbcam_off, padcam_off;                /* Experimental (TFU2): the game's own story camera instead of the port's (native_camera.txt) */
 static int caminv_sel;                          /* General (TFU2): the story camera's up / down inverted (native_camera.txt) */                       /* Debug: the presser that tries buttons by itself (native_autopress.txt) */
 /* Render Resolution: the size the game is drawn in (the graphics card draws in steps of 640 x 480 at least as big,
    and the window opens at this size). 16:9 ones first, then 4:3, up to 4K. */
@@ -95,12 +96,12 @@ enum { B_NPLAY, B_NSET, B_NCTL, B_NREL, B_MIN, B_CLOSE,
        B_STAB0, B_STAB1, B_LOC, B_RES, B_MENU0, B_MENU1, B_FPS30, B_FPS60, B_STRAP0, B_STRAP1,
        B_STAB2, B_OFPS0, B_OFPS1, B_OCPU0, B_OCPU1, B_OGPU0, B_OGPU1, B_AUTO0, B_AUTO1,
        B_CAM0, B_CAM1, B_PTR0, B_PTR1,
-       B_TAB0, B_TAB1, B_TAB2, B_TAB3, B_RESET, B_N };
+       B_TAB0, B_TAB1, B_TAB2, B_TAB3, B_RESET, B_STAB3, B_O0, B_N = B_O0 + 32 };   /* B_O0...: the settings' drop-down lists (opts) */
 #define LSD 1
 #define TFU 2
 /* left, top, width, height at 96 dpi; the page each one is on (-1: all); only for one game (0: both);
    on the settings page, the tab (0: all, 1 General, 2 Graphics, 3 Debug) */
-static const struct { int x, y, w, h, page, only, st; } box[B_N] = {
+static struct { int x, y, w, h, page, only, st; } box[B_N] = {
     {22, 166, 196, 40, -1, 0}, {22, 214, 196, 40, -1, 0}, {22, 262, 196, 40, -1, LSD},
 #if HAS_CONTROLS
     {22, 310, 196, 40, -1, 0},
@@ -133,6 +134,7 @@ static const struct { int x, y, w, h, page, only, st; } box[B_N] = {
     {MX + 500, 518, 100, 40, 1, TFU, 1}, {MX + 612, 518, 100, 40, 1, TFU, 1},      /* General: the Wii Remote's pointer in play: show / hide */
     {MX, 100, 160, 34, 2, LSD}, {MX + 168, 100, 160, 34, 2, LSD}, {MX + 336, 100, 160, 34, 2, LSD}, {MX + 504, 100, 160, 34, 2, LSD},
     {MX, 510, 210, 34, 2, LSD},
+    {MX + 336, 100, 160, 34, 1, TFU},                                              /* the Experimental tab (between Graphics and Debug) */
 };
 #ifdef GAME_TFU2
 #define THIS_GAME TFU
@@ -140,6 +142,116 @@ static const struct { int x, y, w, h, page, only, st; } box[B_N] = {
 #define THIS_GAME LSD
 #endif
 static int shown(int i) { return (box[i].page < 0 || box[i].page == page) && (!box[i].only || box[i].only == THIS_GAME) && (!box[i].st || box[i].st == stab + 1); }
+static void write_unlock(int on);
+static void write_bots(int n);
+static void write_gpu(const char *word);
+static void write_logos(int skip);
+static void write_debug(int on);
+static void write_strap(int skip);
+static void write_pointer(int hide);
+static void write_help(int hide);
+static void save_menu(void);
+static void write_overlay(void);
+static void write_autopress(int on);
+static void write_camera(int inv);
+static void set_shape(int sh);
+
+/* ---- the settings: each a drop-down list (General, Graphics, Experimental, Debug) ---- */
+static int og_unlock(void) { return !unlock_sel; }       static void os_unlock(int v) { unlock_sel = !v; write_unlock(unlock_sel); }
+static int og_logo(void) { return logos_sel; }           static void os_logo(int v) { logos_sel = v; write_logos(v); }
+static int og_dbg(void) { return !debug_sel; }           static void os_dbg(int v) { debug_sel = !v; write_debug(debug_sel); }
+static int og_strap(void) { return strap_sel; }          static void os_strap(int v) { strap_sel = v; write_strap(v); }
+static int og_ptr(void) { return ptrhide_sel; }          static void os_ptr(int v) { ptrhide_sel = v; write_pointer(v); }
+static int og_bots(void) { return bots_sel; }            static void os_bots(int v) { bots_sel = v; write_bots(v); }
+static int og_help(void) { return help_sel; }            static void os_help(int v) { help_sel = v; write_help(v); }
+static int og_menu(void) { return !menu_sel; }           static void os_menu(int v) { menu_sel = !v; save_menu(); }
+static int og_gpu(void) { return gpu_sel; }
+static void os_gpu(int v) { gpu_sel = v; gpu_crashed = 0; write_gpu(v == 0 ? "off" : v == 1 ? "intel" : "on"); }
+static int og_full(void) { return full_sel; }            static void os_full(int v) { full_sel = v; save_menu(); }
+static int og_shape(void) { return shape_sel == 2; }     static void os_shape(int v) { set_shape(v ? 2 : 1); }
+static int og_fps(void) { return fps60_sel; }            static void os_fps(int v) { fps60_sel = v; save_menu(); }
+static int og_kbcam(void) { return kbcam_off; }          static void os_kbcam(int v) { kbcam_off = v; write_camera(caminv_sel); }
+static int og_padcam(void) { return padcam_off; }        static void os_padcam(int v) { padcam_off = v; write_camera(caminv_sel); }
+static int og_inv(void) { return caminv_sel; }           static void os_inv(int v) { caminv_sel = v; write_camera(v); }
+static int og_ofps(void) { return !ov_fps; }             static void os_ofps(int v) { ov_fps = !v; write_overlay(); }
+static int og_ocpu(void) { return !ov_cpu; }             static void os_ocpu(int v) { ov_cpu = !v; write_overlay(); }
+static int og_ogpu(void) { return !ov_gpu; }             static void os_ogpu(int v) { ov_gpu = !v; write_overlay(); }
+static int og_auto(void) { return !autopress_sel; }      static void os_auto(int v) { autopress_sel = !v; write_autopress(autopress_sel); }
+/* tab: 1 General, 2 Graphics, 3 Debug, 4 Experimental (stab + 1); only: one game (0: both); the lists' order is the order on the page */
+static const struct { int tab, only; const wchar_t *label; int n; const wchar_t *ch[4]; int (*get)(void); void (*set)(int); } opts[] = {
+    {1, LSD, L"Everything unlocked", 2, {L"On", L"Off"}, og_unlock, os_unlock},
+    {1, TFU, L"Company logos at the start", 2, {L"Play", L"Skip"}, og_logo, os_logo},
+    {1, TFU, L"Debug menu  (Back + Start)", 2, {L"On", L"Off"}, og_dbg, os_dbg},
+    {1, TFU, L"Wii strap screen at the start", 2, {L"Show", L"Skip"}, og_strap, os_strap},
+    {1, TFU, L"Wii pointer while playing", 2, {L"Show", L"Hide"}, og_ptr, os_ptr},
+    {1, 0, L"Help bar in the game", 2, {L"Show", L"Hide"}, og_help, os_help},
+    {1, 0, L"This launcher at every start", 2, {L"Show", L"Skip"}, og_menu, os_menu},
+    {2, 0, L"Drawn by", 3, {L"CPU", L"Intel graphics", L"NVIDIA / AMD"}, og_gpu, os_gpu},
+    {2, 0, L"Screen", 2, {L"Window", L"Full screen"}, og_full, os_full},
+    {2, 0, L"Aspect Ratio", 2, {L"4:3", L"16:9"}, og_shape, os_shape},
+    {2, 0, L"Frame Rate", 2, {L"30 (Default)", L"60 (Experimental)"}, og_fps, os_fps},
+    {4, TFU, L"Keyboard and mouse camera", 2, {L"New", L"Original"}, og_kbcam, os_kbcam},
+    {4, TFU, L"Controller camera", 2, {L"New", L"Original"}, og_padcam, os_padcam},
+    {4, TFU, L"Camera up / down  (new cameras)", 2, {L"Normal", L"Inverted"}, og_inv, os_inv},
+    {4, TFU, L"Duel bots in multiplayer", 4, {L"None", L"1", L"2", L"3"}, og_bots, os_bots},
+    {3, 0, L"Overlay: frame rate", 2, {L"Show", L"Hide"}, og_ofps, os_ofps},
+    {3, 0, L"Overlay: CPU utilisation", 2, {L"Show", L"Hide"}, og_ocpu, os_ocpu},
+    {3, 0, L"Overlay: GPU utilisation", 2, {L"Show", L"Hide"}, og_ogpu, os_ogpu},
+    {3, TFU, L"Auto press  (testing)", 2, {L"On", L"Off"}, og_auto, os_auto},
+};
+#define OPT_N ((int)(sizeof opts / sizeof opts[0]))
+#define OPT_COLX 370                                     /* the second column, from MX */
+#define OPT_W 330
+#define OPT_ROW 72                                       /* a label, then its box under it */
+#define OPT_Y0 150
+#define OPT_ROWH 28                                      /* a row of an open list */
+static int od_open = -1, od_hot = -1;                    /* the open list (an index in opts), the item under the mouse or the controller */
+/* Where everything is on the settings page: the lists fill two columns, row by row, after what comes first on their tab
+   (General: the game's folder; Graphics: Render Resolution). The old buttons for each choice aren't shown any more. */
+static void layout(void)
+{
+    static const int old[] = {B_GPU0, B_GPU1, B_GPU2, B_WIN, B_FULL, B_SH0, B_SH1, B_SH2, B_UN1, B_UN0, B_BOT0, B_BOT1, B_BOT2, B_BOT3,
+                              B_LOGO0, B_LOGO1, B_HELP0, B_HELP1, B_DBG0, B_DBG1, B_MENU0, B_MENU1, B_FPS30, B_FPS60, B_STRAP0, B_STRAP1,
+                              B_OFPS0, B_OFPS1, B_OCPU0, B_OCPU1, B_OGPU0, B_OGPU1, B_AUTO0, B_AUTO1, B_CAM0, B_CAM1, B_PTR0, B_PTR1};
+    for (unsigned i = 0; i < sizeof old / sizeof old[0]; i++) box[old[i]].page = 9;   /* (no such page) */
+    box[B_STAB2].x = THIS_GAME == TFU ? MX + 504 : MX + 336;
+    int slot[5] = {0, 2, 1, 0, 0};                      /* per tab (1..4): the first free place */
+    box[B_RES].x = MX; box[B_RES].y = OPT_Y0 + 24; box[B_RES].w = OPT_W; box[B_RES].h = 36;
+    for (int i = 0; i < OPT_N && i < 32; i++) {
+        const int b = B_O0 + i, k = slot[opts[i].tab];
+        box[b].page = 1; box[b].only = opts[i].only; box[b].st = opts[i].tab;
+        box[b].x = MX + (k & 1) * OPT_COLX; box[b].y = OPT_Y0 + (k / 2) * OPT_ROW + 24; box[b].w = OPT_W; box[b].h = 36;
+        if (!opts[i].only || opts[i].only == THIS_GAME) slot[opts[i].tab]++;
+    }
+    for (int i = OPT_N; i < 32; i++) box[B_O0 + i].page = 9;
+}
+static int stab_button(void) { return stab == 0 ? B_STAB0 : stab == 1 ? B_STAB1 : stab == 2 ? B_STAB2 : B_STAB3; }
+/* the open list: under its box, or over it near the bottom of the window */
+static void od_rect(int *x, int *y, int *w, int *h)
+{
+    const int b = B_O0 + od_open, n = opts[od_open].n;
+    *x = box[b].x; *w = box[b].w; *h = n * OPT_ROWH + 8;
+    *y = box[b].y + box[b].h + 2;
+    if (*y + *h > H0 - 70) *y = box[b].y - 2 - *h;
+}
+static int od_item_at(int px, int py)                     /* (window pixels) */
+{
+    if (od_open < 0) return -1;
+    int x, y, w, h;
+    od_rect(&x, &y, &w, &h);
+    const int lx = MulDiv(px, 96, dpi) - x, ly = MulDiv(py, 96, dpi) - y - 4;
+    if (lx < 0 || lx >= w || ly < 0) return -1;
+    const int i = ly / OPT_ROWH;
+    return i < opts[od_open].n ? i : -1;
+}
+static void od_pick(int i)
+{
+    const int o = od_open;
+    od_open = -1;
+    if (o < 0) return;
+    if (i >= 0 && i < opts[o].n) opts[o].set(i);
+    focus = B_O0 + o;
+}
 
 static int S(int v) { return MulDiv(v, dpi, 96); }
 
@@ -361,9 +473,11 @@ static void write_pointer(int hide)
 
 static void write_camera(int inv)
 {
-    char t[500];
-    snprintf(t, sizeof t, "invert=%s\n\nThis file belongs to %ls: the story camera's up and down. off = mouse up or the right stick up\n"
-             "looks up; on = they look down (as a flight stick).\n", inv ? "on" : "off", G_TITLE);
+    char t[700];
+    snprintf(t, sizeof t, "invert=%s\nkbcam=%s\npadcam=%s\n\nThis file belongs to %ls: the story camera. invert: off = mouse up or the right stick up\n"
+             "looks up; on = they look down (as a flight stick). kbcam / padcam: on = the port's own camera (up and down, collision) with\n"
+             "the keyboard and mouse / a controller; off = the game's original camera.\n",
+             inv ? "on" : "off", kbcam_off ? "off" : "on", padcam_off ? "off" : "on", G_TITLE);
     write_text(L"native_camera.txt", t);
 }
 
@@ -413,6 +527,8 @@ static void load_settings(void)
     debug_sel = read_text(L"native_debug.txt", b, sizeof b) && !strncmp(b, "on", 2);
     autopress_sel = read_text(L"native_autopress.txt", b, sizeof b) && !strncmp(b, "on", 2);
     caminv_sel = read_text(L"native_camera.txt", b, sizeof b) && strstr(b, "invert=on") != NULL;
+    kbcam_off = strstr(b, "kbcam=off") != NULL;
+    padcam_off = strstr(b, "padcam=off") != NULL;
     ptrhide_sel = read_text(L"native_pointer.txt", b, sizeof b) && !strncmp(b, "hide", 4);
     if (read_text(L"native_overlay.txt", b, sizeof b)) {
         ov_fps = !strstr(b, "fps=hide"); ov_cpu = !strstr(b, "cpu=hide"); ov_gpu = !strstr(b, "gpu=hide");
@@ -879,10 +995,28 @@ static int run_and_wait(const wchar_t *what)
 }
 
 static int pages(void) { return HAS_CONTROLS ? 3 : 2; }
-static void go_page(int p) { page = p; dd_open = 0; cap_end(); reload(); if (focus >= 0 && !shown(focus)) focus = -1; }
+static void go_page(int p) { page = p; dd_open = 0; od_open = -1; cap_end(); reload(); if (focus >= 0 && !shown(focus)) focus = -1; }
+
+static void set_shape(int sh)                             /* the aspect ratio: the nearest resolution of that shape */
+{
+    if ((sh == 2) != (res_sel < RES_WIDE)) {
+        int best = -1;
+        for (int i = sh == 2 ? 0 : RES_WIDE; i < (sh == 2 ? RES_WIDE : RES_N); i++)
+            if (best < 0 || abs(RES[i].h - RES[res_sel].h) < abs(RES[best].h - RES[res_sel].h)) best = i;
+        res_sel = best;
+    }
+    shape_sel = sh; save_menu();
+}
 
 static void click(int b)
 {
+    if (b >= B_O0 && b < B_O0 + OPT_N) {                  /* a setting's list: open (or close) it */
+        dd_open = 0;
+        if (od_open == b - B_O0) od_open = -1;
+        else { od_open = b - B_O0; od_hot = opts[od_open].get(); }
+        InvalidateRect(wnd, NULL, FALSE);
+        return;
+    }
     wchar_t p[1200];
     switch (b) {
     case B_PLAY: start(); break;
@@ -913,7 +1047,8 @@ static void click(int b)
     case B_GPU0: gpu_sel = 0; gpu_crashed = 0; write_gpu("off"); break;    /* the processor */
     case B_GPU1: gpu_sel = 1; gpu_crashed = 0; write_gpu("intel"); break;  /* the Intel graphics chip */
     case B_GPU2: gpu_sel = 2; gpu_crashed = 0; write_gpu("on"); break;     /* the NVIDIA or AMD card */
-    case B_STAB0: case B_STAB1: case B_STAB2: stab = b == B_STAB2 ? 2 : b - B_STAB0; dd_open = 0; if (focus >= 0 && !shown(focus)) focus = b; break;
+    case B_STAB0: case B_STAB1: case B_STAB2: case B_STAB3: stab = b == B_STAB3 ? 3 : b == B_STAB2 ? 2 : b - B_STAB0; dd_open = 0; od_open = -1;
+        if (focus >= 0 && !shown(focus)) focus = b; break;
     case B_OFPS0: case B_OFPS1: ov_fps = b == B_OFPS0; write_overlay(); break;
     case B_OCPU0: case B_OCPU1: ov_cpu = b == B_OCPU0; write_overlay(); break;
     case B_OGPU0: case B_OGPU1: ov_gpu = b == B_OGPU0; write_overlay(); break;
@@ -932,7 +1067,7 @@ static void click(int b)
             res_sel = best;
         }
         shape_sel = b - B_SH0; save_menu(); break;
-    case B_RES: dd_open = !dd_open; dd_hot = res_sel; break;
+    case B_RES: dd_open = !dd_open; dd_hot = res_sel; od_open = -1; break;
     case B_UN1: unlock_sel = 1; write_unlock(1); break;
     case B_UN0: unlock_sel = 0; write_unlock(0); break;
     case B_BOT0: case B_BOT1: case B_BOT2: case B_BOT3: bots_sel = b - B_BOT0; write_bots(bots_sel); break;
@@ -948,14 +1083,15 @@ static void click(int b)
 
 static int hit(int x, int y)
 {
+    layout();
     for (int i = 0; i < B_N; i++)
         if (shown(i) && x >= S(box[i].x) && x < S(box[i].x + box[i].w) && y >= S(box[i].y) && y < S(box[i].y + box[i].h)) return i;
     return -1;
 }
 
 /* The Render Resolution list: two columns (16:9, 4:3) under its box. */
-#define DD_X MX
-#define DD_Y 304
+#define DD_X (box[B_RES].x)
+#define DD_Y (box[B_RES].y + box[B_RES].h + 4)
 #define DD_ROW 26
 #define DD_COLW 220
 static int dd_rows(void) { return RES_N - RES_WIDE > RES_WIDE ? RES_N - RES_WIDE : RES_WIDE; }
@@ -991,8 +1127,18 @@ static void dd_move(int dx, int dy)                       /* the arrows or the D
 static void move_focus(int dx, int dy)
 {
     if (dd_open) { pad_mode = 1; dd_move(dx, dy); InvalidateRect(wnd, NULL, FALSE); return; }
+    if (od_open >= 0) {                                   /* up / down the open list */
+        pad_mode = 1;
+        int i = (od_hot < 0 ? opts[od_open].get() : od_hot) + dy;
+        if (i < 0) i = 0;
+        if (i >= opts[od_open].n) i = opts[od_open].n - 1;
+        od_hot = i;
+        InvalidateRect(wnd, NULL, FALSE);
+        return;
+    }
     pad_mode = 1;
-    if (focus < 0 || !shown(focus)) { focus = page == 0 ? B_PLAY : page == 1 ? (stab == 2 ? B_STAB2 : B_STAB0 + stab) : B_TAB0; InvalidateRect(wnd, NULL, FALSE); return; }
+    layout();
+    if (focus < 0 || !shown(focus)) { focus = page == 0 ? B_PLAY : page == 1 ? stab_button() : B_TAB0; InvalidateRect(wnd, NULL, FALSE); return; }
     const int fx = box[focus].x + box[focus].w / 2, fy = box[focus].y + box[focus].h / 2;
     int best = -1, best_d = 1 << 30;
     for (int i = 0; i < B_N; i++) {
@@ -1011,6 +1157,7 @@ static void press_focus(void)
 {
     pad_mode = 1;
     if (dd_open) { dd_pick(dd_hot); InvalidateRect(wnd, NULL, FALSE); return; }
+    if (od_open >= 0) { od_pick(od_hot); InvalidateRect(wnd, NULL, FALSE); return; }
     if (focus >= 0 && shown(focus)) click(focus);
     else if (page == 0) click(B_PLAY);
     else move_focus(0, 1);
@@ -1155,101 +1302,63 @@ static void page_play(HDC dc)
     else if (!built || update_waiting) ONE(MX, 420, !built ? L"The first launch builds the game from your disc: a few minutes." : L"A newer version is waiting: it is built at the next launch.", 13, 400, MID);
 }
 
+/* a drop-down's closed box: what is chosen, and the arrow */
+static void dd_box(HDC dc, int b, const wchar_t *t, int open)
+{
+    const int over = hover == b || open;
+    panel(dc, box[b].x, box[b].y, box[b].w, box[b].h, 6, over ? RGB(34, 44, 58) : RGB(20, 27, 37), over ? TEAL_LIGHT : RGB(58, 72, 90));
+    text(dc, box[b].x + 14, box[b].y, box[b].w - 50, box[b].h, t, 15, 600, RGB(255, 255, 255), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    const int ax = box[b].x + box[b].w - 26, ay = box[b].y + box[b].h / 2;
+    line(dc, ax - 6, ay - 3 + (open ? 6 : 0), ax, ay + 3 - (open ? 6 : 0), 2, MID);
+    line(dc, ax, ay + 3 - (open ? 6 : 0), ax + 6, ay - 3 + (open ? 6 : 0), 2, MID);
+    focus_ring(dc, b);
+}
+
 static void page_settings(HDC dc)
 {
-    static const wchar_t *tabs[3] = {L"General", L"Graphics", L"Debug"};
+    static const wchar_t *tabs[4] = {L"General", L"Graphics", L"Debug", L"Experimental"};
+    static const int tb[4] = {B_STAB0, B_STAB1, B_STAB2, B_STAB3};
+    layout();
     text_f(dc, MX, 50, 600, 56, L"Settings", 34, 300, L"Segoe UI Light", RGB(240, 244, 250), DT_LEFT | DT_SINGLELINE);
-    for (int i = 0; i < 3; i++) button(dc, i == 2 ? B_STAB2 : B_STAB0 + i, tabs[i], stab == i, 14);
-    if (stab == 2) {
-        ONE(MX, 150, L"In-game overlay: press F3 in the game to show or hide it", 14, 600, MID);
-        ONE(MX, 236, L"Frame rate", 14, 600, MID);
-        button(dc, B_OFPS0, L"Show", ov_fps, 15);
-        button(dc, B_OFPS1, L"Hide", !ov_fps, 15);
-        ONE(MX, 322, L"CPU utilisation", 14, 600, MID);
-        button(dc, B_OCPU0, L"Show", ov_cpu, 15);
-        button(dc, B_OCPU1, L"Hide", !ov_cpu, 15);
-        ONE(MX, 408, L"GPU utilisation", 14, 600, MID);
-        button(dc, B_OGPU0, L"Show", ov_gpu, 15);
-        button(dc, B_OGPU1, L"Hide", !ov_gpu, 15);
-        if (THIS_GAME == TFU) {
-            ONE(MX + 330, 236, L"Auto press  (testing)", 14, 600, MID);
-            button(dc, B_AUTO0, L"On", autopress_sel, 15);
-            button(dc, B_AUTO1, L"Off", !autopress_sel, 15);
-            text(dc, MX + 330, 306, 330, 40, autopress_sel ? L"On: with nobody pressing anything, the game plays itself through the menus." :
-                 L"Off: the game only does what you press.", 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
-        }
-        text(dc, MX, 494, 640, 44, !ov_fps && !ov_cpu && !ov_gpu ? L"All three hidden: F3 does nothing in the game." :
-             L"It shows in the top left corner of the picture. CPU and GPU give the whole PC's use, and the game's share in brackets.",
-             12, 400, DIM, DT_LEFT | DT_WORDBREAK);
-    } else if (stab == 0) {
+    for (int i = 0; i < 4; i++) if (shown(tb[i])) button(dc, tb[i], tabs[i], stab == i, 14);
+    for (int i = 0; i < OPT_N; i++) {                     /* this tab's lists */
+        const int b = B_O0 + i;
+        if (!shown(b)) continue;
+        text(dc, box[b].x, box[b].y - 24, OPT_W, 22, opts[i].label, 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        const int v = opts[i].get();
+        dd_box(dc, b, v >= 0 && v < opts[i].n ? opts[i].ch[v] : L"", od_open == i);
+    }
+    if (stab == 0) {
         wchar_t s[1400];
         ONE(MX, 150, L"Game location", 14, 600, MID);
         _snwprintf(s, 1399, L"%ls", base); s[1399] = 0;
         text(dc, MX, 176, 470, 26, s, 13, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_PATH_ELLIPSIS);
         button(dc, B_LOC, L"Change...", 0, 14);
-#define LABEL(x, y, t) text(dc, x, y, 320, 26, t, 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS)
-        if (HAS_CONTROLS) {
-            LABEL(MX, 236, L"Everything unlocked");
-            button(dc, B_UN1, L"On", unlock_sel, 15);
-            button(dc, B_UN0, L"Off", !unlock_sel, 15);
-        } else {
-            LABEL(MX, 236, L"Company logos at the start");
-            button(dc, B_LOGO0, L"Play", !logos_sel, 15);
-            button(dc, B_LOGO1, L"Skip", logos_sel, 15);
-            LABEL(MX + 330, 236, L"Debug menu  (Back + Start)");
-            button(dc, B_DBG0, L"On", debug_sel, 15);
-            button(dc, B_DBG1, L"Off", !debug_sel, 15);
-            LABEL(MX, 408, L"Wii strap screen at the start");
-            button(dc, B_STRAP0, L"Show", !strap_sel, 15);
-            button(dc, B_STRAP1, L"Skip", strap_sel, 15);
-            LABEL(MX + 330, 408, L"Camera up / down");
-            button(dc, B_CAM0, L"Normal", !caminv_sel, 15);
-            button(dc, B_CAM1, L"Inverted", caminv_sel, 15);
-            LABEL(MX + 500, 494, L"Wii pointer while playing");
-            button(dc, B_PTR0, L"Show", !ptrhide_sel, 15);
-            button(dc, B_PTR1, L"Hide", ptrhide_sel, 15);
-            ONE(MX, 494, L"Duel bots in multiplayer  (experimental)", 14, 600, MID);
-            static const wchar_t *n[4] = {L"None", L"1", L"2", L"3"};
-            for (int i = 0; i < 4; i++) button(dc, B_BOT0 + i, n[i], bots_sel == i, 15);
-        }
-        LABEL(MX, 322, L"Help bar in the game");
-        button(dc, B_HELP0, L"Show", !help_sel, 15);
-        button(dc, B_HELP1, L"Hide", help_sel, 15);
-        LABEL(MX + 330, 322, L"This launcher at every start");
-        button(dc, B_MENU0, L"Show", menu_sel, 15);
-        button(dc, B_MENU1, L"Skip", !menu_sel, 15);
-        if (!menu_sel) text(dc, MX + 330, 392, 330, 40, L"Skipped: starting goes straight into the game.",
-                            12, 400, DIM, DT_LEFT | DT_WORDBREAK);
-#undef LABEL
+    } else if (stab == 1) {
+        wchar_t r[64];
+        ONE(MX, OPT_Y0, L"Render Resolution", 14, 600, MID);
+        _snwprintf(r, 64, L"%d x %d   (%ls)", RES[res_sel].w, RES[res_sel].h, res_sel < RES_WIDE ? L"16:9" : L"4:3"); r[63] = 0;
+        dd_box(dc, B_RES, r, dd_open);
+        text(dc, MX, OPT_Y0 + 3 * OPT_ROW, 700, 60,
+             gpu_crashed ? L"The last run stopped while the graphics card was drawing: the CPU draws now." :
+             gpu_sel == 2 ? L"NVIDIA / AMD: only with a stable graphics driver - a bad one can stop the whole PC." :
+             gpu_sel == 0 ? L"The CPU draws in the Wii's own size: Render Resolution sets the window's size." : L"",
+             12, 400, DIM, DT_LEFT | DT_WORDBREAK);
+    } else if (stab == 2) {
+        text(dc, MX, OPT_Y0 + 2 * OPT_ROW, 700, 80, !ov_fps && !ov_cpu && !ov_gpu ? L"The overlay: press F3 in the game. All three hidden: F3 does nothing." :
+             L"The overlay: press F3 in the game to show or hide it, in the top left corner. CPU and GPU give the whole PC's use, and the game's share in brackets."
+             , 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
+        if (THIS_GAME == TFU)
+            text(dc, MX, OPT_Y0 + 2 * OPT_ROW + 44, 700, 40, autopress_sel ? L"Auto press on: with nobody pressing anything, the game plays itself through the menus." :
+                 L"Auto press off: the game only does what you press.", 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else {
-        ONE(MX, 150, gpu_crashed ? L"Drawn by  (the last run stopped while the graphics card was drawing: the CPU draws now)" :
-                     gpu_sel == 2 ? L"Drawn by  (only with a stable graphics driver: a bad one can stop the whole PC)" : L"Drawn by", 14, 600, MID);
-        button(dc, B_GPU0, L"CPU", gpu_sel == 0, 15);
-        button(dc, B_GPU1, L"Intel graphics", gpu_sel == 1, 15);
-        button(dc, B_GPU2, L"NVIDIA / AMD", gpu_sel == 2, 15);
-        ONE(MX, 236, gpu_sel == 0 ? L"Render Resolution  (the CPU draws in the Wii's own size: this sets the window's size)" : L"Render Resolution", 14, 600, MID);
-        {
-            wchar_t r[64];
-            const int b = B_RES, over = hover == b || dd_open;
-            _snwprintf(r, 64, L"%d x %d   (%ls)", RES[res_sel].w, RES[res_sel].h, res_sel < RES_WIDE ? L"16:9" : L"4:3"); r[63] = 0;
-            panel(dc, box[b].x, box[b].y, box[b].w, box[b].h, 6, over ? RGB(34, 44, 58) : RGB(20, 27, 37), over ? TEAL_LIGHT : RGB(58, 72, 90));
-            text(dc, box[b].x + 14, box[b].y, box[b].w - 50, box[b].h, r, 15, 600, RGB(255, 255, 255), DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-            const int ax = box[b].x + box[b].w - 26, ay = box[b].y + box[b].h / 2;   /* the arrow */
-            line(dc, ax - 6, ay - 3 + (dd_open ? 6 : 0), ax, ay + 3 - (dd_open ? 6 : 0), 2, MID);
-            line(dc, ax, ay + 3 - (dd_open ? 6 : 0), ax + 6, ay - 3 + (dd_open ? 6 : 0), 2, MID);
-            focus_ring(dc, b);
-        }
-        ONE(MX, 322, L"Screen", 14, 600, MID);
-        button(dc, B_WIN, L"Window", !full_sel, 15);
-        button(dc, B_FULL, L"Full screen", full_sel, 15);
-        ONE(MX, 408, L"Aspect Ratio", 14, 600, MID);
-        button(dc, B_SH1, L"4:3", shape_sel == 1, 15);
-        button(dc, B_SH2, L"16:9", shape_sel == 2, 15);
-        ONE(MX, 494, L"Frame Rate", 14, 600, MID);
-        button(dc, B_FPS30, L"30 (Default)", !fps60_sel, 15);
-        button(dc, B_FPS60, L"60 (Experimental)", fps60_sel, 15);
+        text(dc, MX, OPT_Y0 + 2 * OPT_ROW, 700, 80,
+             L"New: the port's own story camera - it looks up and down, keeps clear of walls and floors, and leaves cutscenes to the game. "
+             L"Original: the game's own camera, as on the Wii (left and right only). Camera up / down applies to the new cameras. "
+             L"Duel bots: computer players added to multiplayer duels.",
+             12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     }
-    ONE(MX, 572, L"Changes are used at the next start.", 13, 400, DIM);
+    ONE(MX, 610, L"Changes are used at the next start.", 13, 400, DIM);
 }
 
 static void page_controls(HDC dc)
@@ -1318,8 +1427,24 @@ static void hints(HDC dc)
     x += hint_pill(dc, x, y, L"START") + 6; hint_word(dc, x, y, L"Launch");
 }
 
+static void od_paint(HDC dc)                            /* a setting's open list: drawn last, over everything */
+{
+    if (od_open < 0 || page != 1) return;
+    int x, y, w, h;
+    od_rect(&x, &y, &w, &h);
+    panel(dc, x, y, w, h, 6, RGB(16, 22, 31), TEAL_LIGHT);
+    const int cur = opts[od_open].get();
+    for (int i = 0; i < opts[od_open].n; i++) {
+        const int ry = y + 4 + i * OPT_ROWH;
+        if (i == od_hot || i == cur) panel(dc, x + 4, ry, w - 8, OPT_ROWH - 2, 4, i == cur ? TEAL_DARK : RGB(34, 44, 58), i == od_hot ? TEAL_LIGHT : TEAL_DARK);
+        text(dc, x + 14, ry, w - 28, OPT_ROWH - 2, opts[od_open].ch[i], 14, i == cur ? 600 : 400, i == cur || i == od_hot ? RGB(255, 255, 255) : MID,
+             DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    }
+}
+
 static void dd_paint(HDC dc)                            /* the Render Resolution list: drawn last, over everything */
 {
+    od_paint(dc);
     if (dd_open && page == 1 && stab == 1) {
         const int h = 30 + dd_rows() * DD_ROW + 8;
         panel(dc, DD_X, DD_Y, 2 * DD_COLW, h, 6, RGB(16, 22, 31), TEAL_LIGHT);
@@ -1431,7 +1556,7 @@ static void pad_tick(void)
     else if (go & 0x0004) move_focus(-1, 0);
     else if (go & 0x0008) move_focus(1, 0);
     if (fresh & 0x1000) press_focus();                    /* A */
-    if (fresh & 0x2000) { pad_mode = 1; if (dd_open) dd_open = 0; else if (page) go_page(0); }   /* B */
+    if (fresh & 0x2000) { pad_mode = 1; if (dd_open) dd_open = 0; else if (od_open >= 0) od_open = -1; else if (page) go_page(0); }   /* B */
     if (fresh & 0x0100) { pad_mode = 1; go_page((page + pages() - 1) % pages()); }   /* LB */
     if (fresh & 0x0200) { pad_mode = 1; go_page((page + 1) % pages()); }             /* RB */
     if (fresh & 0x0010) click(B_PLAY);                    /* START */
@@ -1461,6 +1586,11 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         return HTCLIENT;
     }
     case WM_MOUSEMOVE: {
+        if (od_open >= 0) {                               /* a setting's list is open: only it */
+            const int i = od_item_at((short)LOWORD(lp), (short)HIWORD(lp));
+            if (i != od_hot || hover >= 0) { od_hot = i; hover = -1; pad_mode = 0; InvalidateRect(h, NULL, FALSE); }
+            return 0;
+        }
         if (dd_open) {                                    /* the list is open: only it */
             const int i = dd_item_at((short)LOWORD(lp), (short)HIWORD(lp));
             if (i != dd_hot || hover >= 0) { dd_hot = i; hover = -1; pad_mode = 0; InvalidateRect(h, NULL, FALSE); }
@@ -1480,6 +1610,12 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         if (LOWORD(lp) == HTCLIENT && (hover >= 0 || cell_hover >= 0)) { SetCursor(LoadCursorW(NULL, (LPCWSTR)IDC_HAND)); return TRUE; }
         break;
     case WM_LBUTTONUP: {
+        if (od_open >= 0) {                               /* a pick, or a click anywhere else: closes it */
+            const int i = od_item_at((short)LOWORD(lp), (short)HIWORD(lp));
+            if (i >= 0) od_pick(i); else od_open = -1;
+            InvalidateRect(h, NULL, FALSE);
+            return 0;
+        }
         if (dd_open) {                                    /* a pick, or a click outside: closes it */
             const int x = (short)LOWORD(lp), y = (short)HIWORD(lp), i = dd_item_at(x, y);
             if (i >= 0) dd_pick(i);
@@ -1529,7 +1665,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM wp, LPARAM lp)
         else if (wp == VK_RIGHT) move_focus(1, 0);
         else if (wp == VK_RETURN || wp == VK_SPACE) press_focus();
         else if (wp >= '1' && wp < '1' + (WPARAM)pages()) go_page((int)(wp - '1'));
-        else if (wp == VK_ESCAPE) { if (dd_open) dd_open = 0; else if (page) go_page(0); else DestroyWindow(h); }
+        else if (wp == VK_ESCAPE) { if (dd_open) dd_open = 0; else if (od_open >= 0) od_open = -1; else if (page) go_page(0); else DestroyWindow(h); }
         InvalidateRect(h, NULL, FALSE);
         return 0;
     case WM_TIMER: {
