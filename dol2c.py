@@ -3187,8 +3187,8 @@ static uint64_t tb_now(void)
 /* Video: the display interrupts DI0-DI3 (CC002030-3F). Bit 28 = enabled,
    bit 31 = happened. Here they happen once per frame, 60 times a second. */
 static uint32_t vi_di[4];
-static unsigned vi_hz = 60;                               /* the display interrupts a second: 60 as on a Wii; 120 for the launcher's
-                                                             "Frame Rate: 60 (Experimental)" (the game waits for two of them a picture) */
+static unsigned vi_hz = 60;                               /* the display interrupts a second: 60 as on a Wii (the 60 frame rate
+                                                             changes the game's own limiter instead, see "Frame rate: 60") */
 static uint64_t vi_frame;
 static unsigned long long vi_frames;
 static int is_vi_di(uint32_t a) { return (a & 0xFFFFFFF0u) == 0xCC002030u; }
@@ -14093,6 +14093,17 @@ static void spd_write(const SpdRow *r)
     char t[400];
     spd_line(t, sizeof t, r);
     fputs(t, spd_file);
+    {   /* the game's own clock (for the Frame Rate setting): its total time (r13-20104, grows by each step), the step
+           now (r13-21100 ms, r13-21104 s), what the frame limiter asks (807086A8) and its lock (r13-29564) */
+        static double was_at = -1, was_game;
+        uint32_t gw = MEM_READ32(0x80706058u), sw = MEM_READ32(0x80705C70u), lw = MEM_READ32(0x807086A8u);
+        float game, step, lim;
+        memcpy(&game, &gw, 4); memcpy(&step, &sw, 4); memcpy(&lim, &lw, 4);
+        if (was_at >= 0 && r->at > was_at)
+            fprintf(spd_file, "           game clock: %.2f game seconds a second; step now %d ms (%.4f s); limiter asks %.0f a second, lock %u\n",
+                    (game - was_game) / (r->at - was_at), (int)MEM_READ32(0x80705C74u), step, lim, MEM_READ8(0x80703B64u));
+        was_at = r->at; was_game = game;
+    }
     if (r->tris > 15000) {                                /* a fight: also into native_fights.txt, which later runs don't empty */
         char path[1200];
         snprintf(path, sizeof path, "%s", g_report_path);
@@ -15796,7 +15807,14 @@ int main(int argc, char **argv)
         const char *q = strstr(menu, "fps=");
         if (q) fps = q + 4;
     }
-    if (fps && fps[0] == '6' && fps[1] == '0') { vi_hz = 120; printf("Frame rate: 60 (experimental)\n"); }
+    /* Frame Rate 60: the game's own frame limiter (801F2710) is asked for 30 pictures a second (the float at 807086A8,
+       chosen at 80100068 while the "lock" byte is set; unlocked it asks 1024). Its step time is measured each picture
+       and kept between 1/60 and 1/30 s, so the game itself copes with 60: only that 30 becomes 60. The display stays
+       at 60 interrupts a second (the picture waits for one of them, so no more than 60). */
+    if (fps && fps[0] == '6' && fps[1] == '0') {
+        if (MEM_READ32(0x807086A8u) == 0x41F00000u) { MEM_WRITE32(0x807086A8u, 0x42700000u); printf("Frame rate: 60 (experimental)\n"); }
+        else printf("Frame rate: 60 asked for, but this isn't the game's limiter as known: left at 30\n");
+    }
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
     if (res && sscanf(res, "%dx%d", &res_w, &res_h) == 2 && res_w >= 320 && res_h >= 240 && res_w <= 7680 && res_h <= 4320) {
         if (!shape_mode) shape_mode = res_w * 3 >= res_h * 4 + res_h / 2 ? 2 : 1;   /* (16:9 or 4:3, as the resolution is) */
