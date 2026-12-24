@@ -172,6 +172,7 @@ static int og_gpu(void) { return gpu_sel; }
 static void os_gpu(int v) { gpu_sel = v; gpu_crashed = 0; write_gpu(v == 0 ? "off" : v == 1 ? "intel" : "on"); }
 static int og_full(void) { return full_sel; }            static void os_full(int v) { full_sel = v; save_menu(); }
 static int og_shape(void) { return shape_sel == 2; }     static void os_shape(int v) { set_shape(v ? 2 : 1); }
+#define FPS_OF(sel) ((sel) == 3 ? 240 : (sel) == 2 ? 120 : (sel) == 1 ? 60 : 30)   /* fps60_sel: 0 30, 1 60, 2 120, 3 240 */
 static int og_fps(void) { return fps60_sel; }            static void os_fps(int v) { fps60_sel = v; save_menu(); }
 static int og_aa(void) { return aa_sel; }               static void os_aa(int v) { aa_sel = v; write_graphics(); }
 static int og_aniso(void) { return aniso_sel; }         static void os_aniso(int v) { aniso_sel = v; write_graphics(); }
@@ -194,7 +195,7 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {2, 0, L"Drawn by", 3, {L"CPU", L"Intel graphics", L"NVIDIA / AMD"}, og_gpu, os_gpu},
     {2, 0, L"Screen", 2, {L"Window", L"Full screen"}, og_full, os_full},
     {2, 0, L"Aspect Ratio", 2, {L"4:3", L"16:9"}, og_shape, os_shape},
-    {2, 0, L"Frame Rate", 2, {L"30 (Default)", L"60 (Experimental)"}, og_fps, os_fps},
+    {2, 0, L"Frame Rate", 4, {L"30 (Default)", L"60 (Experimental)", L"120 (Experimental)", L"240 (Experimental)"}, og_fps, os_fps},
     {2, 0, L"Anti-Aliasing", 6, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x"}, og_aa, os_aa},
     {2, 0, L"Anisotropic filtering", 3, {L"4x", L"8x", L"16x"}, og_aniso, os_aniso},
     {4, TFU, L"Keyboard and mouse camera", 2, {L"New", L"Original"}, og_kbcam, os_kbcam},
@@ -525,7 +526,7 @@ static void write_logos(int skip)
 static void save_menu(void)
 {
     char t[100];
-    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h, menu_sel, fps60_sel ? 60 : 30);
+    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h, menu_sel, FPS_OF(fps60_sel));
     write_text(L"native_menu.txt", t);
 }
 
@@ -567,7 +568,8 @@ static void load_settings(void)
         p = strstr(b, "log=");
         if (p) log_sel = p[4] == '1';
         p = strstr(b, "fps=");
-        fps60_sel = p && p[4] == '6';
+        fps60_sel = 0;
+        if (p) { const int v = atoi(p + 4); fps60_sel = v == 240 ? 3 : v == 120 ? 2 : v == 60 ? 1 : 0; }
         p = strstr(b, "menu=");
         if (p) menu_sel = p[5] != '0';
         p = strstr(b, "res=");
@@ -948,7 +950,7 @@ static void game_env(void)                               /* the game reads these
     SetEnvironmentVariableW(L"LSD_SHAPE", num);
     _snwprintf(rs, 32, L"%dx%d", RES[res_sel].w, RES[res_sel].h); rs[31] = 0;
     SetEnvironmentVariableW(L"LSD_RES", rs);              /* Render Resolution */
-    SetEnvironmentVariableW(L"LSD_FPS", fps60_sel ? L"60" : L"30");   /* Frame Rate */
+    SetEnvironmentVariableW(L"LSD_FPS", fps60_sel == 3 ? L"240" : fps60_sel == 2 ? L"120" : fps60_sel ? L"60" : L"30");   /* Frame Rate */
 }
 
 static int start(void)                                   /* 1: the game is on its way */

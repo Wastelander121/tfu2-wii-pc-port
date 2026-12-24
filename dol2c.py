@@ -4186,7 +4186,8 @@ static uint64_t tb_now(void)
    bit 31 = happened. Here they happen once per frame, 60 times a second. */
 static uint32_t vi_di[4];
 static unsigned vi_hz = 60;                               /* the display interrupts a second: 60 as on a Wii (the 60 frame rate
-                                                             changes the game's own limiter instead, see "Frame rate: 60") */
+                                                             changes the game's own limiter instead, see "Frame rate: 60"; 120 and
+                                                             240 set this too) */
 static uint64_t vi_frame;
 static unsigned long long vi_frames;
 static int is_vi_di(uint32_t a) { return (a & 0xFFFFFFF0u) == 0xCC002030u; }
@@ -4320,6 +4321,7 @@ static int tev_reg[4][4], tev_k[4][4];            /* PREV, C0, C1, C2 and the 4 
 static int gx_show;                               /* main() turns the window on */
 static void *gx_hwnd;
 static unsigned long long gx_tris, gx_pixels, gx_tex_copies, gx_tex_fmts, gx_lines, gx_render_us, gx_presents, gx_skipped;
+static void stats_note_picture(void);                     /* (the F3 overlay's frame time) */
 static int gx_skip;                               /* this picture isn't drawn: drawing is too slow to draw every one */
 static uint64_t gx_frame_us, gx_next_draw;
 static void gx_window_show(void);
@@ -6602,7 +6604,7 @@ static void gpu_frame(const GxFrame *f)                   /* one whole picture, 
     pic_fresh = big != NULL;
     gx_shown_w = f->sw; gx_shown_h = f->sh;
     gx_make_sig();
-    gx_presents++;
+    gx_presents++; stats_note_picture();
     gpu_pics++;
     gpu_us += t1 - t0; gpu_wait_us += host_us() - t1;
 }
@@ -6618,7 +6620,7 @@ static void gx_present(int x0, int y0, int w, int h)      /* the finished pictur
     for (int y = 0; y < h; y++) memcpy(&gx_shown[(size_t)y * (size_t)w], &efb_c[(size_t)(y0 + y) * EFB_W + (size_t)x0], (size_t)w * 4);
     gx_shown_w = w; gx_shown_h = h;
     gx_make_sig();
-    gx_presents++;
+    gx_presents++; stats_note_picture();
 }
 __declspec(dllimport) void *__stdcall CreateThread(void *sa, size_t stack, unsigned long (__stdcall *fn)(void *), void *arg, unsigned long flags, unsigned long *id);
 __declspec(dllimport) void __stdcall Sleep(unsigned long ms);
@@ -7435,7 +7437,7 @@ static void gx_copy(uint32_t val)
         for (int y = 0; y < h; y++) memcpy(&gx_shown[(size_t)y * (size_t)w], &efb_c[(size_t)(y0 + y) * EFB_W + (size_t)x0], (size_t)w * 4);
         gx_shown_w = w; gx_shown_h = h;
         gx_make_sig();
-        gx_presents++;
+        gx_presents++; stats_note_picture();
         if (gx_show) gx_window_show();
         if (gx_presents % 600 == 1) gx_save_screen();
         if (gx_shot_test) { const int k = gx_shot_test; gx_shot_test = 0; gx_save_screen_as(k == 1 ? "native_screen_test1.bmp" : "native_screen_test2.bmp"); }
@@ -10895,6 +10897,17 @@ static void hint_draw(uint32_t *px, int w, int h)         /* into the finished p
 static volatile int stats_shown;
 static int stats_want = -1;                               /* 1 the frame rate, 2 the CPU, 4 the GPU */
 static volatile int stats_fps10 = -1, stats_cpu = -1, stats_cpu_game = -1, stats_gpu = -1, stats_gpu_game = -1;
+static volatile int stats_ft100 = -1, stats_ft_worst100 = -1;   /* the time between pictures, ms x 100: on average, the longest */
+static volatile int stats_core = -1, stats_cores = 0;     /* the busiest CPU core's use, %, and how many cores */
+static volatile int stats_ram_mb = -1, stats_sys_mb = -1, stats_sys_all_mb = -1;   /* the game's memory, the PC's in use and in all */
+static volatile int stats_vram_mb = -1, stats_vram_game_mb = -1;   /* graphics memory in use: all, the game's */
+static uint64_t stats_ft_last, stats_ft_max;              /* (gx_note_picture) */
+static void stats_note_picture(void)                      /* every picture shown: the longest gap since the last reading */
+{
+    const uint64_t t = host_us();
+    if (stats_ft_last && t - stats_ft_last > stats_ft_max) stats_ft_max = t - stats_ft_last;
+    stats_ft_last = t;
+}
 static int stats_which(void)
 {
     if (stats_want >= 0) return stats_want;
@@ -10927,10 +10940,19 @@ static unsigned long __stdcall stats_thread(void *arg)
     long (__stdcall *q_collect)(void *) = p ? (long (__stdcall *)(void *))GetProcAddress(p, "PdhCollectQueryData") : NULL;
     long (__stdcall *q_array)(void *, unsigned long, unsigned long *, unsigned long *, void *) =
         p ? (long (__stdcall *)(void *, unsigned long, unsigned long *, unsigned long *, void *))GetProcAddress(p, "PdhGetFormattedCounterArrayA") : NULL;
-    void *query = NULL, *gpu = NULL;
-    if (q_open && q_add && q_collect && q_array && q_open(NULL, 0, &query) == 0 &&
-        q_add(query, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpu) == 0) q_collect(query);
-    else gpu = NULL;
+    void *query = NULL, *gpu = NULL, *cores = NULL, *vram = NULL, *vram_proc = NULL;
+    if (q_open && q_add && q_collect && q_array && q_open(NULL, 0, &query) == 0) {
+        if (q_add(query, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpu) != 0) gpu = NULL;
+        if (q_add(query, "\\Processor(*)\\% Processor Time", 0, &cores) != 0) cores = NULL;
+        if (q_add(query, "\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &vram) != 0) vram = NULL;
+        if (q_add(query, "\\GPU Process Memory(*)\\Dedicated Usage", 0, &vram_proc) != 0) vram_proc = NULL;
+        q_collect(query);
+    }
+    /* memory: the game's (its working set) and the PC's */
+    typedef struct { unsigned long cb, faults; size_t peak_ws, ws, a, b, c, d, pagefile, peak_pagefile; } StatsPmc;
+    typedef struct { unsigned long len, load; uint64_t total, avail, tp, ap, tv, av, ave; } StatsMem;
+    int (__stdcall *pmc)(void *, StatsPmc *, unsigned long) = (int (__stdcall *)(void *, StatsPmc *, unsigned long))GetProcAddress(k, "K32GetProcessMemoryInfo");
+    int (__stdcall *gmem)(StatsMem *) = (int (__stdcall *)(StatsMem *))GetProcAddress(k, "GlobalMemoryStatusEx");
     char mine[32];
     snprintf(mine, sizeof mine, "pid_%lu_", pid ? pid() : 0ul);
     int ncpu = 1;
@@ -10945,6 +10967,10 @@ static unsigned long __stdcall stats_thread(void *arg)
         const uint64_t t = host_us();
         const unsigned long long pics = gx_presents;
         if (t > t0) stats_fps10 = (int)((pics - pics0) * 10000000ull / (t - t0));
+        stats_ft100 = pics > pics0 ? (int)((t - t0) / 10ull / (pics - pics0)) : -1;   /* (us / 10: ms x 100) */
+        stats_ft_worst100 = (int)(stats_ft_max / 10ull); stats_ft_max = 0;
+        if (pmc && me) { StatsPmc m; memset(&m, 0, sizeof m); m.cb = sizeof m; if (pmc(me(), &m, sizeof m)) stats_ram_mb = (int)(m.ws >> 20); }
+        if (gmem) { StatsMem m; memset(&m, 0, sizeof m); m.len = sizeof m; if (gmem(&m)) { stats_sys_all_mb = (int)(m.total >> 20); stats_sys_mb = (int)((m.total - m.avail) >> 20); } }
         uint64_t idle, kern, user, a, b, pk, pu;
         if (systimes && systimes(&idle, &kern, &user)) {
             const uint64_t all = (kern - kern0) + (user - user0), busy = all - (idle - idle0);
@@ -10973,6 +10999,33 @@ static unsigned long __stdcall stats_thread(void *arg)
                 stats_gpu_game = ours > 100 ? 100 : (int)(ours + 0.5);
             }
         }
+        if (query && (cores || vram || vram_proc) && !gpu) q_collect(query);   /* (collected above with the GPU's) */
+        for (int which = 0; which < 3; which++) {               /* the cores; graphics memory, all and the game's */
+            void *c = which == 0 ? cores : which == 1 ? vram : vram_proc;
+            if (!c) continue;
+            unsigned long size = cap, n = 0;
+            const unsigned long fmt = which ? 0x0400u : 0x8200u;     /* PDH_FMT_LARGE (bytes) / DOUBLE | NOCAP100 */
+            long r = q_array(c, fmt, &size, &n, items);
+            if (r == (long)0x800007D2 && size) {
+                free(items); items = malloc(size); cap = items ? size : 0;
+                size = cap; n = 0;
+                r = items ? q_array(c, fmt, &size, &n, items) : -1;
+            }
+            if (r != 0) continue;
+            if (which == 0) {
+                double top = 0; int cnt = 0;
+                for (unsigned long i = 0; i < n; i++) if (items[i].status == 0 && items[i].name && !strstr(items[i].name, "_Total")) {
+                    cnt++; if (items[i].v > top) top = items[i].v;
+                }
+                if (cnt) { stats_core = top > 100 ? 100 : (int)(top + 0.5); stats_cores = cnt; }
+            } else {
+                long long sum = 0;                              /* (PDH_FMT_LARGE: the value is a 64-bit number in the same place) */
+                for (unsigned long i = 0; i < n; i++) if (items[i].status == 0 && (which == 1 || (items[i].name && strstr(items[i].name, mine)))) {
+                    long long v; memcpy(&v, &items[i].v, 8); sum += v;
+                }
+                if (which == 1) stats_vram_mb = (int)(sum >> 20); else stats_vram_game_mb = (int)(sum >> 20);
+            }
+        }
         t0 = t; pics0 = pics;
     }
     return 0;
@@ -10994,7 +11047,7 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
     static void *dc, *bmp, *bmp0;
     static uint32_t *bits;
     static int bw, bh, for_h;
-    static char was[160];
+    static char was[400];
     if (!stats_shown || w < 160 || h < 120) return;
     if (!state) {
         void *g = LoadLibraryA("gdi32.dll");
@@ -11007,11 +11060,38 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
     }
     if (state < 0) return;
     const int want = stats_which();
-    char lines[3][48], all[160];
+    char lines[3][128], all[400], part[64];
     int nl = 0;
-    if (want & 1) { if (stats_fps10 < 0) snprintf(lines[nl++], 48, "FPS  ..."); else snprintf(lines[nl++], 48, "FPS  %d.%d", stats_fps10 / 10, stats_fps10 % 10); }
-    if (want & 2) { if (stats_cpu < 0) snprintf(lines[nl++], 48, "CPU  ..."); else snprintf(lines[nl++], 48, "CPU  %d%%  (game %d%%)", stats_cpu, stats_cpu_game < 0 ? 0 : stats_cpu_game); }
-    if (want & 4) { if (stats_gpu < 0) snprintf(lines[nl++], 48, "GPU  ..."); else snprintf(lines[nl++], 48, "GPU  %d%%  (game %d%%)", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game); }
+    if (want & 1) {
+        if (stats_fps10 < 0) snprintf(lines[nl++], 128, "FPS  ...");
+        else {
+            snprintf(lines[nl], 128, "FPS  %d.%d", stats_fps10 / 10, stats_fps10 % 10);
+            if (stats_ft100 >= 0) {                       /* the frame time: on average, and the longest this second */
+                snprintf(part, sizeof part, "   %d.%02d ms  (worst %d.%d)", stats_ft100 / 100, stats_ft100 % 100, stats_ft_worst100 / 100, stats_ft_worst100 / 10 % 10);
+                strncat(lines[nl], part, 127 - strlen(lines[nl]));
+            }
+            nl++;
+        }
+    }
+    if (want & 2) {
+        if (stats_cpu < 0) snprintf(lines[nl++], 128, "CPU  ...");
+        else {
+            snprintf(lines[nl], 128, "CPU  %d%%  (game %d%%)", stats_cpu, stats_cpu_game < 0 ? 0 : stats_cpu_game);
+            if (stats_core >= 0) { snprintf(part, sizeof part, "   busiest core %d%% of %d", stats_core, stats_cores); strncat(lines[nl], part, 127 - strlen(lines[nl])); }
+            if (stats_ram_mb >= 0) { snprintf(part, sizeof part, "   RAM %d.%d GB", stats_ram_mb / 1024, stats_ram_mb % 1024 * 10 / 1024); strncat(lines[nl], part, 127 - strlen(lines[nl])); }
+            if (stats_sys_mb >= 0) { snprintf(part, sizeof part, "  (PC %d.%d / %d.%d GB)", stats_sys_mb / 1024, stats_sys_mb % 1024 * 10 / 1024, stats_sys_all_mb / 1024, stats_sys_all_mb % 1024 * 10 / 1024); strncat(lines[nl], part, 127 - strlen(lines[nl])); }
+            nl++;
+        }
+    }
+    if (want & 4) {
+        if (stats_gpu < 0) snprintf(lines[nl++], 128, "GPU  ...");
+        else {
+            snprintf(lines[nl], 128, "GPU  %d%%  (game %d%%)", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game);
+            if (stats_vram_mb >= 0) { snprintf(part, sizeof part, "   VRAM %d.%d GB  (game %d.%d GB)", stats_vram_mb / 1024, stats_vram_mb % 1024 * 10 / 1024,
+                                              stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb / 1024, stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb % 1024 * 10 / 1024); strncat(lines[nl], part, 127 - strlen(lines[nl])); }
+            nl++;
+        }
+    }
     if (!nl) return;
     snprintf(all, sizeof all, "%s|%s|%s", lines[0], nl > 1 ? lines[1] : "", nl > 2 ? lines[2] : "");
     if (strcmp(all, was) || for_h != h || !bits) {         /* paint the text again: white on black, smoothed */
@@ -12870,7 +12950,7 @@ static int cam_collide(CPUContext *ctx, uint32_t actor, const float from[3], con
 static float cam_step(void)
 {
     const float st = cam_f(0x80705C70u);
-    return isfinite(st) && st > 0.004f && st < 0.1f ? st : 1.f / 60.f;
+    return isfinite(st) && st > 0.002f && st < 0.1f ? st : 1.f / 60.f;   /* (240 a second: 0.004) */
 }
 void rt_cam_pos(CPUContext *ctx)
 {
@@ -18702,9 +18782,27 @@ int main(int argc, char **argv)
        chosen at 80100068 while the "lock" byte is set; unlocked it asks 1024). Its step time is measured each picture
        and kept between 1/60 and 1/30 s, so the game itself copes with 60: only that 30 becomes 60. The display stays
        at 60 interrupts a second (the picture waits for one of them, so no more than 60). */
-    if (fps && fps[0] == '6' && fps[1] == '0') {
-        if (MEM_READ32(0x807086A8u) == 0x41F00000u) { MEM_WRITE32(0x807086A8u, 0x42700000u); printf("Frame rate: 60 (experimental)\n"); }
-        else printf("Frame rate: 60 asked for, but this isn't the game's limiter as known: left at 30\n");
+    /* 120 and 240 (experimental) go further: the display then interrupts that often (the picture waits for one), and the
+       shortest step the game's world takes (801B7DB0 keeps it between 1/60 and 1/30 s: the float at 80709644) goes down
+       to 1/300 s - left at 1/60, the game ran 2 or 4 times too fast. (The limiter waits in whole milliseconds: 8 and 4,
+       about 125 and 250 a second, and the steps are the real time taken.) */
+    const int fps_n = fps ? atoi(fps) : 30;
+    if (fps_n == 60 || fps_n == 120 || fps_n == 240) {
+        if (MEM_READ32(0x807086A8u) == 0x41F00000u) {
+            const float lim = (float)fps_n;
+            uint32_t lw; memcpy(&lw, &lim, 4);
+            MEM_WRITE32(0x807086A8u, lw);
+            if (fps_n > 60) {
+                if (MEM_READ32(0x80709644u) == 0x3C888889u) {
+                    const float step = 1.f / 300.f;
+                    uint32_t sw; memcpy(&sw, &step, 4);
+                    MEM_WRITE32(0x80709644u, sw);
+                    vi_hz = (unsigned)fps_n;
+                    printf("Frame rate: %d (experimental)\n", fps_n);
+                } else { MEM_WRITE32(0x807086A8u, 0x42700000u); printf("Frame rate: %d asked for, but the game's shortest step isn't as known: 60 instead\n", fps_n); }
+            } else printf("Frame rate: 60 (experimental)\n");
+        }
+        else printf("Frame rate: %d asked for, but this isn't the game's limiter as known: left at 30\n", fps_n);
     }
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
     if (res && sscanf(res, "%dx%d", &res_w, &res_h) == 2 && res_w >= 320 && res_h >= 240 && res_w <= 7680 && res_h <= 4320) {
