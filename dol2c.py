@@ -1104,11 +1104,13 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
              0x8023E980: "rt_cam_pos",        # the renderer takes a view's camera position (r3) - the story camera's up / down added
              0x80101210: "rt_cam_done",       # after the frame's views are drawn: the view as the game had it again
+             0x801AFD10: "rt_cam_eye_in",     # a view works out which zone it is in and what it sees, from its eye (+104): ours
+             0x80183290: "rt_cam_eye_back",   # ... its eye read (8025AFC0), the first thing after: the game's eye back
              0x802EE660: "rt_pause_set", 0x8033F860: "rt_pause_set",   # the pause screen (story / multiplayer) pauses (r4 1) or
                                               # resumes (r4 0) the game: meanwhile the controls are the menu's
              0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
              0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
-QTE_SIGN = ((0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
+QTE_SIGN = ((0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
 QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0)      # the runtime may answer these itself: 1 = the game's function is left out
@@ -1491,6 +1493,8 @@ void rt_sel_screen(CPUContext *ctx);                             /* the multipla
 void rt_sel_cursors(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
+void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
+void rt_cam_eye_back(CPUContext *ctx);
 void rt_cam_done(CPUContext *ctx);                              /* the pause screen pauses / resumes the game */                            /* ... moves its cursors: a mouse player's goes where the mouse is */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
 void rt_mind_event(CPUContext *ctx);                             /* the player's input events: Mind Trick (action 33) */
@@ -2455,7 +2459,8 @@ typedef struct { uint32_t dst; int x0, y0, w, h, W, H, half, fmt, pixfmt, inten,
 extern int gpu_chip;                                      /* 1: the Intel chip (and no other), 0: a card with its own memory */
 int gpu_suits(unsigned vendor, unsigned flags, unsigned long long own_mem, int chip);   /* 0: not this one; more is better */
 extern int gpu_soft;                                      /* 1: Windows' own software renderer instead of a card (for tests) */
-extern int gpu_aa, gpu_aniso;                             /* the launcher's Anti-Aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x) and
+extern int gpu_aa, gpu_aniso;
+                                                                                      /* the launcher's Anti-Aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x) and
                                                              Anisotropic filtering (4, 8, 16); native_graphics.txt, read before gpu_start */
 int gpu_start(int scale, char *note, size_t n);           /* 1: the card is ready; note: its name, or why not */
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index);   /* places for this picture's points and triangles */
@@ -3233,8 +3238,7 @@ static int read_back(ID3D11Texture2D *t, int w, int h, uint32_t *to)
 }
 int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, uint32_t *big)
 {
-    static int cur, pending, have_last, lw, lh, lbw, lbh, lbig;     /* the read-back copy written now; one waiting to be read; the sizes
-                                                                      of the picture in the buffers */
+    static int cur, have_last, lw, lh, lbw, lbh, lbig;              /* the read-back copy written now; the sizes of the picture before */
     if (!soft) {
         D3D11_SAMPLER_DESC d;
         memset(&d, 0, sizeof d);
@@ -3270,20 +3274,15 @@ int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
        turns - 14 ms a picture at 3200 x 2640 with nothing else happening (native_report). When the sizes change (another
        part of the picture, the window resized) this picture is waited for once, as before; the next one is then shown a
        second time while the line fills again. */
+    /* (The window's pictures go round three buffers, so a frame where nothing was read handed over one from three pictures
+       back - or, if that buffer was new, nothing at all: a black frame. So something is always read: the other read-back
+       copy always holds the picture before this one, whether it was read late or waited for.) */
     const int same = have_last && lw == w && lh == h && lbw == bw && lbh == bh && lbig == (big != NULL);
-    if (same) {
-        if (pending) {
-            if (!read_back(outs[0].back[cur ^ 1], w, h, small_px)) return 0;
-            if (big && !read_back(outs[1].back[cur ^ 1], bw, bh, big)) return 0;
-        }
-        pending = 1;
-        cur ^= 1;
-    } else {
-        if (!read_back(outs[0].back[cur], w, h, small_px)) return 0;
-        if (big && !read_back(outs[1].back[cur], bw, bh, big)) return 0;
-        pending = 0;
-        have_last = 1; lw = w; lh = h; lbw = bw; lbh = bh; lbig = big != NULL;
-    }
+    const int from = same ? cur ^ 1 : cur;
+    if (!read_back(outs[0].back[from], w, h, small_px)) return 0;
+    if (big && !read_back(outs[1].back[from], bw, bh, big)) return 0;
+    have_last = 1; lw = w; lh = h; lbw = bw; lbh = bh; lbig = big != NULL;
+    cur ^= 1;
     return !lost;
 }
 int gpu_peek(uint32_t *colour, uint32_t *z)
@@ -6535,7 +6534,10 @@ static void gx_dispatch(int x0, int y0, int w, int h)    /* a finished picture: 
        black flash, or a floor or a wall missing. Such a picture is left out: the one before stays on the screen. At most two
        in a row (a real change of scene, a loading screen, goes through). */
     static int last_nj, thin_run;
-    const int thin = !gx_drop && last_nj > 4000 && f->nj < last_nj / 3 && thin_run < 2;
+    /* (1 500: smaller places too.) The game's frame with no scene in it - its screen copies still made (3 or more) - can come
+       several times in a row (native_windowlog: the 3rd and 4th went through): those are left out for up to half a second.
+       Anything else much smaller (a loading screen, a menu: no screen copies) for at most two pictures. */
+    const int thin = !gx_drop && last_nj > 1500 && f->nj < last_nj / 3 && (thin_run < 2 || (f->ncp >= 3 && thin_run < 30));
     if (thin) { thin_run++; gx_thin_left_out++; }
     else if (!gx_drop) { thin_run = 0; last_nj = f->nj; }   /* (a picture not even recorded - no room - says nothing: it was
                                                              counted as one with its scene left out, and two of those let the
@@ -10930,8 +10932,9 @@ static void pic_show(const uint32_t *px, int w, int h, int ready)   /* Windows a
     stats_draw((uint32_t *)px, w, h);                     /* F3 */
     RtBmi bi = {40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0};
     w_SetStretchBltMode(dc, 3);
-    w_StretchDIBits(dc, dx, dy, dw, dh, 0, 0, w, h, px, &bi, 0, 0x00CC0020u);
+    const int done = w_StretchDIBits(dc, dx, dy, dw, dh, 0, 0, w, h, px, &bi, 0, 0x00CC0020u);
     w_ReleaseDC(gx_hwnd, dc);
+    (void)done;
 }
 static void gx_put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 static void gx_save_screen(void) { gx_save_screen_as("native_screen.bmp"); }
@@ -12531,6 +12534,28 @@ static uint32_t cam_saved_view;
 static int cam_keep_yaw;                                  /* this picture's yaw stays in the view afterwards (the mouse's camera) */
 static uint32_t cam_saved_yaw_ours;
 static uint32_t cam_saved[5];
+static uint32_t cam_saved_eye[3], cam_eye_view; static int cam_eye_set;   /* the view's eye (+104) as the game had it (rt_cam_eye_in) */
+static float cam_last_pos[3]; static uint32_t cam_last_view; static uint64_t cam_last_t;   /* where our camera was last drawn from */
+/* How far our camera may swing round the player up (below him, negative) and down (above him): -1.2 / 1.35 rad took it into
+   the floor and up against the ceiling. Degrees in native_camlimits.txt ("up=20 down=40") to try others; those by default. */
+static float cam_pitch_up = 1.f, cam_pitch_down;
+static void cam_limits_load(void)
+{
+    float up = 20.f, down = 40.f;
+    char path[1100], w[256] = {0};
+    cfg_path(path, sizeof path, "native_camlimits.txt");
+    FILE *f = fopen(path, "r");
+    if (f) {
+        size_t k = fread(w, 1, sizeof w - 1, f); w[k] = 0; fclose(f);
+        const char *u = strstr(w, "up="), *d = strstr(w, "down=");
+        if (u) { float v = (float)atof(u + 3); if (v >= 0.f && v <= 80.f) up = v; }
+        if (d) { float v = (float)atof(d + 5); if (v >= 0.f && v <= 80.f) down = v; }
+    }
+    cam_pitch_up = -up * 3.14159265f / 180.f;
+    cam_pitch_down = down * 3.14159265f / 180.f;
+}
+#define CAM_PITCH_UP (cam_pitch_up > 0.f ? (cam_limits_load(), cam_pitch_up) : cam_pitch_up)
+#define CAM_PITCH_DOWN (cam_pitch_up > 0.f ? (cam_limits_load(), cam_pitch_down) : cam_pitch_down)
 static int cam_on_now(void)
 {
     /* Story play: the player's own update runs (pw_last_ask: not a video in the engine). Once on, it stays on through gaps of
@@ -12731,8 +12756,8 @@ void rt_cam_pos(CPUContext *ctx)
                                                              height either way, about half a radian) */
         else if (gripped) cam_pitch_add = cam_pitch_shown;   /* let go: up / down stays where the grip left it */
         gripped = grip_on;
-        if (pt < -1.2f) pt = -1.2f;
-        if (pt > 1.35f) pt = 1.35f;
+        if (pt < CAM_PITCH_UP) pt = CAM_PITCH_UP;
+        if (pt > CAM_PITCH_DOWN) pt = CAM_PITCH_DOWN;
         if (!cam_shown_ok) { cam_pitch_shown = pt; cam_yaw_shown = yaw; }
         cam_shown_t = now; cam_shown_ok = 1;
         cam_pitch_shown += (pt - cam_pitch_shown) * k;
@@ -12742,8 +12767,8 @@ void rt_cam_pos(CPUContext *ctx)
     const float yaw2 = cam_yaw_shown;
     /* (the controller's camera is always placed by us too now: its distance comes from our collision, below) */
     float p2 = cam_pitch_shown;
-    if (p2 < -1.2f) p2 = -1.2f;
-    if (p2 > 1.35f) p2 = 1.35f;
+    if (p2 < CAM_PITCH_UP) p2 = CAM_PITCH_UP;
+    if (p2 > CAM_PITCH_DOWN) p2 = CAM_PITCH_DOWN;
     const float s2 = sinf(p2), c2 = cosf(p2);
     {
         /* The game's camera now and then snaps in close for a moment and springs back out over a second, with nobody touching
@@ -12788,6 +12813,9 @@ void rt_cam_pos(CPUContext *ctx)
         static float last_d[6] = {18.f, 18.f, 18.f, 18.f, 18.f, 18.f};
         static unsigned last_i;
         last_d[last_i++ % 6] = d;
+        if (d < 5.f && last_d[(last_i + 4) % 6] < 5.f && fabsf(last_d[(last_i + 4) % 6] - d) < 1.5f)
+            for (int i = 0; i < 6; i++) last_d[i] = d;   /* close by (a ceiling or floor, looking steeply): seen in two pictures
+                                                             running is enough - waiting for six took the camera through it */
         d = last_d[0];
         for (int i = 1; i < 6; i++) if (last_d[i] > d) d = last_d[i];   /* (the furthest of the last six: a tenth of a second) */
         if (fabsf(d - col_d) < 0.75f && d > col_d) d = col_d;   /* (and small steps out left alone: standing still, the answer
@@ -12804,7 +12832,8 @@ void rt_cam_pos(CPUContext *ctx)
        as followed, eased, whichever is higher - going up a slope or onto a bridge the eased ones are behind, lower). Looking up,
        it comes in closer first; if that isn't enough it is raised. (Before, the game's own camera was used when there was no
        room - and on some bridges it went through the floor.) */
-    const float floor_y = (own && cam_feet_y_shown > fy ? cam_feet_y_shown : fy) + 0.6f;
+    const float floor_y = (own && cam_feet_y_shown > fy ? cam_feet_y_shown : fy) + 1.0f;   /* (0.6: the near edge of the picture
+                                                             still cut into the floor) */
     if (s2 < 0.f) {                                        /* looking up: the camera goes down - not into the floor */
         const float room = qy - floor_y;
         if (room > 0.f && t2 * -s2 > room) t2 = room / -s2;
@@ -12814,6 +12843,8 @@ void rt_cam_pos(CPUContext *ctx)
     if (cam_y < floor_y) cam_y = floor_y;
     cam_saved_view = view;
     for (int i = 0; i < 5; i++) cam_saved[i] = MEM_READ32(view + 4u + 4u * (uint32_t)i);
+    cam_last_pos[0] = qx - sinf(yaw2) * c2 * t2; cam_last_pos[1] = cam_y; cam_last_pos[2] = qz - cosf(yaw2) * c2 * t2;
+    cam_last_view = view; cam_last_t = tb_now();
     cam_w(view + 4u, qx - sinf(yaw2) * c2 * t2);
     cam_w(view + 8u, cam_y);
     cam_w(view + 12u, qz - cosf(yaw2) * c2 * t2);
@@ -12822,12 +12853,40 @@ void rt_cam_pos(CPUContext *ctx)
     cam_keep_yaw = own;
     cam_saved_yaw_ours = MEM_READ32(view + 20u);
 }
+/* 801AFD10 (view r3): the view works out which zone of the level it is in and what it sees from there, from its eye at
+   +104 (the game's camera's position; 8025AFC0 takes it). Left as the game's, a doorway was crossed by our camera a few units
+   before the game's: drawn from ours with the zones seen from the game's, nothing was drawn and the game showed the last
+   picture again - the stutter walking through doorways (it happened only with our camera). Where our camera was drawn from
+   last (a frame old, a fraction of a unit: it is placed later, when the picture is drawn, 8023E980) goes there just for that,
+   and the game's goes back at once (80183290, the next call): left ours for longer, the game's own camera took it as its own
+   (Force Grip turned the character by itself, the combat camera sank to the floor). */
+void rt_cam_eye_in(CPUContext *ctx)
+{
+    const uint32_t view = ctx->r[3];
+    if (cam_eye_set || !view || view != cam_last_view || tb_now() - cam_last_t > 60750000u / 10) return;
+    const float ex = cam_f(view + 104u), ey = cam_f(view + 108u), ez = cam_f(view + 112u);
+    const float ox = cam_last_pos[0], oy = cam_last_pos[1], oz = cam_last_pos[2];
+    if (!isfinite(ex) || !isfinite(ey) || !isfinite(ez) || !isfinite(ox) || !isfinite(oy) || !isfinite(oz) ||
+        fabsf(ex - ox) > 40.f || fabsf(ey - oy) > 40.f || fabsf(ez - oz) > 40.f) return;
+    for (int i = 0; i < 3; i++) cam_saved_eye[i] = MEM_READ32(view + 104u + 4u * (uint32_t)i);
+    cam_eye_view = view;
+    cam_w(view + 104u, ox); cam_w(view + 108u, oy); cam_w(view + 112u, oz);
+    cam_eye_set = 1;
+}
+void rt_cam_eye_back(CPUContext *ctx)
+{
+    (void)ctx;
+    if (!cam_eye_set) return;
+    for (int i = 0; i < 3; i++) MEM_WRITE32(cam_eye_view + 104u + 4u * (uint32_t)i, cam_saved_eye[i]);
+    cam_eye_set = 0;
+}
 void rt_cam_done(CPUContext *ctx)
 {
     (void)ctx;
     const uint32_t view = cam_saved_view;
     if (!view) return;
     for (int i = 0; i < 4; i++) MEM_WRITE32(view + 4u + 4u * (uint32_t)i, cam_saved[i]);
+    if (cam_eye_set) { for (int i = 0; i < 3; i++) MEM_WRITE32(cam_eye_view + 104u + 4u * (uint32_t)i, cam_saved_eye[i]); cam_eye_set = 0; }
     /* left / right: the mouse's camera leaves its own yaw in the view (position and up / down go back as the game had them).
        The player's next steps are worked out from the view's yaw: you go straight where you look, with nothing turned in
        between - the game's camera, catching up behind in bursts with its turn's momentum, had the character wobbling and
@@ -12849,8 +12908,8 @@ static void cam_pitch_input(float mouse_dy, float stick_y, float dt)
     const float sgn = cam_invert ? -1.f : 1.f;
     float a = (isfinite(cam_pitch_add) ? cam_pitch_add : cam_pitch_game) + sgn * (mouse_dy * 0.0025f - stick_y * 1.6f * dt);   /* mouse
                                                              down / stick down: look down */
-    if (a < -1.2f) a = -1.2f;
-    if (a > 1.35f) a = 1.35f;
+    if (a < CAM_PITCH_UP) a = CAM_PITCH_UP;
+    if (a > CAM_PITCH_DOWN) a = CAM_PITCH_DOWN;
     cam_pitch_add = a;
 }
 static void pause_look(void)
