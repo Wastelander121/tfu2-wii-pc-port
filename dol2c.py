@@ -1113,7 +1113,14 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x802EE660: "rt_pause_set", 0x8033F860: "rt_pause_set",   # the pause screen (story / multiplayer) pauses (r4 1) or
                                               # resumes (r4 0) the game: meanwhile the controls are the menu's
              0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
-             0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
+             0x801F3DC0: "rt_movie_start",    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable
+             0x802D3F00: "rt_xml_begin",      # Costumes in the pause menu: a menu screen reads its XML file (r3 the screen, +0x40 its name) ...
+             0x8017A030: "rt_xml_alloc",      # ... the room for it (called from 802D3FA8: room for a longer one) ...
+             0x8017B320: "rt_xml_read",       # ... reading it (from 802D3FC0: read, then changed - see xml_change)
+             0x80336870: "rt_cust_lights",    # the Customize screen lights its selected button: ours is dimmed first
+             0x80336630: "rt_cust_event",     # the Customize screen (pause menu) takes a button: our Costumes button opens the costume screen
+             0x802E3570: "rt_cos_back",       # the costume screen closed: back to the Customize screen when it came from there
+             0x80388CF0: "rt_cos_set"}        # a costume made the player's (r4 its entry; +0x20 is 3 for the one in use)       # the costume screen closed: back to the Customize screen when it came from there    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
 NATIVE_WRAP = {   # small game helpers done in PC code (the game's own version stays for any case not covered): function -> runtime
     0x803A36F8: "rt_nat_mod2u",    # 64-bit unsigned remainder (bit by bit, 64 steps, on the Wii)
     0x803A34D4: "rt_nat_div2u",    # 64-bit unsigned division (the same)
@@ -1134,10 +1141,13 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
     0x8039ACD0: (("/* 8039AD48 3860007D */ r3 = (uint32_t)125;  /* li */", "/* 8039AD48 3860007D */ r3 = (uint32_t)33;  /* li (PC: was 125) */"),
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
-QTE_SIGN = ((0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
+QTE_SIGN = ((0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
+            (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
+            (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
+            (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
-QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0)      # the runtime may answer these itself: 1 = the game's function is left out
+QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 def hook_qte(text, start, log=print):
@@ -1546,6 +1556,8 @@ void rt_sel_cursors(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
 void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
+void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx);   /* Costumes in the pause menu */
+void rt_cust_lights(CPUContext *ctx); int rt_cust_event(CPUContext *ctx); int rt_cos_back(CPUContext *ctx); void rt_cos_set(CPUContext *ctx);
 int rt_nat_mod2u(CPUContext *ctx); int rt_nat_div2u(CPUContext *ctx); int rt_nat_stricmp(CPUContext *ctx); int rt_nat_namehash(CPUContext *ctx);   /* game helpers in PC code */
 void rt_cin_frame(CPUContext *ctx);                             /* in-engine cutscenes above 30 a second: how far into the frame */
 void rt_cin_elem(CPUContext *ctx);                              /* ... each element placed: smoothed between its frames */
@@ -12666,8 +12678,11 @@ static uint16_t input_read_(void);
    A / Space select, B / Back / Esc back (resume), the D-pad and arrows move the choice. (The game's clock runs on
    while paused, so it can't tell.) */
 static volatile int game_paused;
+void cos_unload(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx)
 {
+    if (!ctx->r[4]) cos_unload(ctx);                     /* the game runs on: the costume screen's pictures let go, and with a
+                                                             new costume chosen the level loads again from the last checkpoint */
     int p = ctx->r[4] != 0;
     if (p) { const uint32_t g = MEM_READ32(ctx->r[13] - 18404u); if (!qte_addr_ok(g) || MEM_READ32(g + 27016u) != 0) p = 0; }
     if (p != game_paused) { game_paused = p; ios_note("Controller: the game %s", p ? "is paused (its pause screen)" : "runs again"); }
@@ -13052,6 +13067,283 @@ typedef struct { uint32_t key; int mod; uint64_t t_new; float last_a, last_d, th
 static CinElem ce[96];
 static float ce_frac;                                     /* how far into the cutscene frame the time is (0..1) */
 static int16_t ce_s16(const uint8_t *b, int o) { return (int16_t)((uint16_t)b[o] << 8 | b[o + 1]); }
+/* ---- Costumes in the pause menu (Customize) ----
+   The game's menus are XML files (ui\*.xml in COMMON.POD). The front end's profile screen has a Costumes button that
+   opens the costume screen (ChooseCostumeScreen); the Customize screen of the pause menu has only Force Upgrades and
+   Customize Lightsabers. Here:
+   - the Customize screen's XML gets a third button, CustomizeCostumeButton ("COSTUMES", the game's own text
+     UI_CUSTOMIZE_COSTUME), and the up / down moves between the three;
+   - the costume screen belongs to the front end (<Section>FrontEnd</Section>, its +0x118 = 1): in a level its pictures
+     aren't loaded. They are loaded just while it is used from the pause menu (its section cleared for that time, its own
+     load 802DF920), and let go again when the game runs on (its unload 802DFB10). Made a screen of every section instead,
+     its nine costume pictures stayed loaded in every level, and the lightsaber screens' crystal pictures no longer fitted
+     (the colour list couldn't be used, the power list's icons broken);
+   - pressing the button opens the costume screen as the profile screen does (802E0570 / 802DFA10 / 802E0410);
+   - the three buttons sit higher (190 / 250 / 310 instead of 250 / 310), clear of the pause menu's CUSTOMIZE below;
+   - when it closes without a new costume the Customize screen comes back, not the front end's profile screen;
+   - with a new costume, once the pause menu is left the level is loaded again from the last checkpoint, as the profile
+     screen's Play Game does when there is a saved game (802E3368..802E3474): the costume is only put on the player when
+     a level loads.
+   The XML is changed while the game reads it (CXmlScreen::LoadXml, 802D3F00): the room it makes for the file is made
+   bigger, and after reading, the text is changed in place. Only if every piece of text to change is found as expected;
+   otherwise the file stays as it is. */
+#define XML_EXTRA 6144u
+static inline const uint8_t *nat_str(uint32_t a);
+static inline uint32_t nat_room(uint32_t a);
+static int xml_kind;                                      /* the file being read: 0 none of ours, 1 Customize, 2 costume screen */
+static uint32_t xml_orig;                                 /* its real size */
+static int cos_from_customize;                            /* 1: the costume screen was opened from the pause menu's Customize */
+static int cos_changed;                                   /* 1: ... and another costume was chosen there */
+static uint32_t cos_loaded, cos_section;                  /* the costume screen while its pictures are loaded for the pause menu */
+static uint32_t xml_hash(const char *n)                   /* the game's name number (8006F440): through its case table */
+{
+    const uint8_t *t = mem1 + 0x00545608u;
+    uint32_t h = 0;
+    for (; *n; n++) h = (uint32_t)(int32_t)(int8_t)t[(uint8_t)*n] + (h << 6) + (h << 16) - h;
+    return h;
+}
+static int cos_on(void)                                   /* native_costumes.txt: "off" leaves the game's menus as they are */
+{
+    static int on = -1;
+    if (on >= 0) return on;
+    char path[1100], w[16] = "";
+    cfg_path(path, sizeof path, "native_costumes.txt");
+    FILE *f = fopen(path, "r");
+    if (f) { if (fscanf(f, "%15s", w) != 1) w[0] = 0; fclose(f); }
+    else if ((f = fopen(path, "w"))) { fputs("on\n\nThe first word: on = a Costumes button in the pause menu's Customize screen, off = the game's menus as they are.\n", f); fclose(f); }
+    on = _stricmp(w, "off") != 0;
+    printf("Costumes in the pause menu: %s (native_costumes.txt)\n", on ? "on" : "off");
+    fflush(stdout);
+    return on;
+}
+void rt_xml_begin(CPUContext *ctx)
+{
+    xml_kind = 0;
+    if (!cos_on()) return;
+    const uint8_t *nm = nat_str(ctx->r[3] + 0x40u);
+    if (!nm) return;
+    char n[64]; int i = 0;
+    for (; i < 63 && nm[i]; i++) n[i] = (char)nm[i];
+    n[i] = 0;
+    if (!_stricmp(n, "UI\\CustomizeScreen.xml")) xml_kind = 1;
+}
+void rt_xml_alloc(CPUContext *ctx)
+{
+    if (!xml_kind || ctx->lr != 0x802D3FACu) return;      /* only the room for the file in LoadXml */
+    xml_orig = ctx->r[3] - 1u;
+    if (xml_orig > (1u << 20)) { xml_kind = 0; return; }
+    MEM_WRITE32(ctx->r[1] + 0x234u, xml_orig + XML_EXTRA);   /* the size LoadXml reads and ends the text at */
+    ctx->r[3] = xml_orig + XML_EXTRA + 1u;
+}
+static const char cos_button[] =
+    "  <ScreenElement Name=\"CustomizeCostumeButton\" Type=\"SpriteTextButton\" Active=\"true\">\n"
+    "    <Position XPos=\"425\" YPos=\"310\"/>\n"
+    "    <Alignment Horz=\"Center\" Vert=\"Center\"/>\n"
+    "    <Size XSize=\"256\" YSize=\"64\"/>\n"
+    "    <ScreenElement Name=\"normal\" Type=\"Sprite\" Active=\"true\"><Texture Name=\"frontbutton2_normal\"/><Position XPos=\"0\" YPos=\"0\"/><Size XSize=\"256\" YSize=\"64\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Flags MirrorH=\"false\" MirrorV=\"false\" RotateAboutCenter=\"true\"/></ScreenElement>\n"
+    "    <ScreenElement Name=\"highlight\" Type=\"Sprite\" Active=\"true\"><Texture Name=\"frontbutton2_highlight\"/><Position XPos=\"0\" YPos=\"0\"/><Size XSize=\"256\" YSize=\"64\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Flags MirrorH=\"false\" MirrorV=\"false\" RotateAboutCenter=\"true\"/></ScreenElement>\n"
+    "    <ScreenElement Name=\"pressed\" Type=\"Sprite\" Active=\"true\"><Texture Name=\"frontbutton2_pressed\"/><Position XPos=\"0\" YPos=\"0\"/><Size XSize=\"256\" YSize=\"64\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Flags MirrorH=\"false\" MirrorV=\"false\" RotateAboutCenter=\"true\"/></ScreenElement>\n"
+    "    <ScreenElement Name=\"disabled\" Type=\"Sprite\" Active=\"true\"><Texture Name=\"frontbutton2_disabled\"/><Position XPos=\"0\" YPos=\"0\"/><Size XSize=\"256\" YSize=\"64\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Flags MirrorH=\"false\" MirrorV=\"false\" RotateAboutCenter=\"true\"/></ScreenElement>\n"
+    "    <ScreenElement Name=\"text\" Type=\"Text\" Active=\"true\">\n"
+    "      <BoundRegion XSize=\"200\" YSize=\"120\"/>\n"
+    "      <InitialText Text=\"UI_CUSTOMIZE_COSTUME\"/>\n"
+    "      <Font FontName=\"RFTitleMediumFont\"/>\n"
+    "      <Position XPos=\"128\" YPos=\"32\"/>\n"
+    "      <TextJustification X=\"Center\" Y=\"Center\"/>\n"
+    "      <TextColor A=\"255\" R=\"158\" G=\"180\" B=\"182\"/>\n"
+    "      <ShadowColor A=\"0\" R=\"0\" G=\"0\" B=\"0\"/>\n"
+    "    </ScreenElement>\n"
+    "  </ScreenElement>\n\n";
+static const char cos_grid[] =
+    "<ControlGrid Enabled=\"true\" StartControl=\"ForceUpgradeButton\">\n"
+    "      <Control Name=\"ForceUpgradeButton\">\n"
+    "        <Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"CustomizeCostumeButton\" SoundID=\"Scroll\"/>\n"
+    "        <Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"CustomizeSabersButton\" SoundID=\"Scroll\"/>\n"
+    "      </Control>\n"
+    "      <Control Name=\"CustomizeSabersButton\">\n"
+    "        <Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"ForceUpgradeButton\" SoundID=\"Scroll\"/>\n"
+    "        <Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"CustomizeCostumeButton\" SoundID=\"Scroll\"/>\n"
+    "      </Control>\n"
+    "      <Control Name=\"CustomizeCostumeButton\">\n"
+    "        <Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"CustomizeSabersButton\" SoundID=\"Scroll\"/>\n"
+    "        <Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"ForceUpgradeButton\" SoundID=\"Scroll\"/>\n"
+    "      </Control>\n"
+    "    </ControlGrid>";
+static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t room)   /* 0: leave it */
+{
+    char *t = malloc(n + 1);
+    if (!t) return 0;
+    memcpy(t, in, n); t[n] = 0;
+    size_t len = 0;
+    #define XML_PUT(p, k) do { if (len + (size_t)(k) > room) { free(t); return 0; } memcpy(out + len, (p), (size_t)(k)); len += (size_t)(k); } while (0)
+    if (kind == 1) {
+        char *g0 = strstr(t, "<ControlGrid"), *g1 = g0 ? strstr(g0, "</ControlGrid>") : NULL, *eye = strstr(t, "  <!-- Eye candy -->");
+        if (!g0 || !g1 || !eye || eye < g1 || strstr(t, "CustomizeCostumeButton")) { free(t); return 0; }
+        static const struct { const char *name, *from, *to; } mv[2] = {
+            {"Name=\"ForceUpgradeButton\" Type=", "YPos=\"250\"", "YPos=\"190\""}, {"Name=\"CustomizeSabersButton\" Type=", "YPos=\"310\"", "YPos=\"250\""}};
+        for (int i = 0; i < 2; i++) {                     /* (the same length: changed in place) */
+            char *e = strstr(eye > g1 ? g1 : t, mv[i].name), *y = e ? strstr(e, mv[i].from) : NULL, *end = e ? strstr(e + 1, "<ScreenElement Name=\"normal\"") : NULL;
+            if (!y || !end || y > end) { free(t); return 0; }
+            memcpy(y, mv[i].to, strlen(mv[i].to));
+        }
+        g1 += strlen("</ControlGrid>");
+        XML_PUT(t, g0 - t);
+        XML_PUT(cos_grid, strlen(cos_grid));
+        XML_PUT(g1, eye - g1);
+        XML_PUT(cos_button, strlen(cos_button));
+        XML_PUT(eye, strlen(eye));
+    } else {
+        char *sec = strstr(t, "<Section>FrontEnd</Section>");
+        if (!sec) { free(t); return 0; }
+        XML_PUT(t, sec - t);
+        char *rest = sec + strlen("<Section>FrontEnd</Section>");
+        XML_PUT(rest, strlen(rest));
+    }
+    #undef XML_PUT
+    free(t);
+    return len;
+}
+int rt_xml_read(CPUContext *ctx)
+{
+    if (!xml_kind || ctx->lr != 0x802D3FC4u) return 0;
+    const int kind = xml_kind;
+    xml_kind = 0;
+    const uint32_t file = ctx->r[3], buf = ctx->r[4], want = ctx->r[5];
+    if (want != xml_orig + XML_EXTRA || !MEM_READ32(file + 4u)) return 0;
+    const uint32_t st = MEM_READ32(file + 8u);
+    if (!st || !nat_str(buf) || nat_room(buf) < want + 1u) return 0;
+    static CPUContext save;
+    save = *ctx;
+    ctx->r[3] = st; ctx->r[4] = buf; ctx->r[5] = xml_orig; ctx->lr = 0x802D3FC4u;
+    call_indirect(ctx, MEM_READ32(MEM_READ32(st) + 0x20u));   /* what 8017B320 does: the stream's read */
+    const uint32_t got = ctx->r[3];
+    *ctx = save;
+    uint8_t *m = (uint8_t *)nat_str(buf);
+    if (got != xml_orig) { ctx->r[3] = got; return 1; }      /* (LoadXml says it couldn't read it, as it would have) */
+    char *o = malloc(want + 1);
+    size_t len = o ? xml_change(kind, (const char *)m, got, o, want) : 0;
+    if (len) { memcpy(m, o, len); memset(m + len, 0, want - len); }
+    else memset(m + got, 0, want - got);                  /* (unchanged: the rest of the room empty) */
+    free(o);
+    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : "can open in a level") : "left as it is (not as expected)");
+    fflush(stdout);
+    ctx->r[3] = want;                                     /* all of it, as LoadXml expects */
+    return 1;
+}
+static uint32_t cos_call(CPUContext *ctx, uint32_t fn, uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6)
+{
+    ctx->r[3] = r3; ctx->r[4] = r4; ctx->r[5] = r5; ctx->r[6] = r6; ctx->lr = 0x80336798u;
+    call_indirect(ctx, fn);
+    return ctx->r[3];
+}
+/* 80336870 (the Customize screen's, whenever its choice moves): its two buttons dimmed by name (+0x130, +0x134), then the
+   chosen one (+0x128) lit - each through the button's +0x40 (this, lit). Ours isn't one of the two, so it stayed lit: it is
+   dimmed here first, and lit again by the game when it is the chosen one. */
+void rt_cust_lights(CPUContext *ctx)
+{
+    const uint32_t self = ctx->r[3];
+    if (!nat_str(self)) return;
+    const uint32_t arr = MEM_READ32(self + 0x11Cu), n = MEM_READ32(self + 0x120u), h = xml_hash("CustomizeCostumeButton");
+    if (!nat_str(arr) || n > 512) return;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t e = MEM_READ32(arr + 4u * i);
+        if (!nat_str(e) || MEM_READ32(e + 0x10u) != h) continue;
+        const uint32_t vt = MEM_READ32(e);
+        if (!nat_str(vt)) return;
+        static CPUContext save;
+        save = *ctx;
+        cos_call(ctx, MEM_READ32(vt + 0x40u), e, 0, 0, 0);
+        *ctx = save;
+        return;
+    }
+}
+int rt_cust_event(CPUContext *ctx)                        /* 80336630: (this, r4, event r5, r6 1 = pressed) */
+{
+    const uint32_t self = ctx->r[3];
+    if (ctx->r[6] != 1 || ctx->r[5] != 0x11 || !nat_str(self) || MEM_READ8(self + 0x14u)) return 0;
+    const uint32_t sel = MEM_READ32(self + 0x128u);
+    if (!nat_str(sel) || MEM_READ32(sel + 0x10u) != xml_hash("CustomizeCostumeButton")) return 0;
+    static CPUContext save;
+    save = *ctx;
+    const uint32_t r4 = ctx->r[4], r5 = ctx->r[5], r6 = ctx->r[6];
+    const uint32_t snd = cos_call(ctx, 0x802D68A0u, self, 0x805723D0u + 0x70u, 0, 0);   /* the Confirm sound, as for the others */
+    cos_call(ctx, 0x802D6910u, self, snd, 0, 0);
+    cos_call(ctx, 0x80336AB0u, self, 1, 0, 0);            /* the Customize screen goes, as for Force Upgrades */
+    const uint32_t cs = cos_call(ctx, 0x802E0570u, 0, 0, 0, 0);   /* the costume screen, as the profile screen opens it */
+    if (cs && !cos_loaded && MEM_READ32(cs + 0x118u) != 0) {  /* its pictures, for now (its section cleared meanwhile) */
+        cos_section = MEM_READ32(cs + 0x118u);
+        MEM_WRITE32(cs + 0x118u, 0);
+        cos_call(ctx, MEM_READ32(MEM_READ32(cs) + 0x10u), cs, 0, 0, 0);
+        cos_loaded = cs;
+    }
+    if (cs) {
+        cos_call(ctx, 0x802DFA10u, cs, 0, 0, 0);
+        cos_call(ctx, 0x802E0410u, 0, 0, 0, 0);
+        cos_from_customize = 1;                           /* (a new costume chosen earlier still reloads) */
+    }
+    cos_call(ctx, 0x802D6BC0u, self, r4, r5, r6);         /* and what every button press ends with */
+    *ctx = save;
+    ctx->r[3] = 1;
+    printf("Menus: Costumes chosen in the pause menu (%s)\n", cs ? "costume screen opened" : "no costume screen");
+    fflush(stdout);
+    return 1;
+}
+static int cos_reload(CPUContext *ctx);
+void cos_unload(CPUContext *ctx)                          /* the pause menu closes */
+{
+    static CPUContext save;
+    save = *ctx;
+    if (cos_loaded) {                                     /* the costume screen's pictures let go, its section back */
+        const uint32_t cs = cos_loaded;
+        cos_loaded = 0;
+        cos_call(ctx, MEM_READ32(MEM_READ32(cs) + 0x18u), cs, 0, 0, 0);
+        *ctx = save;
+        MEM_WRITE32(cs + 0x118u, cos_section);
+    }
+    if (cos_changed) { cos_changed = 0; cos_reload(ctx); *ctx = save; }
+}
+void rt_cos_set(CPUContext *ctx)                          /* 80388CF0: (profile part, costume entry) */
+{
+    if (cos_from_customize && nat_str(ctx->r[4]) && MEM_READ32(ctx->r[4] + 0x20u) != 3) cos_changed = 1;
+}
+static int cos_reload(CPUContext *ctx)                   /* the level again from the last checkpoint, as Play Game with a saved game */
+{
+    const uint32_t r13 = 0x8070AEE0u, game = MEM_READ32(r13 - 0x47E4u);
+    if (!nat_str(game)) return 0;
+    const uint32_t mgr = MEM_READ32(game + 0x10000u - 0x545Cu), sv = MEM_READ32(game + 0x464u);
+    if (!nat_str(mgr) || !nat_str(sv)) return 0;
+    const uint32_t sp = ctx->r[1] - 0x100u;               /* room below the game's stack for a word of our own */
+    MEM_WRITE32(sp, ctx->r[1]);
+    ctx->r[1] = sp;
+    MEM_WRITE32(sp + 0x10u, MEM_READ32(r13 - 0x3E08u));
+    const uint32_t entry = cos_call(ctx, 0x80298F80u, mgr, sp + 0x10u, 0, 0);
+    const uint32_t name = cos_call(ctx, MEM_READ32(MEM_READ32(sv) + 0x14u), sv, 0, 0, 0);   /* the saved game's level */
+    if (!entry || !nat_str(name) || !MEM_READ8(name)) return 0;
+    const uint32_t lv = cos_call(ctx, 0x80385080u, entry, name, 0, 0);
+    if (!nat_str(lv)) return 0;
+    const uint32_t level = MEM_READ32(lv + 8u);
+    const uint32_t cp = cos_call(ctx, MEM_READ32(MEM_READ32(sv) + 0x34u), sv, 0, 0, 0);       /* its checkpoint */
+    printf("Menus: new costume - the level again from checkpoint %d\n", (int)cp);
+    fflush(stdout);
+    cos_call(ctx, 0x800FD7C0u, game, level, cp, 0);
+    return 1;
+}
+int rt_cos_back(CPUContext *ctx)                          /* 802E3570: the profile screen (r3) told the costume screen closed */
+{
+    if (!cos_from_customize) return 0;
+    cos_from_customize = 0;
+    static CPUContext save;
+    save = *ctx;
+    /* The Customize screen back, as the lightsaber screen brings it back (802E0DAC): it is still there under the costume
+       screen, only hidden (80336AB0 with 1), so it is shown again (80336AB0 with 0) - its cursor still on Costumes. Pushed
+       again as a new screen (80336930) it was there twice: the Costumes button stayed lit beside the new cursor, and the
+       lightsaber screens opened after it had no cursor and missing crystal pictures. (A new costume: the level reloads
+       once the pause menu is left, see cos_unload.) */
+    const uint32_t cust = cos_call(ctx, 0x80336A90u, 0, 0, 0, 0);
+    if (cust) cos_call(ctx, 0x80336AB0u, cust, 0, 0, 0);
+    *ctx = save;
+    return 1;
+}
 /* Small game helpers done in PC code (see NATIVE_WRAP in the translator). 1: done; 0: leave it to the game's own. */
 int rt_nat_mod2u(CPUContext *ctx)                         /* (r3:r4) % (r5:r6), unsigned 64-bit -> r3:r4 */
 {
@@ -14103,7 +14395,9 @@ static uint16_t input_read_(void)
         const int gripping = (pad_slot >= 0 && lock_pad[7] > 80) || (kb_story && key_raw(0x02));
         ptr_hide_play = hide && TFU2_PAD && in_fight && !game_paused;
         if (ptr_hide_play && !gripping && tb_now() >= tfu2_aim_until) wm_ptr_vis = 0;
-        ptr_ring_hide = hide && TFU2_PAD && in_fight;     /* the ring: never, with the pointer hidden (auto aim does the aiming) */
+        ptr_ring_hide = hide && TFU2_PAD && in_fight && !game_paused;   /* the ring: never, with the pointer hidden (auto aim does the
+                                                             aiming); paused, nothing is hidden: the menus' own 64 x 64 pictures (the
+                                                             crystals, their cursor, the colour swatches) look just like it */
     }
     {   /* the help bar follows the way this screen is played */
         static uint64_t since;
