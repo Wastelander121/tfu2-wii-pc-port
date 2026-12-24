@@ -1114,6 +1114,26 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
                                               # resumes (r4 0) the game: meanwhile the controls are the menu's
              0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
              0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
+NATIVE_WRAP = {   # small game helpers done in PC code (the game's own version stays for any case not covered): function -> runtime
+    0x803A36F8: "rt_nat_mod2u",    # 64-bit unsigned remainder (bit by bit, 64 steps, on the Wii)
+    0x803A34D4: "rt_nat_div2u",    # 64-bit unsigned division (the same)
+    0x801784D0: "rt_nat_stricmp",  # names compared without case (through the game's own case table)
+    0x801785E0: "rt_nat_namehash", # a name's number (each letter: add, multiply, remainder)
+}
+NATIVE_SIGN = ((0x803A36F8, 0x2C030000), (0x803A36FC, 0x7C600034), (0x803A34D4, 0x2C030000), (0x803A34D8, 0x7C600034), (0x801784D0, 0x3CC08054), (0x801784D4, 0x38C65608),
+               (0x801785E0, 0x9421FFE0), (0x801785E4, 0x7C0802A6))
+POLL_FIX = {   # function: (exact generated line, replacement) - see where it is used
+    0x8018B880: (("/* 8018B908 3B800BB8 */ r28 = (uint32_t)3000;  /* li */", "/* 8018B908 3B800BB8 */ r28 = (uint32_t)250;  /* li (PC: was 3000) */"),
+                 ("/* 8018B970 1C630BB8 */ r3 = r3 * (uint32_t)3000;", "/* 8018B970 1C630BB8 */ r3 = r3 * (uint32_t)250;  /* (PC: was 3000) */"),
+                 ("/* 8018B920 3BE003E8 */ r31 = (uint32_t)1000;  /* li */", "/* 8018B920 3BE003E8 */ r31 = (uint32_t)20000;  /* li (PC: was 1000) */")),
+    0x8018C4E0: (("/* 8018C504 3BA003E8 */ r29 = (uint32_t)1000;  /* li */", "/* 8018C504 3BA003E8 */ r29 = (uint32_t)20000;  /* li (PC: was 1000) */"),),
+    # at a camera cut that swaps what is loaded: a wait in 125 ms steps until a flag clears -> 2 ms steps
+    0x801090D0: (("/* 80109108 3BC0007D */ r30 = (uint32_t)125;  /* li */", "/* 80109108 3BC0007D */ r30 = (uint32_t)2;  /* li (PC: was 125) */"),
+                 ("/* 80109140 1C83007D */ r4 = r3 * (uint32_t)125;", "/* 80109140 1C83007D */ r4 = r3 * (uint32_t)2;  /* (PC: was 125) */")),
+    # and a plain 125 ms pause there (no flag to check: it lets the rest settle) -> 33 ms
+    0x8039ACD0: (("/* 8039AD48 3860007D */ r3 = (uint32_t)125;  /* li */", "/* 8039AD48 3860007D */ r3 = (uint32_t)33;  /* li (PC: was 125) */"),
+                 ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
+}
 QTE_SIGN = ((0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
@@ -1378,6 +1398,7 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
     ours = word(0x80203C74) == 0xC0030228 and word(0x80203C8C) == 0xD003022C   # this game's gesture list
     tfu2 = all(word(a) == w for a, w in POWER_SIGN)                            # TFU2: Force powers on buttons
     qte = all(word(a) == w for a, w in QTE_SIGN)                                 # TFU2: quick-time prompts on buttons
+    native_ok = all(word(a) == w for a, w in NATIVE_SIGN)                        # TFU2: helpers done in PC code
     probe = all(word(a) == w for a, w in PROBE_SIGN)                             # TFU2: which power asks which gesture check
     if qte:
         log("Quick-time prompts on buttons: hooked (" + ", ".join(f"{a:08X}" for a in QTE_HOOKS) + ")")
@@ -1397,6 +1418,23 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
                 tr.suffix, tr.region, tr.region_starts = "_" + m.tag, (sec.addr, sec.end), me
                 ex = mi.get(start, ())
             text = emit_function(tr, start, end, sec, stats, ex)
+            if m is None and qte and start in NATIVE_WRAP and native_ok:
+                # the PC does these in a step or two; the game's version is kept (as _orig) for what the PC one leaves to it
+                head = f"void fn_{start:08X}(CPUContext *ctx)\n{{"
+                if text.count(head) == 1:
+                    nat = NATIVE_WRAP[start]
+                    text = text.replace(head, f"static void fn_{start:08X}_orig(CPUContext *ctx);\n"
+                                              f"void fn_{start:08X}(CPUContext *ctx) {{ if (!{nat}(ctx)) fn_{start:08X}_orig(ctx); }}\n"
+                                              f"static void fn_{start:08X}_orig(CPUContext *ctx)\n{{")
+            if m is None and qte and start in POLL_FIX:
+                # TFU2: its loading waits (a disc read, an async file job) start the work, then sleep 3 or 5 ms at a time until
+                # it is done. On the Wii that work took about that long; here it is ready in well under 1 ms, so each wait
+                # slept for nothing, and loading that streams many small pieces (~100 ms pictures while loading the
+                # scene with Vader) took far longer. They look every 0.25 ms instead (only if the code is exactly as expected).
+                fix = POLL_FIX[start]
+                if all(text.count(a) == 1 for a, _ in fix):
+                    for a, b in fix: text = text.replace(a, b)
+                    log(f"Loading waits: {start:08X} checks every 0.25 ms")
             if m is None and start in GAME_HOOKS and ours:
                 text = hook_game(text, start, log)
             if m is None and start in POWER_HOOKS and tfu2:
@@ -1508,6 +1546,7 @@ void rt_sel_cursors(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
 void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
+int rt_nat_mod2u(CPUContext *ctx); int rt_nat_div2u(CPUContext *ctx); int rt_nat_stricmp(CPUContext *ctx); int rt_nat_namehash(CPUContext *ctx);   /* game helpers in PC code */
 void rt_cin_frame(CPUContext *ctx);                             /* in-engine cutscenes above 30 a second: how far into the frame */
 void rt_cin_elem(CPUContext *ctx);                              /* ... each element placed: smoothed between its frames */
 void rt_pose_src(CPUContext *ctx);                              /* ... a character drawn: its bones smoothed between poses */
@@ -1565,21 +1604,29 @@ uint32_t rt_far_read(uint32_t a, int bits);
 void rt_far_write(uint32_t a, uint32_t v, int bits);
 #define RT_NEAR(a) __builtin_expect(((a) & 0x3FFFFFFFu) < 0x01800000u, 1)
 #define RT_M1(a) (mem1 + ((a) & 0x3FFFFFFFu))
-static inline uint8_t MEM_READ8(uint32_t a) { return RT_NEAR(a) ? *RT_M1(a) : (uint8_t)rt_far_read(a, 8); }
+/* The second memory (64 MB at 0x90000000) straight too: only the hardware and bad addresses go to the runtime. */
+extern uint8_t mem2[];
+#define RT_MEM2(a) (((a) & 0x3FFFFFFFu) - 0x10000000u < 0x04000000u)
+#define RT_M2(a) (mem2 + (((a) & 0x3FFFFFFFu) - 0x10000000u))
+static inline uint8_t MEM_READ8(uint32_t a) { return RT_NEAR(a) ? *RT_M1(a) : RT_MEM2(a) ? *RT_M2(a) : (uint8_t)rt_far_read(a, 8); }
 static inline uint16_t MEM_READ16(uint32_t a) {
     if (RT_NEAR(a)) { uint16_t v; memcpy(&v, RT_M1(a), 2); return __builtin_bswap16(v); }
+    if (RT_MEM2(a)) { uint16_t v; memcpy(&v, RT_M2(a), 2); return __builtin_bswap16(v); }
     return (uint16_t)rt_far_read(a, 16);
 }
 static inline uint32_t MEM_READ32(uint32_t a) {
     if (RT_NEAR(a)) { uint32_t v; memcpy(&v, RT_M1(a), 4); return __builtin_bswap32(v); }
+    if (RT_MEM2(a)) { uint32_t v; memcpy(&v, RT_M2(a), 4); return __builtin_bswap32(v); }
     return rt_far_read(a, 32);
 }
-static inline void MEM_WRITE8(uint32_t a, uint32_t v) { if (RT_NEAR(a)) *RT_M1(a) = (uint8_t)v; else rt_far_write(a, v, 8); }
+static inline void MEM_WRITE8(uint32_t a, uint32_t v) { if (RT_NEAR(a)) *RT_M1(a) = (uint8_t)v; else if (RT_MEM2(a)) *RT_M2(a) = (uint8_t)v; else rt_far_write(a, v, 8); }
 static inline void MEM_WRITE16(uint32_t a, uint32_t v) {
-    if (RT_NEAR(a)) { uint16_t b = __builtin_bswap16((uint16_t)v); memcpy(RT_M1(a), &b, 2); } else rt_far_write(a, v, 16);
+    uint16_t b = __builtin_bswap16((uint16_t)v);
+    if (RT_NEAR(a)) memcpy(RT_M1(a), &b, 2); else if (RT_MEM2(a)) memcpy(RT_M2(a), &b, 2); else rt_far_write(a, v, 16);
 }
 static inline void MEM_WRITE32(uint32_t a, uint32_t v) {
-    if (RT_NEAR(a)) { uint32_t b = __builtin_bswap32(v); memcpy(RT_M1(a), &b, 4); } else rt_far_write(a, v, 32);
+    uint32_t b = __builtin_bswap32(v);
+    if (RT_NEAR(a)) memcpy(RT_M1(a), &b, 4); else if (RT_MEM2(a)) memcpy(RT_M2(a), &b, 4); else rt_far_write(a, v, 32);
 }
 extern uint32_t g_reservation_addr;
 extern int g_reservation_valid;
@@ -1608,21 +1655,25 @@ static inline void rt_psq_store(CPUContext *ctx, int fs, uint32_t ea, int w, int
     if (!w) mem_write_f32(ea + 4, ctx->ps1[fs]);
 }
 /* The same for the translated code: only an access outside the first memory notes where it is (g_pc). */
-static inline uint8_t P_MEM_READ8(uint32_t pc, uint32_t a) { if (RT_NEAR(a)) return *RT_M1(a); g_pc = pc; return (uint8_t)rt_far_read(a, 8); }
+static inline uint8_t P_MEM_READ8(uint32_t pc, uint32_t a) { if (RT_NEAR(a)) return *RT_M1(a); if (RT_MEM2(a)) return *RT_M2(a); g_pc = pc; return (uint8_t)rt_far_read(a, 8); }
 static inline uint16_t P_MEM_READ16(uint32_t pc, uint32_t a) {
     if (RT_NEAR(a)) { uint16_t v; memcpy(&v, RT_M1(a), 2); return __builtin_bswap16(v); }
+    if (RT_MEM2(a)) { uint16_t v; memcpy(&v, RT_M2(a), 2); return __builtin_bswap16(v); }
     g_pc = pc; return (uint16_t)rt_far_read(a, 16);
 }
 static inline uint32_t P_MEM_READ32(uint32_t pc, uint32_t a) {
     if (RT_NEAR(a)) { uint32_t v; memcpy(&v, RT_M1(a), 4); return __builtin_bswap32(v); }
+    if (RT_MEM2(a)) { uint32_t v; memcpy(&v, RT_M2(a), 4); return __builtin_bswap32(v); }
     g_pc = pc; return rt_far_read(a, 32);
 }
-static inline void P_MEM_WRITE8(uint32_t pc, uint32_t a, uint32_t v) { if (RT_NEAR(a)) *RT_M1(a) = (uint8_t)v; else { g_pc = pc; rt_far_write(a, v, 8); } }
+static inline void P_MEM_WRITE8(uint32_t pc, uint32_t a, uint32_t v) { if (RT_NEAR(a)) *RT_M1(a) = (uint8_t)v; else if (RT_MEM2(a)) *RT_M2(a) = (uint8_t)v; else { g_pc = pc; rt_far_write(a, v, 8); } }
 static inline void P_MEM_WRITE16(uint32_t pc, uint32_t a, uint32_t v) {
-    if (RT_NEAR(a)) { uint16_t b = __builtin_bswap16((uint16_t)v); memcpy(RT_M1(a), &b, 2); } else { g_pc = pc; rt_far_write(a, v, 16); }
+    uint16_t b = __builtin_bswap16((uint16_t)v);
+    if (RT_NEAR(a)) memcpy(RT_M1(a), &b, 2); else if (RT_MEM2(a)) memcpy(RT_M2(a), &b, 2); else { g_pc = pc; rt_far_write(a, v, 16); }
 }
 static inline void P_MEM_WRITE32(uint32_t pc, uint32_t a, uint32_t v) {
-    if (RT_NEAR(a)) { uint32_t b = __builtin_bswap32(v); memcpy(RT_M1(a), &b, 4); } else { g_pc = pc; rt_far_write(a, v, 32); }
+    uint32_t b = __builtin_bswap32(v);
+    if (RT_NEAR(a)) memcpy(RT_M1(a), &b, 4); else if (RT_MEM2(a)) memcpy(RT_M2(a), &b, 4); else { g_pc = pc; rt_far_write(a, v, 32); }
 }
 static inline double P_mem_read_f32(uint32_t pc, uint32_t a) { uint32_t v = P_MEM_READ32(pc, a); float f; memcpy(&f, &v, 4); return f; }
 static inline double P_mem_read_f64(uint32_t pc, uint32_t a) {
@@ -1719,8 +1770,17 @@ static int func_matches(const FuncEntry *e)
     return 1;
 }
 
+/* The last places looked up: (address << 32 | table index + 1), for the code that was there from the start
+   (chk < 0, never replaced) - a pointer call then needs no search of the 27000 entries. */
+static uint64_t g_ic[8192];
 void call_indirect(CPUContext *ctx, uint32_t addr)
 {
+    uint64_t *slot = &g_ic[(addr >> 2) & 8191u];
+    const uint64_t c = __atomic_load_n(slot, __ATOMIC_RELAXED);
+    if ((uint32_t)(c >> 32) == addr && (uint32_t)c && __builtin_expect(addr - 0x800B0000u >= 0x2000u, 1)) {
+        g_funcs[(uint32_t)c - 1u].fn(ctx);
+        return;
+    }
     size_t lo = 0, hi = sizeof g_funcs / sizeof g_funcs[0];
     while (lo < hi) {
         size_t mid = (lo + hi) / 2;
@@ -1728,6 +1788,8 @@ void call_indirect(CPUContext *ctx, uint32_t addr)
             while (mid > 0 && g_funcs[mid - 1].addr == addr) mid--;
             for (; mid < sizeof g_funcs / sizeof g_funcs[0] && g_funcs[mid].addr == addr; mid++)
                 if (func_matches(&g_funcs[mid])) {
+                    if (g_funcs[mid].chk < 0 && (mid + 1 >= sizeof g_funcs / sizeof g_funcs[0] || g_funcs[mid + 1].addr != addr) && (mid == 0 || g_funcs[mid - 1].addr != addr))
+                        __atomic_store_n(slot, (uint64_t)addr << 32 | (uint64_t)(mid + 1), __ATOMIC_RELAXED);
                     if (__builtin_expect(addr - 0x800B0000u < 0x2000u, 0)) {   /* the input manager's methods: watched (rt_gest_call) */
                         const uint32_t lr = ctx->lr, a4 = ctx->r[4];
                         g_funcs[mid].fn(ctx);
@@ -3342,7 +3404,7 @@ RUNTIME_MAIN_C = r"""/* runtime_main.c - the native port's runtime (generated by
 #define MEM1_SIZE 0x01800000u   /* 24 MB */
 #define MEM2_SIZE 0x04000000u   /* 64 MB */
 uint8_t mem1[MEM1_SIZE + 16];                             /* (+16: a read across the very end stays inside) */
-static uint8_t mem2[MEM2_SIZE + 16];
+uint8_t mem2[MEM2_SIZE + 16];                             /* (not static: the translated code reaches it straight) */
 uint32_t g_trace[TRACE_N], g_trace_sp[TRACE_N];
 uint32_t g_reservation_addr;
 int g_reservation_valid;
@@ -6408,8 +6470,82 @@ static void gpu_do_copy(const GxCopy *k)
     memcpy(c.filt, k->filt, sizeof c.filt);
     gpu_copy(&c);
 }
+/* New textures, unpacked on other cores first. The card's drawing thread used to unpack each new texture itself, one
+   after another, the moment a set-up needed it - a cut to a new shot brings dozens at once (the close-up of Vader's
+   face: ~40), and that one picture came late. Now, before a picture is drawn, its new textures (not yet on the card)
+   are unpacked in parallel by a few helper threads (with this thread helping); the drawing then only hands them to
+   the card. The pieces are the texture cache's own 8 x 8 ones (gx_tc_piece), which several threads may already share.
+   Textures with a colour table (they depend on the table as it is at that point) and copied pictures are left as they were. */
+__declspec(dllimport) void *__stdcall CreateSemaphoreA(void *sa, long initial, long max, const char *name);
+__declspec(dllimport) int __stdcall ReleaseSemaphore(void *h, long n, long *prev);
+__declspec(dllimport) unsigned long __stdcall GetActiveProcessorCount(unsigned short group);
+__declspec(dllimport) int __stdcall SwitchToThread(void);
+__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *h, unsigned long ms);
+#define PD_MAX 1024
+static const GxTex *pd_tex[PD_MAX];
+static int pd_from[PD_MAX + 1], pd_n;                     /* texture i's rows of pieces are units pd_from[i] .. pd_from[i + 1] - 1 */
+static volatile int pd_next, pd_done, pd_total;
+static void *pd_bell;
+static int pd_helpers = -1;
+static unsigned long long pd_made;                        /* (for the report) textures unpacked this way */
+static int pd_unit(void)                                  /* one row of 8 x 8 pieces; 0: none left */
+{
+    const int u = __atomic_fetch_add(&pd_next, 1, __ATOMIC_ACQ_REL);
+    if (u >= __atomic_load_n(&pd_total, __ATOMIC_ACQUIRE)) return 0;
+    int lo = 0, hi = pd_n - 1;                            /* which texture */
+    while (lo < hi) { const int mid = (lo + hi + 1) / 2; if (pd_from[mid] <= u) lo = mid; else hi = mid - 1; }
+    const GxTex *t = pd_tex[lo];
+    const int y = (u - pd_from[lo]) * 8, per = (t->w + 7) >> 3;
+    for (int x = 0; x < t->w; x += 8)
+        if (!__atomic_load_n(&t->done[(size_t)(y >> 3) * (size_t)per + (size_t)(x >> 3)], __ATOMIC_ACQUIRE)) gx_tc_piece(t, x, y);
+    __atomic_fetch_add(&pd_done, 1, __ATOMIC_ACQ_REL);
+    return 1;
+}
+static unsigned long __stdcall pd_thread(void *arg)
+{
+    (void)arg;
+    thr_name = "texture unpacking";
+    for (;;) { WaitForSingleObject(pd_bell, 0xFFFFFFFFu); while (pd_unit()) {} }
+    return 0;
+}
+static void gpu_predecode(const GxFrame *f)
+{
+    if (pd_helpers < 0) {                                 /* the first time: the helpers (the game, the sound and the drawing keep theirs) */
+        const unsigned long cores = GetActiveProcessorCount(0xFFFF);
+        pd_helpers = (int)cores - 3;
+        if (pd_helpers > 6) pd_helpers = 6;
+        if (pd_helpers < 1 || !(pd_bell = CreateSemaphoreA(NULL, 0, 1 << 20, NULL))) pd_helpers = 0;
+        for (int i = 0; i < pd_helpers; i++) if (!CreateThread(NULL, 0, pd_thread, NULL, 0, NULL)) { pd_helpers = i; break; }
+    }
+    if (!pd_helpers) return;
+    int n = 0, units = 0;
+    for (int i = 0; i < f->nst && n < PD_MAX; i++) {
+        const GxState *g = &f->st[i];
+        for (int q = 0; q < g->nst && n < PD_MAX; q++) {
+            if (!g->st[q].tex_on) continue;
+            const GxTex *t = &g->tex[g->st[q].map & 7];
+            if (!t->px || !t->done || t->copied || t->rep || !t->data || t->w <= 0 || t->h <= 0) continue;
+            if (__atomic_load_n(&t->done[0], __ATOMIC_ACQUIRE) && __atomic_load_n(&t->done[(size_t)((t->h - 1) >> 3) * (size_t)((t->w + 7) >> 3) + (size_t)((t->w - 1) >> 3)], __ATOMIC_ACQUIRE)) continue;   /* (already unpacked) */
+            int seen = 0;
+            for (int k = 0; k < n; k++) if (pd_tex[k]->px == t->px) { seen = 1; break; }
+            if (seen || gpu_tex_find(1ull << 63 | t->id)) continue;   /* already on the card */
+            pd_tex[n] = t; pd_from[n] = units; units += (t->h + 7) >> 3; n++;
+        }
+    }
+    if (n < 2) return;                                    /* one new texture: not worth waking anyone */
+    pd_from[n] = units; pd_n = n;
+    __atomic_store_n(&pd_done, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&pd_total, units, __ATOMIC_RELEASE);
+    __atomic_store_n(&pd_next, 0, __ATOMIC_RELEASE);
+    ReleaseSemaphore(pd_bell, pd_helpers, NULL);
+    while (pd_unit()) {}
+    for (int i = 0; __atomic_load_n(&pd_done, __ATOMIC_ACQUIRE) < units; i++) if (i > 200) SwitchToThread(); else __builtin_ia32_pause();
+    __atomic_store_n(&pd_total, 0, __ATOMIC_RELEASE);     /* (a helper that wakes late finds nothing) */
+    pd_made += (unsigned long long)n;
+}
 static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone */
 {
+    gpu_predecode(f);
     _Static_assert(sizeof(GxVert) == 148, "recomp_gpu.c counts on this size");
     void *v;
     uint32_t *ix;
@@ -6555,7 +6691,12 @@ static void gx_dispatch(int x0, int y0, int w, int h)    /* a finished picture: 
     /* (1 500: smaller places too.) The game's frame with no scene in it - its screen copies still made (3 or more) - can come
        several times in a row (native_windowlog: the 3rd and 4th went through): those are left out for up to half a second.
        Anything else much smaller (a loading screen, a menu: no screen copies) for at most two pictures. */
-    const int thin = !gx_drop && last_nj > 1500 && f->nj < last_nj / 3 && (thin_run < 2 || (f->ncp >= 3 && thin_run < 30));
+    /* Only a picture with (nearly) nothing in it is the empty frame that may come for half a second: a camera cut to a
+       close-up (Vader's mask after the wide shot: far fewer jobs, the screen copies still made) looked the same to the
+       old rule and was held back for 30 pictures - the wide shot froze for half a second before the cut. Now a smaller
+       picture that still has a scene goes through after at most two. */
+    const int empty = f->nj < 300;
+    const int thin = !gx_drop && last_nj > 1500 && f->nj < last_nj / 3 && (thin_run < 2 || (empty && f->ncp >= 3 && thin_run < 30));
     if (thin) { thin_run++; gx_thin_left_out++; }
     else if (!gx_drop) { thin_run = 0; last_nj = f->nj; }   /* (a picture not even recorded - no room - says nothing: it was
                                                              counted as one with its scene left out, and two of those let the
@@ -8805,6 +8946,25 @@ static void txt_fix(uint8_t *m, size_t n)
         }
 }
 /* Copy len bytes from disc position off to the game's memory at dst. */
+/* The disc's files stay open between reads (opening a file each time costs Windows time, more with a virus scanner
+   looking at every open): the last 16 used. Only the game's thread reads through here. */
+static struct { int i; FILE *f; uint64_t used; } disc_open[16];
+static uint64_t disc_use;
+static FILE *disc_file(int i)
+{
+    int old = 0;
+    for (int k = 0; k < 16; k++) {
+        if (disc_open[k].f && disc_open[k].i == i) { disc_open[k].used = ++disc_use; return disc_open[k].f; }
+        if (!disc_open[k].f || disc_open[k].used < disc_open[old].used) old = k;
+        if (!disc_open[k].f) { old = k; break; }
+    }
+    FILE *f = fopen(disc[i].path, "rb");
+    if (!f) return NULL;
+    if (disc_open[old].f) fclose(disc_open[old].f);
+    setvbuf(f, NULL, _IONBF, 0);                          /* (reads are big; no second copy) */
+    disc_open[old].f = f; disc_open[old].i = i; disc_open[old].used = ++disc_use;
+    return f;
+}
 static void disc_read(uint32_t dst, uint32_t len, uint64_t off)
 {
     for (uint64_t b = off >> 15; len && b <= (off + len - 1) >> 15 && b < (1u << 18); b++)
@@ -8823,11 +8983,10 @@ static void disc_read(uint32_t dst, uint32_t len, uint64_t off)
         uint64_t from = d->off > off ? d->off : off;
         uint64_t to = d->off + d->size < off + len ? d->off + d->size : off + len;
         un_seen(i, from, to);
-        FILE *f = fopen(d->path, "rb");
+        FILE *f = disc_file(i);
         if (!f) { ios_note("disc file missing: %s", d->path); continue; }
         _fseeki64(f, (long long)(from - d->off), SEEK_SET);
         got += (uint32_t)fread(m + (from - off), 1, (size_t)(to - from), f);
-        fclose(f);
         ins_seen(i, from - d->off, to - d->off, m + (from - off));
     }
     if (got) txt_fix(m, len);
@@ -12893,6 +13052,65 @@ typedef struct { uint32_t key; int mod; uint64_t t_new; float last_a, last_d, th
 static CinElem ce[96];
 static float ce_frac;                                     /* how far into the cutscene frame the time is (0..1) */
 static int16_t ce_s16(const uint8_t *b, int o) { return (int16_t)((uint16_t)b[o] << 8 | b[o + 1]); }
+/* Small game helpers done in PC code (see NATIVE_WRAP in the translator). 1: done; 0: leave it to the game's own. */
+int rt_nat_mod2u(CPUContext *ctx)                         /* (r3:r4) % (r5:r6), unsigned 64-bit -> r3:r4 */
+{
+    const uint64_t a = (uint64_t)ctx->r[3] << 32 | ctx->r[4], b = (uint64_t)ctx->r[5] << 32 | ctx->r[6];
+    if (!b) return 0;
+    const uint64_t r = a % b;
+    ctx->r[3] = (uint32_t)(r >> 32); ctx->r[4] = (uint32_t)r;
+    return 1;
+}
+int rt_nat_div2u(CPUContext *ctx)                         /* (r3:r4) / (r5:r6), unsigned 64-bit -> r3:r4 */
+{
+    const uint64_t a = (uint64_t)ctx->r[3] << 32 | ctx->r[4], b = (uint64_t)ctx->r[5] << 32 | ctx->r[6];
+    if (!b) return 0;
+    const uint64_t q = a / b;
+    ctx->r[3] = (uint32_t)(q >> 32); ctx->r[4] = (uint32_t)q;
+    return 1;
+}
+static inline const uint8_t *nat_str(uint32_t a)        /* a name in game memory, or NULL if not plainly there */
+{
+    const uint32_t p = a & 0x3FFFFFFFu;
+    if (p < 0x01800000u - 256u) return mem1 + p;
+    if (p >= 0x10000000u && p < 0x10000000u + MEM2_SIZE - 256u) return mem2 + (p - 0x10000000u);
+    return NULL;
+}
+static inline uint32_t nat_room(uint32_t a)             /* bytes from a to the end of its memory */
+{
+    const uint32_t p = a & 0x3FFFFFFFu;
+    return p < 0x01800000u ? 0x01800000u - p : 0x10000000u + MEM2_SIZE - p;
+}
+int rt_nat_stricmp(CPUContext *ctx)                       /* 801784D0: through the case table at 80545608 */
+{
+    const uint8_t *a = nat_str(ctx->r[3]), *b = nat_str(ctx->r[4]), *t = mem1 + 0x00545608u;
+    if (!a || !b) return 0;
+    const uint32_t n = nat_room(ctx->r[3]) < nat_room(ctx->r[4]) ? nat_room(ctx->r[3]) : nat_room(ctx->r[4]);
+    for (uint32_t i = 0; i < n; i++) {
+        const int ca = (int8_t)t[a[i]], cb = (int8_t)t[b[i]];
+        if (ca > cb) { ctx->r[3] = 1; return 1; }
+        if (ca < cb) { ctx->r[3] = (uint32_t)-1; return 1; }
+        if (!ca) { ctx->r[3] = 0; return 1; }
+    }
+    return 0;                                             /* ran to the end of memory: the game's own way */
+}
+int rt_nat_namehash(CPUContext *ctx)                      /* 801785E0: seed r4, letters through the table at 80545708 */
+{
+    if (!ctx->r[3]) return 0;
+    const uint8_t *s = nat_str(ctx->r[3]), *t = mem1 + 0x00545708u;
+    if (!s) return 0;
+    const uint32_t n = nat_room(ctx->r[3]);
+    uint64_t h = (uint64_t)(int64_t)(int32_t)ctx->r[4];
+    for (uint32_t i = 0;; i++) {
+        if (i >= n) return 0;
+        if (!s[i]) break;
+        h += (uint64_t)(int64_t)(int8_t)t[s[i]];
+        h *= 0x12B9B2CDu;                                 /* (lis 12BA, addi -19763) */
+        h %= 0xFFFFFFFBu;
+    }
+    ctx->r[3] = ctx->r[4] = (uint32_t)h;                  /* (the game leaves the low word in both) */
+    return 1;
+}
 void rt_cin_frame(CPUContext *ctx)
 {
     const uint32_t c = ctx->r[3];
@@ -12944,16 +13162,23 @@ void rt_cin_elem(CPUContext *ctx)
         d += fabsf(fb - fa);
         const float v = b * fa + a * fb; uint32_t w; memcpy(&w, &v, 4); w = __builtin_bswap32(w); memcpy(mid + 4 * i, &w, 4);
     }
-    if (d > 2.0f || (d > 0.3f && e->last_d > 0.f && d > 4.f * e->last_d)) goto as_is;   /* a cut to another shot, or a jump */
+    if (d > 2.0f || (d > 0.3f && e->last_d > 0.f && d > 4.f * e->last_d)) goto hold;    /* a cut to another shot, or a jump */
     for (int i = 0; i < 3; i++) {
         const int16_t pa = ce_s16(e->prev, 12 + 2 * i), pb = ce_s16(e->cur, 12 + 2 * i);
         const int dd = (int)(int16_t)(pb - pa);
-        if (abs(dd) > 8192) goto as_is;
+        if (abs(dd) > 8192) goto hold;
         const int16_t v = (int16_t)(pa + (int)lrintf((float)dd * a));
         mid[12 + 2 * i] = (uint8_t)((uint16_t)v >> 8); mid[13 + 2 * i] = (uint8_t)v;
     }
     for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, mid[i]);
     memcpy(e->mid, mid, 20); e->mod = 1;
+    return;
+hold:
+    /* a cut (or a jump): not smoothed, but still one frame back like everything else - the frame before stays until this
+       frame's time is up, then the new one comes in whole. (Shown at once, the new shot came a frame early and then stood
+       still for a frame: a stutter at the cut.) */
+    for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, e->prev[i]);
+    memcpy(e->mid, e->prev, 20); e->mod = 1;
     return;
 as_is:
     if (ours) for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, e->cur[i]);
