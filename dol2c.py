@@ -1106,17 +1106,31 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x80101210: "rt_cam_done",       # after the frame's views are drawn: the view as the game had it again
              0x801AFD10: "rt_cam_eye_in",     # a view works out which zone it is in and what it sees, from its eye (+104): ours
              0x80183290: "rt_cam_eye_back",   # ... its eye read (8025AFC0), the first thing after: the game's eye back
+             0x801BD810: "rt_cin_frame",      # Frame rate above 30: an in-engine cutscene's frame number (time x 30) - how far into the frame
+             0x801BD990: "rt_cin_elem",       # ... each element (camera, actor) placed from its 30-a-second frame: smoothed
+             0x8021EF30: "rt_pose_src",       # ... a character about to be drawn: its bones smoothed between 30-a-second poses
+             0x8021F330: "rt_pose_src2",      # (the way the game usually enters it: r3 = the model data)
              0x802EE660: "rt_pause_set", 0x8033F860: "rt_pause_set",   # the pause screen (story / multiplayer) pauses (r4 1) or
                                               # resumes (r4 0) the game: meanwhile the controls are the menu's
              0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
              0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
-QTE_SIGN = ((0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
+QTE_SIGN = ((0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
 QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 def hook_qte(text, start, log=print):
+    for a_ in QTE_HOOKS:                                   # hooks on other ways into this function's body
+        if a_ == start:
+            continue
+        m_ = re.search(r"void fn_%08X\(CPUContext \*ctx\) \{ body_([0-9A-F]{8})\(ctx, 0x%08Xu\); \}" % (a_, a_), text)
+        if m_:
+            text = text.replace(m_.group(0), "void fn_%08X(CPUContext *ctx) { %s(ctx); body_%s(ctx, 0x%08Xu); }" % (a_, QTE_HOOKS[a_], m_.group(1), a_), 1)
+    return hook_qte_one(text, start, log)
+
+
+def hook_qte_one(text, start, log=print):
     head = "void fn_%08X(CPUContext *ctx)\n{" % start
     one = "void fn_%08X(CPUContext *ctx) { body_%08X(ctx, 0x%08Xu); }" % (start, start, start)
     if one in text and start in QTE_MAY_SKIP:
@@ -1494,6 +1508,10 @@ void rt_sel_cursors(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
 void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
+void rt_cin_frame(CPUContext *ctx);                             /* in-engine cutscenes above 30 a second: how far into the frame */
+void rt_cin_elem(CPUContext *ctx);                              /* ... each element placed: smoothed between its frames */
+void rt_pose_src(CPUContext *ctx);                              /* ... a character drawn: its bones smoothed between poses */
+void rt_pose_src2(CPUContext *ctx);
 void rt_cam_eye_back(CPUContext *ctx);
 void rt_cam_done(CPUContext *ctx);                              /* the pause screen pauses / resumes the game */                            /* ... moves its cursors: a mouse player's goes where the mouse is */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
@@ -12860,6 +12878,168 @@ void rt_cam_pos(CPUContext *ctx)
    last (a frame old, a fraction of a unit: it is placed later, when the picture is drawn, 8023E980) goes there just for that,
    and the game's goes back at once (80183290, the next call): left ours for longer, the game's own camera took it as its own
    (Force Grip turned the character by itself, the combat camera sank to the floor). */
+static int ram_ok(uint32_t a, uint32_t n);
+/* The game's frame limiter asks for 30 a second (the float at 807086A8) unless a higher frame rate is set (60 now; any
+   other later): the cutscene smoothing and the like follow it, whatever the number. */
+static int fps_above_30(void) { const uint32_t w = MEM_READ32(0x807086A8u); float f; memcpy(&f, &w, 4); return isfinite(f) && f > 31.f; }
+#define PB_BONES 128
+/* Frame rate above 30: in-engine cutscenes are stored as frames, 30 a second. Each loop the cutscene works out its frame
+   number (801BD810: time x 30, whole) and places every element - the camera, each actor: a place at +48 and three turns at
+   +60, in 65536ths - from that frame (801BD990), so above 30 a second the same frame is placed on several loops in a row.
+   Here, per element: it is placed one cutscene frame back, moving from the frame before to the current one as the time goes
+   through the frame (the fraction 801BD810 throws away). So the camera and the actors move evenly at any frame rate, 33 ms
+   behind. A cut to another shot, or a jump, is not smoothed; nor is an element no longer getting new frames. */
+typedef struct { uint32_t key; int mod; uint64_t t_new; float last_a, last_d, this_d; uint8_t prev[20], cur[20], mid[20]; } CinElem;
+static CinElem ce[96];
+static float ce_frac;                                     /* how far into the cutscene frame the time is (0..1) */
+static int16_t ce_s16(const uint8_t *b, int o) { return (int16_t)((uint16_t)b[o] << 8 | b[o + 1]); }
+void rt_cin_frame(CPUContext *ctx)
+{
+    const uint32_t c = ctx->r[3];
+    if (!ram_ok(c + 80u, 20)) return;
+    float t, f; uint32_t w = MEM_READ32(c + 96u); memcpy(&t, &w, 4); w = MEM_READ32(c + 80u); memcpy(&f, &w, 4);
+    const float x = t * f;
+    if (!isfinite(x) || x < 0.f) return;
+    ce_frac = x - floorf(x);
+}
+void rt_cin_elem(CPUContext *ctx)
+{
+    if (!fps_above_30()) return;   /* only with the frame rate above 30 */
+    const uint32_t k = ctx->r[3];
+    if (!ram_ok(k + 48u, 20)) return;
+    CinElem *e = 0, *fe = 0;
+    for (int i = 0; i < 96; i++) { if (ce[i].key == k) { e = &ce[i]; break; } if (!fe && !ce[i].key) fe = &ce[i]; }
+    uint8_t now[20];
+    for (int i = 0; i < 20; i++) now[i] = MEM_READ8(k + 48u + (uint32_t)i);
+    if (!e) {
+        if (!fe) { memset(ce, 0, sizeof ce); fe = &ce[0]; }
+        e = fe; e->key = k; e->mod = 0; memcpy(e->prev, now, 20); memcpy(e->cur, now, 20);
+        return;
+    }
+    const int ours = e->mod && !memcmp(now, e->mid, 18);   /* still what we left: the same frame */
+    if (!ours) {
+        e->mod = 0;
+        if (memcmp(now, e->cur, 18)) {                     /* a new frame */
+            {   float dd = 0;                              /* how far it moved from the frame before (for telling jumps) */
+                for (int i = 0; i < 3; i++) { uint32_t pa, pb; float fa, fb; memcpy(&pa, e->cur + 4 * i, 4); memcpy(&pb, now + 4 * i, 4);
+                    pa = __builtin_bswap32(pa); pb = __builtin_bswap32(pb); memcpy(&fa, &pa, 4); memcpy(&fb, &pb, 4); dd += fabsf(fb - fa); }
+                e->last_d = e->this_d; e->this_d = isfinite(dd) ? dd : 0.f; }
+            memcpy(e->prev, e->cur, 20); memcpy(e->cur, now, 20);
+            e->t_new = tb_now(); e->last_a = -1.f;
+        } else if (!memcmp(e->prev, e->cur, 18)) return;   /* standing still */
+    }
+    /* no new frame for longer than a frame and a half (the cutscene paused, ended, or this element not in it any more),
+       or the time within the frame going backwards (another cutscene's clock): the frame as it is */
+    if (tb_now() - e->t_new > 60750000ull / 20ull || ce_frac < e->last_a) goto as_is;
+    e->last_a = ce_frac;
+    /* shown: one cutscene frame back, moving from the frame before to this one as the time goes through the frame */
+    const float a = ce_frac < 0.f ? 0.f : ce_frac > 1.f ? 1.f : ce_frac, b = 1.f - a;
+    uint8_t mid[20]; memcpy(mid, e->cur, 20);
+    float d = 0;
+    for (int i = 0; i < 3; i++) {
+        uint32_t pa, pb; float fa, fb;
+        memcpy(&pa, e->prev + 4 * i, 4); memcpy(&pb, e->cur + 4 * i, 4); pa = __builtin_bswap32(pa); pb = __builtin_bswap32(pb);
+        memcpy(&fa, &pa, 4); memcpy(&fb, &pb, 4);
+        if (!isfinite(fa) || !isfinite(fb)) goto as_is;
+        d += fabsf(fb - fa);
+        const float v = b * fa + a * fb; uint32_t w; memcpy(&w, &v, 4); w = __builtin_bswap32(w); memcpy(mid + 4 * i, &w, 4);
+    }
+    if (d > 2.0f || (d > 0.3f && e->last_d > 0.f && d > 4.f * e->last_d)) goto as_is;   /* a cut to another shot, or a jump */
+    for (int i = 0; i < 3; i++) {
+        const int16_t pa = ce_s16(e->prev, 12 + 2 * i), pb = ce_s16(e->cur, 12 + 2 * i);
+        const int dd = (int)(int16_t)(pb - pa);
+        if (abs(dd) > 8192) goto as_is;
+        const int16_t v = (int16_t)(pa + (int)lrintf((float)dd * a));
+        mid[12 + 2 * i] = (uint8_t)((uint16_t)v >> 8); mid[13 + 2 * i] = (uint8_t)v;
+    }
+    for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, mid[i]);
+    memcpy(e->mid, mid, 20); e->mod = 1;
+    return;
+as_is:
+    if (ours) for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, e->cur[i]);
+    memcpy(e->prev, e->cur, 20); e->mod = 0;
+}
+/* The characters' bones (64 bytes each, 4x4, the place at +48) are drawn from an array the model points to (+4 of the
+   model data 8021EF30 gets in r5). In in-engine cutscenes the animation writes a new pose there 30 times a second. Here,
+   each time a character is about to be drawn: when the array holds what the game wrote (not what we left), it is the new
+   pose; the array is then given the bones part way from the pose before to it, by the time since (the pose one step back,
+   moving every frame). Poses that change every frame (in play) are left alone. */
+typedef struct { uint64_t t_prev, t_cur; float iv_avg; uint8_t wrote; } BoneT;   /* per bone: each may step on its own (a cape's bones every frame, the body's 30 a second) */
+typedef struct { uint32_t arr; int n; uint64_t used; BoneT bt[PB_BONES]; float prev[PB_BONES * 16], cur[PB_BONES * 16], wrote[PB_BONES * 16]; } SrcBlend;
+static SrcBlend sb[12];
+static void pose_src(CPUContext *ctx, uint32_t m);
+void rt_pose_src(CPUContext *ctx) { pose_src(ctx, ctx->r[5]); }
+void rt_pose_src2(CPUContext *ctx) { pose_src(ctx, ctx->r[3]); }
+static void pose_src(CPUContext *ctx, uint32_t m)
+{
+    (void)ctx;
+    if (!fps_above_30()) return;   /* only with the frame rate above 30 */
+    if (!ram_ok(m, 8)) return;
+    const uint32_t arr = MEM_READ32(m + 4u);
+    if (!ram_ok(arr, 64)) return;
+    /* how many bones: up to the next block the model data points to (+12), each a 4x4 with its 4th words 0 */
+    uint32_t lim = PB_BONES;
+    { const uint32_t nx = MEM_READ32(m + 12u); if (nx > arr && (nx - arr) / 64u < lim) lim = (nx - arr) / 64u; }
+    int n = 0;
+    while ((uint32_t)n < lim && ram_ok(arr + 64u * (uint32_t)n, 64)) {
+        const uint32_t b = arr + 64u * (uint32_t)n;
+        if (MEM_READ32(b + 12) || MEM_READ32(b + 28) || MEM_READ32(b + 44) || MEM_READ32(b + 60)) break;
+        n++;
+    }
+    if (n < 4) return;                                     /* (a prop - a lightsaber hilt: left with the game's pose, so its blade stays on it) */
+    const uint64_t now_t = tb_now();
+    SrcBlend *e = 0, *freep = 0;
+    for (int i = 0; i < 12; i++) {
+        if (sb[i].arr == arr && sb[i].n == n) { e = &sb[i]; break; }
+        if (!freep && (!sb[i].arr || now_t - sb[i].used > 60750000ull * 2ull)) freep = &sb[i];
+    }
+    float now[PB_BONES * 16];
+    for (int k = 0; k < n * 16; k++) { const uint32_t w = MEM_READ32(arr + 4u * (uint32_t)k); memcpy(&now[k], &w, 4); }
+    if (!e) {
+        if (!freep) return;
+        e = freep; memset(e, 0, sizeof *e);
+        e->arr = arr; e->n = n; e->used = now_t;
+        for (int bn = 0; bn < n; bn++) e->bt[bn].t_prev = e->bt[bn].t_cur = now_t;
+        memcpy(e->prev, now, (size_t)n * 64u); memcpy(e->cur, now, (size_t)n * 64u);
+        return;
+    }
+    e->used = now_t;
+    for (int bn = 0; bn < n; bn++) {
+        BoneT *t = &e->bt[bn];
+        float *nw = now + 16 * bn, *pv = e->prev + 16 * bn, *cu = e->cur + 16 * bn, *wr = e->wrote + 16 * bn;
+        int fresh;                                         /* did the game write this bone since we last touched it? */
+        if (t->wrote) { fresh = 0; for (int k = 0; k < 16; k++) if (nw[k] != wr[k]) { fresh = 1; break; } }
+        else fresh = 1;
+        if (fresh) {
+            float d = 0; for (int k = 0; k < 16; k++) d += fabsf(nw[k] - cu[k]);
+            if (d > 1e-6f) {                               /* a new pose for this bone */
+                memcpy(pv, cu, 64); memcpy(cu, nw, 64);
+                t->t_prev = t->t_cur; t->t_cur = now_t;
+                /* the time between its poses, on average (one 1 loop after the last, the next 2 after: at 50 loops a
+                   second that is still 30 a second) */
+                const float one = (float)(double)(t->t_cur - t->t_prev), cap = 60750000.f * 0.1f;
+                t->iv_avg = t->iv_avg <= 0.f ? one : 0.75f * t->iv_avg + 0.25f * (one < cap ? one : cap);
+            }
+            t->wrote = 0;
+        }
+        const float iv = t->iv_avg;
+        if (iv < 60750000.f / 40.f || iv > 60750000.f * 7.f / 100.f || (float)(double)(now_t - t->t_cur) > 2.f * iv) {
+            if (t->wrote) { for (int k = 0; k < 16; k++) { uint32_t w; memcpy(&w, &cu[k], 4); MEM_WRITE32(arr + 64u * (uint32_t)bn + 4u * (uint32_t)k, w); } t->wrote = 0; }
+            continue;                                      /* not 30-a-second steps (or stopped): the game's pose */
+        }
+        float a = (float)(double)(now_t - t->t_cur) / iv;
+        if (a > 1.f) a = 1.f;
+        if (a < 0.f) a = 0.f;
+        const float b = 1.f - a;
+        for (int k = 0; k < 16; k++) {
+            const float v = (k % 4 == 3) ? cu[k] : b * pv[k] + a * cu[k];
+            wr[k] = v;
+            uint32_t w; memcpy(&w, &v, 4); MEM_WRITE32(arr + 64u * (uint32_t)bn + 4u * (uint32_t)k, w);
+        }
+        t->wrote = 1;
+    }
+}
+
 void rt_cam_eye_in(CPUContext *ctx)
 {
     const uint32_t view = ctx->r[3];
