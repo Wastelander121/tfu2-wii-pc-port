@@ -12922,6 +12922,7 @@ static float cam_game_yaw(void)                           /* the game's own yaw 
 }
 static int cam_plus_dir = 1;                              /* which way the game's "+" turn moves its yaw (learnt as it turns) */
 static uint64_t cam_yaw_moved;
+static volatile int pad_grip_turn, pad_grip_turn_way;   /* the same, gripping on a controller: + 1 / - 1 (and the way pushed) */
 static volatile int cam_grip_turn;                        /* gripping on the keyboard, at the screen's side: + 1 / - 1 the game's turn */
 static void cam_mouse_turn(int dx)                        /* the mouse moved left / right by dx pixels */
 {
@@ -14105,9 +14106,17 @@ static uint16_t input_read_(void)
                     float fx = (rx > 7849 || rx < -7849) ? (float)rx / 32768.f : 0.f;
                     float fy = (ry > 7849 || ry < -7849) ? (float)ry / 32768.f : 0.f;
                     pad_px += fx * 1.6f * (float)dt; pad_py -= fy * 1.6f * (float)dt;
+                    {   /* turning while gripping: only once what you hold is at the screen's side and the stick still pushes
+                           that way, firmly (more than 60%), for a fifth of a second - not by the game's own edge turn (off) */
+                        static uint64_t pinned_since;
+                        const int out = (pad_px >= 1.f && fx > 0.6f) ? 1 : (pad_px <= -1.f && fx < -0.6f) ? -1 : 0;
+                        const uint64_t tn3 = tb_now();
+                        if (!out || out != pad_grip_turn_way) { pinned_since = out ? tn3 : 0; pad_grip_turn_way = out; }
+                        pad_grip_turn = out && tn3 - pinned_since >= 60750000u / 5 ? out : 0;
+                    }
                     if (pad_px < -1.f) pad_px = -1.f; if (pad_px > 1.f) pad_px = 1.f;
                     if (pad_py < -1.f) pad_py = -1.f; if (pad_py > 1.f) pad_py = 1.f;
-                } else pad_px = pad_py = 0.f;
+                } else { pad_px = pad_py = 0.f; pad_grip_turn = pad_grip_turn_way = 0; }
                 grip_was = grip_now;
                 cam_grip_py = pad_py; cam_gripping = grip_now; cam_grip_us = host_us();   /* (the camera's up / down follows what you hold: rt_cam_pos) */
                 pad_ptr_on = 1; kp_on = 0;
@@ -14295,7 +14304,9 @@ static uint16_t input_read_(void)
                         const float fy = (ry > 7849 || ry < -7849) ? (float)ry / 32768.f : 0.f;
                         if (fy != 0.f) cam_pitch_input(0.f, fy, (float)dt);
                     }
-                    if (grip && kb_vpad && cam_grip_turn) b |= cam_grip_turn > 0 ? WB_PLUS : WB_MINUS;   /* the story's mouse: what you grip at
+                    if (grip && kb_vpad && cam_grip_turn) b |= cam_grip_turn > 0 ? WB_PLUS : WB_MINUS;
+                    if (grip && !kb_vpad && pad_grip_turn) b |= pad_grip_turn > 0 ? WB_PLUS : WB_MINUS;   /* the right stick: what you grip
+                                                                                 pushed on past the screen's side turns the camera */   /* the story's mouse: what you grip at
                                                                                  the screen's side turns the camera */
                     if (!grip) {                                              /* right stick left / right: turn the camera (- and +, TFU2's look left / right) */
                         const int cam = rx < -12000 ? -1 : rx > 12000 ? 1 : 0;
@@ -14540,6 +14551,16 @@ static uint16_t input_read_(void)
             hide = strncmp(w, "show", 4) != 0;            /* (hidden unless the launcher says "show") */
         }
         const int gripping = (pad_slot >= 0 && lock_pad[7] > 80) || (kb_story && key_raw(0x02));
+        /* Gripping (the game's Aim camera, 802C2BD0), the game turns the character by itself once the pointer is past
+           Aim_DeadZoneX (0.5 in the program, 0.4 from the game's tweaks in play; full speed, Aim_MaxRotate, at 0.8): the Wii's way to turn while
+           holding something, and far too easy to do by accident. Past the screen's side (1.05) it never does: the port turns
+           only on a deliberate push at the very edge (cam_grip_turn, the mouse; pad_grip_turn, the right stick). Set again
+           whenever it is under 1 (the game could load its tweaks again). */
+        if (TFU2_PAD && MEM_READ32(0x802C3630u) == 0xC06D8F9Cu) {   /* (the game's tweaks set it: 0.4 in play, not 0.5) */
+            const uint32_t dz = MEM_READ32(0x80703E7Cu);
+            float dzf; memcpy(&dzf, &dz, 4);
+            if (isfinite(dzf) && dzf >= 0.f && dzf < 1.f) MEM_WRITE32(0x80703E7Cu, 0x3F866666u);
+        }
         ptr_hide_play = hide && TFU2_PAD && in_fight && !game_paused;
         if (ptr_hide_play && !gripping && tb_now() >= tfu2_aim_until) wm_ptr_vis = 0;
         ptr_ring_hide = hide && TFU2_PAD && in_fight && !game_paused;   /* the ring: never, with the pointer hidden (auto aim does the
