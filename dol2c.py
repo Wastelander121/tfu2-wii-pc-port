@@ -13765,7 +13765,8 @@ as_is:
    moving every frame). Poses that change every frame (in play) are left alone. */
 typedef struct { float pend[16]; uint8_t has_pend; uint64_t pend_t; uint64_t t_prev, t_cur, t_arr; float iv_avg, d_avg; uint8_t wrote; } BoneT;   /* (pend: a lone jump held back a step; d_avg: its usual step) */   /* per bone: each may step on its own (a cape's bones every frame, the body's 30 a second) */
 typedef struct { uint32_t arr; int n; uint64_t used; BoneT bt[PB_BONES]; float prev[PB_BONES * 16], cur[PB_BONES * 16], wrote[PB_BONES * 16]; } SrcBlend;
-static SrcBlend sb[12];
+#define SB_N 32                                           /* characters smoothed at once (12 was too few for level 1's last cutscene) */
+static SrcBlend sb[SB_N];
 static float pose_pic_iv;                                 /* (pose_src: the time between pictures) */
 static void pose_src(CPUContext *ctx, uint32_t m);
 /* One bone part way (a) from pose p to pose c: 4x4, rows 0..2 its turn and size, row 3 its place (each row's 4th word 0).
@@ -13839,7 +13840,7 @@ static void pose_src(CPUContext *ctx, uint32_t m)
         if (MEM_READ32(b + 12) || MEM_READ32(b + 28) || MEM_READ32(b + 44) || MEM_READ32(b + 60)) break;
         n++;
     }
-    if (n < 4) return;                                     /* (a prop - a lightsaber hilt: left with the game's pose, so its blade stays on it) */
+    if (n < 4) return;          /* (a prop - a lightsaber hilt: left with the game's pose, so its blade stays on it) */
     const uint64_t now_t = tb_now();
     {   /* the time between pictures on the screen (tb ticks), on average: the blend runs one picture ahead (below) */
         static unsigned long long pic_was; static uint64_t pic_t;
@@ -13849,7 +13850,7 @@ static void pose_src(CPUContext *ctx, uint32_t m)
         }
     }
     SrcBlend *e = 0, *freep = 0;
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < SB_N; i++) {
         if (sb[i].arr == arr && sb[i].n == n) { e = &sb[i]; break; }
         if (!freep && (!sb[i].arr || now_t - sb[i].used > 60750000ull * 2ull)) freep = &sb[i];
     }
