@@ -1117,6 +1117,7 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x802D3F00: "rt_xml_begin",      # Costumes in the pause menu: a menu screen reads its XML file (r3 the screen, +0x40 its name) ...
              0x8017A030: "rt_xml_alloc",      # ... the room for it (called from 802D3FA8: room for a longer one) ...
              0x8017B320: "rt_xml_read",       # ... reading it (from 802D3FC0: read, then changed - see xml_change)
+             0x801E5500: "rt_aim_pointing",   # targeting asks "is the Remote pointing at the screen?": not, with the pointer hidden
              0x801600A0: "rt_spin_drift",     # spinners at full speed: a little drift, so their angles don't repeat (Kamino's fans)
              0x80336870: "rt_cust_lights",    # the Customize screen lights its selected button: ours is dimmed first
              0x80336630: "rt_cust_event",     # the Customize screen (pause menu) takes a button: our Costumes button opens the costume screen
@@ -1143,12 +1144,12 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
 QTE_SIGN = ((0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
-            (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
+            (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
-QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570)      # the runtime may answer these itself: 1 = the game's function is left out
+QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 def hook_qte(text, start, log=print):
@@ -1558,7 +1559,7 @@ void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
 void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
 void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx);   /* Costumes in the pause menu */
-void rt_spin_drift(CPUContext *ctx); void rt_cust_lights(CPUContext *ctx); int rt_cust_event(CPUContext *ctx); int rt_cos_back(CPUContext *ctx); void rt_cos_set(CPUContext *ctx);
+int rt_aim_pointing(CPUContext *ctx); void rt_spin_drift(CPUContext *ctx); void rt_cust_lights(CPUContext *ctx); int rt_cust_event(CPUContext *ctx); int rt_cos_back(CPUContext *ctx); void rt_cos_set(CPUContext *ctx);
 int rt_nat_mod2u(CPUContext *ctx); int rt_nat_div2u(CPUContext *ctx); int rt_nat_stricmp(CPUContext *ctx); int rt_nat_namehash(CPUContext *ctx);   /* game helpers in PC code */
 void rt_cin_frame(CPUContext *ctx);                             /* in-engine cutscenes above 30 a second: how far into the frame */
 void rt_cin_elem(CPUContext *ctx);                              /* ... each element placed: smoothed between its frames */
@@ -13205,7 +13206,7 @@ static int ram_ok(uint32_t a, uint32_t n);
 /* The game's frame limiter asks for 30 a second (the float at 807086A8) unless a higher frame rate is set (60 now; any
    other later): the cutscene smoothing and the like follow it, whatever the number. */
 static int fps_above_30(void) { const uint32_t w = MEM_READ32(0x807086A8u); float f; memcpy(&f, &w, 4); return isfinite(f) && f > 31.f; }
-#define PB_BONES 128
+#define PB_BONES 320
 /* Frame rate above 30: in-engine cutscenes are stored as frames, 30 a second. Each loop the cutscene works out its frame
    number (801BD810: time x 30, whole) and places every element - the camera, each actor: a place at +48 and three turns at
    +60, in 65536ths - from that frame (801BD990), so above 30 a second the same frame is placed on several loops in a row.
@@ -13394,6 +13395,17 @@ static uint32_t cos_call(CPUContext *ctx, uint32_t fn, uint32_t r3, uint32_t r4,
    a 180 rpm blade is on the same 20 angles every turn (1.71 and 2.04 either side), never in between, and the fan never
    stopped (native_fanlog.txt). A little drift, 0.37 a second (2% of that fan's speed), moves those angles by less than
    the window each turn, so one lands in it within a few turns, at any frame rate. */
+/* 801E5500: the targeting (the lock-on icons and what Force Grip takes, 8033C310 / 8033C600 - its only callers) asks whether
+   the Remote points at the screen. Pointing, it takes the target within 75 degrees of the pointer (Auto Target Angle
+   Pointing); not, the best of them by the game's own weighing - near where the camera looks, and near - within 150 degrees
+   (Auto Target Angle), the way it aims without a pointer. With the pointer hidden the pointer is nowhere you can see, and
+   platforms and other things with an icon were missed for wherever it happened to be: there, "not pointing". */
+int rt_aim_pointing(CPUContext *ctx)
+{
+    if (!ptr_hide_play) return 0;
+    ctx->r[3] = 0;
+    return 1;
+}
 void rt_spin_drift(CPUContext *ctx)
 {
     const uint32_t o = ctx->r[3];
@@ -13648,10 +13660,64 @@ as_is:
    each time a character is about to be drawn: when the array holds what the game wrote (not what we left), it is the new
    pose; the array is then given the bones part way from the pose before to it, by the time since (the pose one step back,
    moving every frame). Poses that change every frame (in play) are left alone. */
-typedef struct { uint64_t t_prev, t_cur; float iv_avg; uint8_t wrote; } BoneT;   /* per bone: each may step on its own (a cape's bones every frame, the body's 30 a second) */
+typedef struct { float pend[16]; uint8_t has_pend; uint64_t pend_t; uint64_t t_prev, t_cur, t_arr; float iv_avg, d_avg; uint8_t wrote; } BoneT;   /* (pend: a lone jump held back a step; d_avg: its usual step) */   /* per bone: each may step on its own (a cape's bones every frame, the body's 30 a second) */
 typedef struct { uint32_t arr; int n; uint64_t used; BoneT bt[PB_BONES]; float prev[PB_BONES * 16], cur[PB_BONES * 16], wrote[PB_BONES * 16]; } SrcBlend;
 static SrcBlend sb[12];
+static float pose_pic_iv;                                 /* (pose_src: the time between pictures) */
 static void pose_src(CPUContext *ctx, uint32_t m);
+/* One bone part way (a) from pose p to pose c: 4x4, rows 0..2 its turn and size, row 3 its place (each row's 4th word 0).
+   Turned along the arc between the two (quaternions, slerp), the sizes and the place in a straight line. Blending the
+   numbers straight across - as before - is right for small moves, but a limb swung far in one step of the animation
+   (Vader's arm before he lights his saber) shrank and folded part way: one picture clearly unlike those either side. */
+static void bone_quat(const float r[3][3], float q[4])
+{
+    const float tr = r[0][0] + r[1][1] + r[2][2];
+    if (tr > 0.f) { const float s = sqrtf(tr + 1.f) * 2.f; q[3] = 0.25f * s; q[0] = (r[2][1] - r[1][2]) / s; q[1] = (r[0][2] - r[2][0]) / s; q[2] = (r[1][0] - r[0][1]) / s; }
+    else if (r[0][0] > r[1][1] && r[0][0] > r[2][2]) { const float s = sqrtf(1.f + r[0][0] - r[1][1] - r[2][2]) * 2.f; q[3] = (r[2][1] - r[1][2]) / s; q[0] = 0.25f * s; q[1] = (r[0][1] + r[1][0]) / s; q[2] = (r[0][2] + r[2][0]) / s; }
+    else if (r[1][1] > r[2][2]) { const float s = sqrtf(1.f + r[1][1] - r[0][0] - r[2][2]) * 2.f; q[3] = (r[0][2] - r[2][0]) / s; q[0] = (r[0][1] + r[1][0]) / s; q[1] = 0.25f * s; q[2] = (r[1][2] + r[2][1]) / s; }
+    else { const float s = sqrtf(1.f + r[2][2] - r[0][0] - r[1][1]) * 2.f; q[3] = (r[1][0] - r[0][1]) / s; q[0] = (r[0][2] + r[2][0]) / s; q[1] = (r[1][2] + r[2][1]) / s; q[2] = 0.25f * s; }
+}
+static int bone_blend(const float *p, const float *c, float a, float *o)   /* 0: not a plain turn - left to the straight blend */
+{
+    float rp[3][3], rc[3][3], sp[3], sc[3];
+    for (int i = 0; i < 3; i++) {                         /* each row's length is its size; the rows divided by it: the turn */
+        sp[i] = sqrtf(p[4 * i] * p[4 * i] + p[4 * i + 1] * p[4 * i + 1] + p[4 * i + 2] * p[4 * i + 2]);
+        sc[i] = sqrtf(c[4 * i] * c[4 * i] + c[4 * i + 1] * c[4 * i + 1] + c[4 * i + 2] * c[4 * i + 2]);
+        if (!(sp[i] > 1e-6f) || !(sc[i] > 1e-6f) || !isfinite(sp[i]) || !isfinite(sc[i])) return 0;
+        for (int j = 0; j < 3; j++) { rp[i][j] = p[4 * i + j] / sp[i]; rc[i][j] = c[4 * i + j] / sc[i]; }
+    }
+    {   /* a mirrored or sheared bone: not a turn */
+        const float dp = rp[0][0] * (rp[1][1] * rp[2][2] - rp[1][2] * rp[2][1]) - rp[0][1] * (rp[1][0] * rp[2][2] - rp[1][2] * rp[2][0]) + rp[0][2] * (rp[1][0] * rp[2][1] - rp[1][1] * rp[2][0]);
+        const float dc = rc[0][0] * (rc[1][1] * rc[2][2] - rc[1][2] * rc[2][1]) - rc[0][1] * (rc[1][0] * rc[2][2] - rc[1][2] * rc[2][0]) + rc[0][2] * (rc[1][0] * rc[2][1] - rc[1][1] * rc[2][0]);
+        if (fabsf(dp - 1.f) > 0.05f || fabsf(dc - 1.f) > 0.05f) return 0;
+    }
+    float qp[4], qc[4], q[4];
+    bone_quat(rp, qp); bone_quat(rc, qc);
+    float dot = qp[0] * qc[0] + qp[1] * qc[1] + qp[2] * qc[2] + qp[3] * qc[3];
+    if (dot < 0.f) { dot = -dot; for (int i = 0; i < 4; i++) qc[i] = -qc[i]; }   /* (the short way round) */
+    float wp = 1.f - a, wc = a;
+    if (dot < 0.9995f) {
+        const float th = acosf(dot > 1.f ? 1.f : dot), st = sinf(th);
+        wp = sinf((1.f - a) * th) / st; wc = sinf(a * th) / st;
+    }
+    float n = 0;
+    for (int i = 0; i < 4; i++) { q[i] = wp * qp[i] + wc * qc[i]; n += q[i] * q[i]; }
+    n = sqrtf(n);
+    if (!(n > 1e-6f) || !isfinite(n)) return 0;
+    for (int i = 0; i < 4; i++) q[i] /= n;
+    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    const float r[3][3] = {{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+                           {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+                           {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
+    for (int i = 0; i < 3; i++) {
+        const float sz = (1.f - a) * sp[i] + a * sc[i];
+        for (int j = 0; j < 3; j++) o[4 * i + j] = r[i][j] * sz;
+        o[4 * i + 3] = c[4 * i + 3];
+    }
+    for (int j = 0; j < 3; j++) o[12 + j] = (1.f - a) * p[12 + j] + a * c[12 + j];
+    o[15] = c[15];
+    return 1;
+}
 void rt_pose_src(CPUContext *ctx) { pose_src(ctx, ctx->r[5]); }
 void rt_pose_src2(CPUContext *ctx) { pose_src(ctx, ctx->r[3]); }
 static void pose_src(CPUContext *ctx, uint32_t m)
@@ -13672,6 +13738,13 @@ static void pose_src(CPUContext *ctx, uint32_t m)
     }
     if (n < 4) return;                                     /* (a prop - a lightsaber hilt: left with the game's pose, so its blade stays on it) */
     const uint64_t now_t = tb_now();
+    {   /* the time between pictures on the screen (tb ticks), on average: the blend runs one picture ahead (below) */
+        static unsigned long long pic_was; static uint64_t pic_t;
+        if (gx_presents != pic_was) {
+            if (pic_t && now_t > pic_t) { const float one = (float)(double)(now_t - pic_t); pose_pic_iv = pose_pic_iv <= 0.f ? one : 0.9f * pose_pic_iv + 0.1f * (one < 6075000.f ? one : 6075000.f); }
+            pic_was = gx_presents; pic_t = now_t;
+        }
+    }
     SrcBlend *e = 0, *freep = 0;
     for (int i = 0; i < 12; i++) {
         if (sb[i].arr == arr && sb[i].n == n) { e = &sb[i]; break; }
@@ -13688,6 +13761,23 @@ static void pose_src(CPUContext *ctx, uint32_t m)
         return;
     }
     e->used = now_t;
+    /* a cut: most of the bones that have a new pose jump at once (far more than their usual step) - the animation went on to
+       another move. Then they go to it at once; a single limb's fast move (Starkiller's hands to his neck) is blended. */
+    int cut = 0;
+    {   int moved = 0, jumped = 0;
+        for (int bn = 0; bn < n; bn++) {
+            const BoneT *t = &e->bt[bn];
+            const float *nw = now + 16 * bn, *cu = e->cur + 16 * bn, *wr = e->wrote + 16 * bn;
+            int fresh = 1;
+            if (t->wrote) { fresh = 0; for (int k = 0; k < 16; k++) if (nw[k] != wr[k]) { fresh = 1; break; } }
+            if (!fresh) continue;
+            float d = 0; for (int k = 0; k < 16; k++) d += fabsf(nw[k] - cu[k]);
+            if (!(d > 1e-6f)) continue;
+            moved++;
+            if (t->d_avg > 0.f && d > 4.f * t->d_avg && d > 0.5f) jumped++;
+        }
+        cut = moved >= 8 && jumped * 5 >= moved * 2;     /* (40%: Vader's cut moved the half of him the animation steps; the half it moves every picture, less) */
+    }
     for (int bn = 0; bn < n; bn++) {
         BoneT *t = &e->bt[bn];
         float *nw = now + 16 * bn, *pv = e->prev + 16 * bn, *cu = e->cur + 16 * bn, *wr = e->wrote + 16 * bn;
@@ -13696,27 +13786,67 @@ static void pose_src(CPUContext *ctx, uint32_t m)
         else fresh = 1;
         if (fresh) {
             float d = 0; for (int k = 0; k < 16; k++) d += fabsf(nw[k] - cu[k]);
-            if (d > 1e-6f) {                               /* a new pose for this bone */
+            /* A bone's lone jump (not the whole of him: a cut) is held back one step: the game now and then hands over a
+               stray pose - Starkiller's leg, held up by Vader, 5 units out for one step and straight back (native_poselog
+               S lines, picture 2539). Back near where it was next step: the stray one is dropped. Going on from it: it was
+               a real jump, shown one step late. */
+            int hold = 0;
+            if (t->has_pend) {
+                float dj = 0; for (int k = 0; k < 16; k++) dj += fabsf(nw[k] - t->pend[k]);
+                if (dj <= 1e-6f) {                        /* still the held pose (written again) */
+                    hold = 1;
+                    if ((double)now_t - (double)t->pend_t > 3.0 * (double)(t->iv_avg > 0.f ? t->iv_avg : 2025000.f)) {   /* and nothing after it: it stays */
+                        memcpy(pv, t->pend, 64); memcpy(cu, t->pend, 64); t->has_pend = 0; t->t_cur = now_t;
+                    }
+                } else {
+                    t->has_pend = 0;
+                    if (!(d < 0.5f * dj)) { memcpy(cu, t->pend, 64); d = dj; }   /* real: from the held pose on */
+                }
+            } else if (!cut && t->d_avg > 0.f && d > 4.f * t->d_avg && d > 0.5f) {
+                memcpy(t->pend, nw, 64); t->has_pend = 1; t->pend_t = now_t; hold = 1;
+            }
+            if (d > 1e-6f && !hold) {                      /* a new pose for this bone */
                 memcpy(pv, cu, 64); memcpy(cu, nw, 64);
-                t->t_prev = t->t_cur; t->t_cur = now_t;
-                /* the time between its poses, on average (one 1 loop after the last, the next 2 after: at 50 loops a
-                   second that is still 30 a second) */
-                const float one = (float)(double)(t->t_cur - t->t_prev), cap = 60750000.f * 0.1f;
-                t->iv_avg = t->iv_avg <= 0.f ? one : 0.75f * t->iv_avg + 0.25f * (one < cap ? one : cap);
+                /* a jump - far more than its usual step (the animation went on to another move: Vader at the start of
+                   Kamino) - is not blended: blended, one picture was half way between two poses, like neither */
+                if (cut) memcpy(pv, cu, 64);                  /* (all of it: only the bones that jumped, the rest of him was a step behind - his foot bent) */
+                else t->d_avg = t->d_avg <= 0.f ? d : 0.8f * t->d_avg + 0.2f * d;
+                /* the time between its poses, on average, from when they came (one 1 loop after the last, the next 2 after:
+                   at 50 loops a second that is still 30 a second) */
+                const float one = t->t_arr ? (float)(double)(now_t - t->t_arr) : 0.f, cap = 60750000.f * 0.1f;
+                if (one > 0.f) t->iv_avg = t->iv_avg <= 0.f ? one : 0.75f * t->iv_avg + 0.25f * (one < cap ? one : cap);
+                t->t_arr = now_t;
+                /* ... but each pose counted from a steady beat, one step after the last, unless it came far off it: the game
+                   hands them over 2, 1 and 3 pictures apart (the cutscene's clock right on a frame's edge - Starkiller held
+                   up by Vader, Kamino), and counted from when each came the blend went in fits and stood still each sixth
+                   picture (native_poselog: 10 stops in 66 pictures; on the beat, 1) */
+                t->t_prev = t->t_cur;
+                {   const uint64_t beat = t->t_cur + (uint64_t)(t->iv_avg > 0.f ? t->iv_avg : 0.f);
+                    const double off = (double)now_t - (double)beat;
+                    /* (and drawn a quarter of the way to when it really came, so the beat settles on their average: kept
+                       exactly on its own beat it sat 12 ms off them, and the blend stood still a picture) */
+                    t->t_cur = t->iv_avg > 0.f && t->t_cur && fabs(off) < 0.75 * (double)t->iv_avg ? (uint64_t)((double)beat + 0.25 * off) : now_t; }
             }
             t->wrote = 0;
         }
         const float iv = t->iv_avg;
-        if (iv < 60750000.f / 40.f || iv > 60750000.f * 7.f / 100.f || (float)(double)(now_t - t->t_cur) > 2.f * iv) {
+        if (iv < 60750000.f / 40.f || iv > 60750000.f * 7.f / 100.f || (float)((double)now_t - (double)t->t_cur) > 2.f * iv) {
             if (t->wrote) { for (int k = 0; k < 16; k++) { uint32_t w; memcpy(&w, &cu[k], 4); MEM_WRITE32(arr + 64u * (uint32_t)bn + 4u * (uint32_t)k, w); } t->wrote = 0; }
             continue;                                      /* not 30-a-second steps (or stopped): the game's pose */
         }
-        float a = (float)(double)(now_t - t->t_cur) / iv;
+        /* one picture ahead: the last picture before the next pose shows this pose itself, so the smoothed bones keep up
+           with those the game moves every picture (half of Vader's and Starkiller's); behind by a step, the two halves
+           came apart whenever the animation changed */
+        float a = ((float)((double)now_t - (double)t->t_cur) + (pose_pic_iv > 0.f ? 0.72f * pose_pic_iv : 0.f)) / iv;   /* (0.72 of a
+                                                             picture ahead: the smoothest of those tried on native_poselog's poses) */
         if (a > 1.f) a = 1.f;
         if (a < 0.f) a = 0.f;
         const float b = 1.f - a;
+        float bl[16];
+        if (!bone_blend(pv, cu, a, bl))
+            for (int k = 0; k < 16; k++) bl[k] = (k % 4 == 3) ? cu[k] : b * pv[k] + a * cu[k];
         for (int k = 0; k < 16; k++) {
-            const float v = (k % 4 == 3) ? cu[k] : b * pv[k] + a * cu[k];
+            const float v = bl[k];
             wr[k] = v;
             uint32_t w; memcpy(&w, &v, 4); MEM_WRITE32(arr + 64u * (uint32_t)bn + 4u * (uint32_t)k, w);
         }
@@ -14115,12 +14245,13 @@ static uint16_t input_read_(void)
                 static int grip_was;
                 const int grip_now = st[7] > 80;                  /* (Grip is on RT) */
                 if (grip_now) {
-                    if (!grip_was) {                                  /* a new grip: the pointer starts on the character nearest you
-                                                                 on the screen, or in the middle (what the camera looks at); the
-                                                                 grip itself (C) comes a fifth of a second later, on it */
-                        float tx, ty;
+                    if (!grip_was) {                                  /* a new grip: the pointer starts in the middle, where the camera
+                                                                 looks (the grip itself, C, comes a fifth of a second later). With
+                                                                 the pointer hidden the game picks what has an icon by itself (see
+                                                                 rt_aim_pointing); things without one, by what the pointer is on -
+                                                                 started on the nearest character, it missed the platforms */
                         pad_px = pad_py = 0.f;
-                        if (aim_nearest(&tx, &ty)) { pad_px = tx; pad_py = ty; }
+                        if (!ptr_hide_play) { float tx, ty; if (aim_nearest(&tx, &ty)) { pad_px = tx; pad_py = ty; } }
                     }
                     float fx = (rx > 7849 || rx < -7849) ? (float)rx / 32768.f : 0.f;
                     float fy = (ry > 7849 || ry < -7849) ? (float)ry / 32768.f : 0.f;
