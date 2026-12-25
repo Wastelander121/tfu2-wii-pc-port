@@ -12998,18 +12998,6 @@ static void cam_limits_load(void)
    below (does the game's camera look at the player from behind?) let some cutscenes through, where the game's shot
    happened to be like its follow camera, and ours fought it. */
 static volatile uint64_t cin_seen;
-static volatile uint32_t cin_obj;
-static FILE *cin_log;                                     /* TEMP (cutscenes and the camera): native_camcut.txt */
-static void cin_note(const char *what, int follows)
-{
-    static int lines;
-    if (lines > 3000) return;
-    if (!cin_log) { char p[1100]; cfg_path(p, sizeof p, "native_camcut.txt"); cin_log = fopen(p, "w"); }
-    if (!cin_log) return;
-    fprintf(cin_log, "%9.2f s  %s  (clock %08X, the game's camera like its follow camera: %s, fight %d, paused %d)\n", (double)tb_now() / 60750000.0,
-            what, cin_obj, follows ? "yes" : "no", in_fight, game_paused);
-    fflush(cin_log); lines++;
-}
 static int cam_on_now(void)
 {
     /* Story play: the player's own update runs (pw_last_ask: not a video in the engine). Once on, it stays on through gaps of
@@ -13161,9 +13149,6 @@ void rt_cam_pos(CPUContext *ctx)
         const float line_y = cp > 0.05f ? py - sinf(pitch) / cp * along : py;
         const int follows = along > 2.f && along < 40.f && side < 2.5f && line_y > fy - 2.f && line_y < fy + 10.f;
         const int cin = cin_seen && now - cin_seen < 60750000u / 4;
-        {   static int cin_was = -1; static uint64_t said;     /* TEMP (native_camcut.txt) */
-            if (cin != cin_was) { cin_note(cin ? "cutscene starts: the game's camera" : "cutscene over", follows); cin_was = cin; said = now; }
-            else if (cin && follows && now - said > 60750000u) { cin_note("still in the cutscene (ours would have been on before)", follows); said = now; } }
         if (!follows || cin) { follow_since = 0; scripted = 1; }
         else if (!follow_since) follow_since = now;
         if (scripted && follow_since && now - follow_since > 60750000u / 3) {
@@ -13707,7 +13692,7 @@ void rt_cin_frame(CPUContext *ctx)
     const float x = t * f;
     if (!isfinite(x) || x < 0.f) return;
     ce_frac = x - floorf(x);
-    cin_seen = tb_now(); cin_obj = c;
+    cin_seen = tb_now();
 }
 void rt_cin_elem(CPUContext *ctx)
 {
