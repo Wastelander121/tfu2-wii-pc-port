@@ -1117,6 +1117,7 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x802D3F00: "rt_xml_begin",      # Costumes in the pause menu: a menu screen reads its XML file (r3 the screen, +0x40 its name) ...
              0x8017A030: "rt_xml_alloc",      # ... the room for it (called from 802D3FA8: room for a longer one) ...
              0x8017B320: "rt_xml_read",       # ... reading it (from 802D3FC0: read, then changed - see xml_change)
+             0x801600A0: "rt_spin_drift",     # spinners at full speed: a little drift, so their angles don't repeat (Kamino's fans)
              0x80336870: "rt_cust_lights",    # the Customize screen lights its selected button: ours is dimmed first
              0x80336630: "rt_cust_event",     # the Customize screen (pause menu) takes a button: our Costumes button opens the costume screen
              0x802E3570: "rt_cos_back",       # the costume screen closed: back to the Customize screen when it came from there
@@ -1142,7 +1143,7 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
 QTE_SIGN = ((0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
-            (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
+            (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
@@ -1557,7 +1558,7 @@ void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
 void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
 void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx);   /* Costumes in the pause menu */
-void rt_cust_lights(CPUContext *ctx); int rt_cust_event(CPUContext *ctx); int rt_cos_back(CPUContext *ctx); void rt_cos_set(CPUContext *ctx);
+void rt_spin_drift(CPUContext *ctx); void rt_cust_lights(CPUContext *ctx); int rt_cust_event(CPUContext *ctx); int rt_cos_back(CPUContext *ctx); void rt_cos_set(CPUContext *ctx);
 int rt_nat_mod2u(CPUContext *ctx); int rt_nat_div2u(CPUContext *ctx); int rt_nat_stricmp(CPUContext *ctx); int rt_nat_namehash(CPUContext *ctx);   /* game helpers in PC code */
 void rt_cin_frame(CPUContext *ctx);                             /* in-engine cutscenes above 30 a second: how far into the frame */
 void rt_cin_elem(CPUContext *ctx);                              /* ... each element placed: smoothed between its frames */
@@ -13387,6 +13388,24 @@ static uint32_t cos_call(CPUContext *ctx, uint32_t fn, uint32_t r3, uint32_t r4,
 /* 80336870 (the Customize screen's, whenever its choice moves): its two buttons dimmed by name (+0x130, +0x134), then the
    chosen one (+0x128) lit - each through the button's +0x40 (this, lit). Ours isn't one of the two, so it stayed lit: it is
    dimmed here first, and lit again by the game when it is the chosen one. */
+/* 801600A0, a spinner's turning (fans and the like): its angle (+0x288, radians) goes on by rpm (+0x240) x 2pi/60 x the
+   step (f1), at full speed in state 2 (+0x244). Level 1's fans (Kamino1_1, stopFan1AtZero / stopFan2AtZero) stop only once
+   the script sees the blade between 1.8 and 2.0: at 60 a second the game's steps go 17, 17, 16 ms - exactly 1/60 s - so
+   a 180 rpm blade is on the same 20 angles every turn (1.71 and 2.04 either side), never in between, and the fan never
+   stopped (native_fanlog.txt). A little drift, 0.37 a second (2% of that fan's speed), moves those angles by less than
+   the window each turn, so one lands in it within a few turns, at any frame rate. */
+void rt_spin_drift(CPUContext *ctx)
+{
+    const uint32_t o = ctx->r[3];
+    if (!nat_str(o) || MEM_READ32(o + 0x244u) != 2u) return;
+    const uint32_t rw = MEM_READ32(o + 0x240u), aw = MEM_READ32(o + 0x288u);
+    float rpm, ang; memcpy(&rpm, &rw, 4); memcpy(&ang, &aw, 4);
+    const double dt = ctx->f[1];
+    if (!isfinite(rpm) || !isfinite(ang) || rpm == 0.f || !(dt > 0.0 && dt < 0.1)) return;
+    ang += (float)(dt * 0.37) * (rpm > 0.f ? 1.f : -1.f);
+    uint32_t nw; memcpy(&nw, &ang, 4);
+    MEM_WRITE32(o + 0x288u, nw);                           /* (the game wraps it right after its own step) */
+}
 void rt_cust_lights(CPUContext *ctx)
 {
     const uint32_t self = ctx->r[3];
