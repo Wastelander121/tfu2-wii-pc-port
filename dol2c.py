@@ -3458,6 +3458,23 @@ static unsigned long long gx_fifo_bytes;
 static void rt_stop(const char *fmt, ...);
 static __thread int g_snap;                              /* 1: write the report but keep the game running */
 static __thread const char *thr_name = "the game's own code";   /* for the crash report */
+/* the threads the F3 overlay measures (its Threads line): each signs itself in, once, with what it does */
+enum { THR_GAME, THR_CHIP, THR_SOUND, THR_DRAW, THR_UNPACK };
+#define THR_MAX 32
+static void *thr_h[THR_MAX];
+static unsigned char thr_kind[THR_MAX];
+static volatile int thr_n;
+__declspec(dllimport) void *__stdcall OpenThread(unsigned long what, int inherit, unsigned long id);
+__declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
+static void thr_sign_in(int kind)
+{
+    void *h = OpenThread(0x0800u, 0, GetCurrentThreadId());   /* THREAD_QUERY_LIMITED_INFORMATION: its times */
+    if (!h) return;
+    const int i = __atomic_fetch_add(&thr_n, 1, __ATOMIC_SEQ_CST);
+    if (i >= THR_MAX) return;
+    thr_kind[i] = (unsigned char)kind;
+    __atomic_store_n(&thr_h[i], h, __ATOMIC_RELEASE);
+}
 static char g_update_path[1100];                         /* the launcher's update folder: a newer translator waits there */
 static time_t g_started;
 /* Stuck on a screen with nobody playing: a fresh start gets further than waiting, because the dead
@@ -6518,7 +6535,7 @@ static int pd_unit(void)                                  /* one row of 8 x 8 pi
 static unsigned long __stdcall pd_thread(void *arg)
 {
     (void)arg;
-    thr_name = "texture unpacking";
+    thr_name = "texture unpacking"; thr_sign_in(THR_UNPACK);
     for (;;) { WaitForSingleObject(pd_bell, 0xFFFFFFFFu); while (pd_unit()) {} }
     return 0;
 }
@@ -6645,7 +6662,7 @@ static void gx_start(int i)                               /* all helpers: draw t
 }
 static unsigned long __stdcall gx_worker(void *arg)
 {
-    thr_name = "a drawing helper";
+    thr_name = "a drawing helper"; thr_sign_in(THR_DRAW);
     SetThreadPriority(GetCurrentThread(), -1);            /* the game and its sound come first */
     gx_band_id = (int)(intptr_t)arg;
     gx_band_n = gx_nw;
@@ -7699,7 +7716,7 @@ __declspec(dllimport) void *__stdcall OpenThread(unsigned long what, int inherit
 __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
 static unsigned long __stdcall chip_thread(void *arg)
 {
-    thr_name = "the graphics chip";
+    thr_name = "the graphics chip"; thr_sign_in(THR_CHIP);
     { uint64_t hi; __asm__ volatile("movq %%gs:8, %0" : "=r"(hi)); frz_chip_hi = hi; frz_chip = OpenThread(0x4A, 0, GetCurrentThreadId()); }
     (void)arg;
     SetThreadPriority(GetCurrentThread(), 1);             /* before the drawing helpers: they wait for its work */
@@ -10899,6 +10916,8 @@ static int stats_want = -1;                               /* 1 the frame rate, 2
 static volatile int stats_fps10 = -1, stats_cpu = -1, stats_cpu_game = -1, stats_gpu = -1, stats_gpu_game = -1;
 static volatile int stats_ft100 = -1, stats_ft_worst100 = -1;   /* the time between pictures, ms x 100: on average, the longest */
 static volatile int stats_core = -1, stats_cores = 0;     /* the busiest CPU core's use, %, and how many cores */
+static volatile unsigned char stats_core_pct[256];       /* each core's use, %, in Windows' order (group, then number) */
+static volatile int stats_thr_pct[THR_MAX];              /* each signed-in thread's use over the last second: % of one core (-1: none yet) */
 static volatile int stats_ram_mb = -1, stats_sys_mb = -1, stats_sys_all_mb = -1;   /* the game's memory, the PC's in use and in all */
 static volatile int stats_vram_mb = -1, stats_vram_game_mb = -1;   /* graphics memory in use: all, the game's */
 static uint64_t stats_ft_last, stats_ft_max;              /* (gx_note_picture) */
@@ -10943,7 +10962,6 @@ static unsigned long __stdcall stats_thread(void *arg)
     void *query = NULL, *gpu = NULL, *cores = NULL, *vram = NULL, *vram_proc = NULL;
     if (q_open && q_add && q_collect && q_array && q_open(NULL, 0, &query) == 0) {
         if (q_add(query, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpu) != 0) gpu = NULL;
-        if (q_add(query, "\\Processor(*)\\% Processor Time", 0, &cores) != 0) cores = NULL;
         if (q_add(query, "\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &vram) != 0) vram = NULL;
         if (q_add(query, "\\GPU Process Memory(*)\\Dedicated Usage", 0, &vram_proc) != 0) vram_proc = NULL;
         q_collect(query);
@@ -10953,6 +10971,11 @@ static unsigned long __stdcall stats_thread(void *arg)
     typedef struct { unsigned long len, load; uint64_t total, avail, tp, ap, tv, av, ave; } StatsMem;
     int (__stdcall *pmc)(void *, StatsPmc *, unsigned long) = (int (__stdcall *)(void *, StatsPmc *, unsigned long))GetProcAddress(k, "K32GetProcessMemoryInfo");
     int (__stdcall *gmem)(StatsMem *) = (int (__stdcall *)(StatsMem *))GetProcAddress(k, "GlobalMemoryStatusEx");
+    int (__stdcall *thrtimes)(void *, uint64_t *, uint64_t *, uint64_t *, uint64_t *) =
+        (int (__stdcall *)(void *, uint64_t *, uint64_t *, uint64_t *, uint64_t *))GetProcAddress(k, "GetThreadTimes");
+    static uint64_t thr_last[THR_MAX];
+    static char thr_seen[THR_MAX];
+    for (int i = 0; i < THR_MAX; i++) stats_thr_pct[i] = -1;
     char mine[32];
     snprintf(mine, sizeof mine, "pid_%lu_", pid ? pid() : 0ul);
     int ncpu = 1;
@@ -10968,6 +10991,18 @@ static unsigned long __stdcall stats_thread(void *arg)
         const unsigned long long pics = gx_presents;
         if (t > t0) stats_fps10 = (int)((pics - pics0) * 10000000ull / (t - t0));
         stats_ft100 = pics > pics0 ? (int)((t - t0) / 10ull / (pics - pics0)) : -1;   /* (us / 10: ms x 100) */
+        if (thrtimes && t > t0) {                           /* each thread: its time running (kernel + user, 100 ns) over the time gone by */
+            const int nt = thr_n < THR_MAX ? thr_n : THR_MAX;
+            for (int i = 0; i < nt; i++) {
+                void *h = __atomic_load_n(&thr_h[i], __ATOMIC_ACQUIRE);
+                uint64_t c, e, kt, ut;
+                if (!h || !thrtimes(h, &c, &e, &kt, &ut)) { stats_thr_pct[i] = -1; continue; }
+                const uint64_t run = kt + ut;
+                if (thr_seen[i]) { long long v = (long long)((run - thr_last[i]) * 10ull / (t - t0)); stats_thr_pct[i] = (int)(v > 100 ? 100 : v); }
+                else stats_thr_pct[i] = -1;
+                thr_last[i] = run; thr_seen[i] = 1;
+            }
+        }
         stats_ft_worst100 = (int)(stats_ft_max / 10ull); stats_ft_max = 0;
         if (pmc && me) { StatsPmc m; memset(&m, 0, sizeof m); m.cb = sizeof m; if (pmc(me(), &m, sizeof m)) stats_ram_mb = (int)(m.ws >> 20); }
         if (gmem) { StatsMem m; memset(&m, 0, sizeof m); m.len = sizeof m; if (gmem(&m)) { stats_sys_all_mb = (int)(m.total >> 20); stats_sys_mb = (int)((m.total - m.avail) >> 20); } }
@@ -11012,12 +11047,20 @@ static unsigned long __stdcall stats_thread(void *arg)
                 r = items ? q_array(c, fmt, &size, &n, items) : -1;
             }
             if (r != 0) continue;
-            if (which == 0) {
+            if (which == 0) {                                   /* names: "3", or "0,3" with processor groups; "_Total" left out */
+                static int key[256], pct[256];
                 double top = 0; int cnt = 0;
-                for (unsigned long i = 0; i < n; i++) if (items[i].status == 0 && items[i].name && !strstr(items[i].name, "_Total")) {
-                    cnt++; if (items[i].v > top) top = items[i].v;
+                for (unsigned long i = 0; i < n && cnt < 256; i++) if (items[i].status == 0 && items[i].name && !strstr(items[i].name, "_Total")) {
+                    const char *nm = items[i].name, *comma = strchr(nm, ',');
+                    const int k = comma ? atoi(nm) * 64 + atoi(comma + 1) : atoi(nm);
+                    const double v = items[i].v < 0 ? 0 : items[i].v > 100 ? 100 : items[i].v;
+                    int j = cnt++;                                /* (in order, by the number) */
+                    while (j > 0 && key[j - 1] > k) { key[j] = key[j - 1]; pct[j] = pct[j - 1]; j--; }
+                    key[j] = k; pct[j] = (int)(v + 0.5);
+                    if (v > top) top = v;
                 }
-                if (cnt) { stats_core = top > 100 ? 100 : (int)(top + 0.5); stats_cores = cnt; }
+                for (int i = 0; i < cnt; i++) stats_core_pct[i] = (unsigned char)pct[i];
+                if (cnt) { stats_core = (int)(top + 0.5); stats_cores = cnt; }
             } else {
                 long long sum = 0;                              /* (PDH_FMT_LARGE: the value is a 64-bit number in the same place) */
                 for (unsigned long i = 0; i < n; i++) if (items[i].status == 0 && (which == 1 || (items[i].name && strstr(items[i].name, mine)))) {
@@ -11047,7 +11090,7 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
     static void *dc, *bmp, *bmp0;
     static uint32_t *bits;
     static int bw, bh, for_h;
-    static char was[400];
+    static char was[2200];
     if (!stats_shown || w < 160 || h < 120) return;
     if (!state) {
         void *g = LoadLibraryA("gdi32.dll");
@@ -11060,40 +11103,64 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
     }
     if (state < 0) return;
     const int want = stats_which();
-    char lines[3][128], all[400], part[64];
+    char lines[13][160], all[2200], part[64];
     int nl = 0;
     if (want & 1) {
-        if (stats_fps10 < 0) snprintf(lines[nl++], 128, "FPS  ...");
+        if (stats_fps10 < 0) snprintf(lines[nl++], 160, "FPS  ...");
         else {
-            snprintf(lines[nl], 128, "FPS  %d.%d", stats_fps10 / 10, stats_fps10 % 10);
+            snprintf(lines[nl], 160, "FPS  %d.%d", stats_fps10 / 10, stats_fps10 % 10);
             if (stats_ft100 >= 0) {                       /* the frame time: on average, and the longest this second */
                 snprintf(part, sizeof part, "   %d.%02d ms  (worst %d.%d)", stats_ft100 / 100, stats_ft100 % 100, stats_ft_worst100 / 100, stats_ft_worst100 / 10 % 10);
-                strncat(lines[nl], part, 127 - strlen(lines[nl]));
+                strncat(lines[nl], part, 159 - strlen(lines[nl]));
             }
             nl++;
         }
     }
     if (want & 2) {
-        if (stats_cpu < 0) snprintf(lines[nl++], 128, "CPU  ...");
+        if (stats_cpu < 0) snprintf(lines[nl++], 160, "CPU  ...");
         else {
-            snprintf(lines[nl], 128, "CPU  %d%%  (game %d%%)", stats_cpu, stats_cpu_game < 0 ? 0 : stats_cpu_game);
-            if (stats_core >= 0) { snprintf(part, sizeof part, "   busiest core %d%% of %d", stats_core, stats_cores); strncat(lines[nl], part, 127 - strlen(lines[nl])); }
-            if (stats_ram_mb >= 0) { snprintf(part, sizeof part, "   RAM %d.%d GB", stats_ram_mb / 1024, stats_ram_mb % 1024 * 10 / 1024); strncat(lines[nl], part, 127 - strlen(lines[nl])); }
-            if (stats_sys_mb >= 0) { snprintf(part, sizeof part, "  (PC %d.%d / %d.%d GB)", stats_sys_mb / 1024, stats_sys_mb % 1024 * 10 / 1024, stats_sys_all_mb / 1024, stats_sys_all_mb % 1024 * 10 / 1024); strncat(lines[nl], part, 127 - strlen(lines[nl])); }
+            snprintf(lines[nl++], 160, "CPU  %d%%  (game %d%%)", stats_cpu, stats_cpu_game < 0 ? 0 : stats_cpu_game);
+            /* the game's own threads: each one's use of a core over the last second (100: that thread is all a core can
+               do - the bottleneck). Drawing and unpacking helpers: each group's average, its busiest, and how many. */
+            static const char *const kname[5] = {"game", "chip", "sound", "draw", "unpack"};
+            const int nt = thr_n < THR_MAX ? thr_n : THR_MAX;
+            int any = 0;
+            snprintf(lines[nl], 160, "Threads");
+            for (int k = 0; k < 5; k++) {
+                int v[THR_MAX], m = 0;
+                for (int i2 = 0; i2 < nt; i2++) if (thr_kind[i2] == k && thr_h[i2] && stats_thr_pct[i2] >= 0) v[m++] = stats_thr_pct[i2];
+                if (!m) continue;
+                for (int a2 = 0; a2 < m; a2++) for (int b2 = a2 + 1; b2 < m; b2++) if (v[b2] > v[a2]) { const int t2 = v[a2]; v[a2] = v[b2]; v[b2] = t2; }
+                if (k < THR_DRAW) snprintf(part, sizeof part, "  %s %d", kname[k], v[0]);   /* one each: its own figure */
+                else {                                    /* the helpers: their average, the busiest, how many */
+                    int sum = 0;
+                    for (int i2 = 0; i2 < m; i2++) sum += v[i2];
+                    snprintf(part, sizeof part, "  %s %d (max %d, %d)", kname[k], (sum + m / 2) / m, v[0], m);
+                }
+                strncat(lines[nl], part, 159 - strlen(lines[nl]));
+                any = 1;
+            }
+            if (any) nl++;
+        }
+        if (stats_ram_mb >= 0 || stats_sys_mb >= 0) {     /* memory: the game's, then the PC's in use / in all */
+            snprintf(lines[nl], 160, "RAM  %d.%d GB", stats_ram_mb < 0 ? 0 : stats_ram_mb / 1024, stats_ram_mb < 0 ? 0 : stats_ram_mb % 1024 * 10 / 1024);
+            if (stats_sys_mb >= 0) { snprintf(part, sizeof part, "  (PC %d.%d / %d.%d GB)", stats_sys_mb / 1024, stats_sys_mb % 1024 * 10 / 1024, stats_sys_all_mb / 1024, stats_sys_all_mb % 1024 * 10 / 1024); strncat(lines[nl], part, 159 - strlen(lines[nl])); }
             nl++;
         }
     }
     if (want & 4) {
-        if (stats_gpu < 0) snprintf(lines[nl++], 128, "GPU  ...");
+        if (stats_gpu < 0) snprintf(lines[nl++], 160, "GPU  ...");
         else {
-            snprintf(lines[nl], 128, "GPU  %d%%  (game %d%%)", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game);
-            if (stats_vram_mb >= 0) { snprintf(part, sizeof part, "   VRAM %d.%d GB  (game %d.%d GB)", stats_vram_mb / 1024, stats_vram_mb % 1024 * 10 / 1024,
-                                              stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb / 1024, stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb % 1024 * 10 / 1024); strncat(lines[nl], part, 127 - strlen(lines[nl])); }
+            snprintf(lines[nl], 160, "GPU  %d%%  (game %d%%)", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game);
             nl++;
         }
+        if (stats_vram_mb >= 0)                           /* graphics memory: all in use, the game's */
+            snprintf(lines[nl++], 160, "VRAM %d.%d GB  (game %d.%d GB)", stats_vram_mb / 1024, stats_vram_mb % 1024 * 10 / 1024,
+                     stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb / 1024, stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb % 1024 * 10 / 1024);
     }
     if (!nl) return;
-    snprintf(all, sizeof all, "%s|%s|%s", lines[0], nl > 1 ? lines[1] : "", nl > 2 ? lines[2] : "");
+    all[0] = 0;
+    for (int i = 0; i < nl; i++) { strncat(all, lines[i], sizeof all - 2 - strlen(all)); strncat(all, "|", sizeof all - 1 - strlen(all)); }
     if (strcmp(all, was) || for_h != h || !bits) {         /* paint the text again: white on black, smoothed */
         snprintf(was, sizeof was, "%s", all); for_h = h;
         const int fs = h / 36 < 12 ? 12 : h / 36, pad = fs / 2, lh = fs * 5 / 4;
@@ -16758,7 +16825,7 @@ static void aud_hand_out(void)
 }
 static unsigned long __stdcall aud_thread(void *arg)
 {
-    thr_name = "the sound";
+    thr_name = "the sound"; thr_sign_in(THR_SOUND);
     void *bell = CreateEventA(NULL, 0, 0, NULL);
     SetThreadPriority(GetCurrentThread(), 15);            /* it has next to nothing to do, but that at once */
     aud_bell = bell;
@@ -18820,6 +18887,7 @@ int main(int argc, char **argv)
     g_ctx = &ctx;
     ctx.msr = 0x00002030u;      /* floating point on, memory mapping on */
     ctx.r[1] = 0x816FFFF0u;     /* a stack until the game sets its own */
+    thr_sign_in(THR_GAME);
     printf("Running the game's code from %08X (Ctrl+C stops and writes the report)\n\n", g_entry_point);
     call_indirect(&ctx, g_entry_point);
     rt_stop("the game's start function returned, which a real game never does");
