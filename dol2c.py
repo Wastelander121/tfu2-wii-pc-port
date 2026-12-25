@@ -2656,20 +2656,31 @@ static const char hlsl_draw[] =
 "int4 i4(int k, int4 a[4]) { return k == 0 ? a[0] : k == 1 ? a[1] : k == 2 ? a[2] : a[3]; }\n"
 "int ic(int n) { int4 c = n < 4 ? icmd[0] : n < 8 ? icmd[1] : n < 12 ? icmd[2] : icmd[3]; return cpk(c, n & 3); }\n"
 "struct PO { float4 c:SV_Target0; float4 a:SV_Target1; };\n"
+/* ONE: the same program for one colour stage without indirect textures (most of what is drawn: smoke, sparks, glows),
+   with only the one texture place that stage reads worked out (a QTE's sparks covered the screen 60 to 220 times) */
+/* SPEC: made for one set-up (see spec_get): its stages and tests are fixed numbers, so the card's compiler drops all the rest */
+"#if defined(SPEC)\n#define NST NSTC\n#define INDON 0\n#define SPA(n) spa[n]\n#define LOOPA [unroll]\n"
+"#elif defined(ONE)\n#define NST 1\n#define INDON 0\n#define SPA(n) st[(n) * 2]\n#define LOOPA [loop]\n#define MY m0.y\n#define MZ m0.z\n#define MW m0.w\n#define IZ ind.z\n"
+"#else\n#define NST m0.x\n#define INDON ind.x\n#define SPA(n) st[(n) * 2]\n#define LOOPA [loop]\n#define MY m0.y\n#define MZ m0.z\n#define MW m0.w\n#define IZ ind.z\n#endif\n"
 "PO ps(VO i) {\n"
 " float3 q[8] = { i.t0, i.t1, i.t2, i.t3, i.t4, i.t5, i.t6, i.t7 }; float2 uv[8], du[8], dv[8]; int n;\n"
+"#if defined(ONE) && !defined(SPEC)\n"
+" { int k = (st[0].w >> 4) & 7; float3 c = k == 0 ? q[0] : k == 1 ? q[1] : k == 2 ? q[2] : k == 3 ? q[3] : k == 4 ? q[4] : k == 5 ? q[5] : k == 6 ? q[6] : q[7];\n"
+"   float z = c.z == 0 ? 1 : c.z; float2 u = c.xy / z, a = ddx(u), b = ddy(u); [unroll] for (n = 0; n < 8; n++) { uv[n] = u; du[n] = a; dv[n] = b; } }\n"
+"#else\n"
 " [unroll] for (n = 0; n < 8; n++) { float z = q[n].z == 0 ? 1 : q[n].z; uv[n] = q[n].xy / z; du[n] = ddx(uv[n]); dv[n] = ddy(uv[n]); }\n"
+"#endif\n"
 " int4 ras[2] = { int4(floor(saturate(i.c0) * 255.0 + 0.5)), int4(floor(saturate(i.c1) * 255.0 + 0.5)) };\n"
 " int4 P0 = reg[0], P1 = reg[1], P2 = reg[2], P3 = reg[3], TX = 255, RS = 0, KO = 0;\n"
 " int2 ib[8]; int4 itx[4]; int its = 0, itt = 0;\n"
-" [branch] if (ind.x) {\n"
+" [branch] if (INDON) {\n"
 "  [unroll] for (n = 0; n < 8; n++) ib[n] = int2(floor(clamp(uv[n] * float2(su[n].xy) * 128.0, -1.0e9, 1.0e9)));\n"
 "  [unroll] for (n = 0; n < 4; n++) { itx[n] = 0; [branch] if (n < ind.y) { int4 r = iref[n]; int2 bb = i8(r.y, ib); itx[n] = ld(r.x, int2(bb.x >> r.z, bb.y >> r.w) >> 7); } }\n"
 " } else { [unroll] for (n = 0; n < 8; n++) ib[n] = 0; [unroll] for (n = 0; n < 4; n++) itx[n] = 0; }\n"
-" [loop] for (n = 0; n < m0.x; n++) {\n"
-"  int4 A = st[n * 2]; int w = A.w, o = A.z;\n"
+" LOOPA for (n = 0; n < NST; n++) {\n"
+"  int4 A = SPA(n); int w = A.w, o = A.z;\n"
 "  TX = 255; RS = 0; KO = st[n * 2 + 1];\n"
-"  [branch] if (ind.x) { int cmd = ic(n), fm = (cmd >> 2) & 3, mid = (cmd >> 9) & 15, kp = fm == 0 ? 255 : fm == 1 ? 31 : fm == 2 ? 15 : 7, bi = fm == 0 ? -128 : 1;\n"
+"  [branch] if (INDON) { int cmd = ic(n), fm = (cmd >> 2) & 3, mid = (cmd >> 9) & 15, kp = fm == 0 ? 255 : fm == 1 ? 31 : fm == 2 ? 15 : 7, bi = fm == 0 ? -128 : 1;\n"
 "   int4 im = i4(cmd & 3, itx); int3 ic = int3(im.a & kp, im.b & kp, im.g & kp) + int3((cmd >> 4) & 1, (cmd >> 5) & 1, (cmd >> 6) & 1) * bi;\n"
 "   int2 cb = i8((w >> 4) & 7, ib), dd = int2(0, 0);\n"
 "   [branch] if (mid & 3) { int4 M0 = imtx[((mid & 3) - 1) * 2], M1 = imtx[((mid & 3) - 1) * 2 + 1]; int sh = 0;\n"
@@ -2679,7 +2690,7 @@ static const char hlsl_draw[] =
 "   int2 wr = int2(iwrap(cb.x, (cmd >> 13) & 7), iwrap(cb.y, (cmd >> 16) & 7));\n"
 "   if ((cmd >> 20) & 1) { its += wr.x; itt += wr.y; } else { its = wr.x; itt = wr.y; } its += dd.x; itt += dd.y; }\n"
 "  [branch] if (w & 1) { int m = (w >> 1) & 7, k = (w >> 4) & 7; float2 u = f8(k, uv), a = f8(k, du), b = f8(k, dv);\n"
-"   if (ind.x) { float2 sz = float2(tsz[m].xy), rr = float2(su[k].xy) / sz; u = float2(its, itt) / 128.0 / sz; a *= rr; b *= rr; }\n"
+"   if (INDON) { float2 sz = float2(tsz[m].xy), rr = float2(su[k].xy) / sz; u = float2(its, itt) / 128.0 / sz; a *= rr; b *= rr; }\n"
 "   TX = pick(int4(round(tx(m, u, a, b) * 255.0)), w >> 17); }\n"
 "  int ch = (w >> 7) & 3; if (ch < 2) RS = pick((ch & 1) ? ras[1] : ras[0], w >> 9);\n"
 "  int4 ca = sv(A.x & 15, P0, P1, P2, P3, TX, RS, KO), cb = sv((A.x >> 4) & 15, P0, P1, P2, P3, TX, RS, KO);\n"
@@ -2702,8 +2713,10 @@ static const char hlsl_draw[] =
 "  P0 = int4(cdst == 0 ? r.rgb : P0.rgb, adst == 0 ? ra : P0.a); P1 = int4(cdst == 1 ? r.rgb : P1.rgb, adst == 1 ? ra : P1.a);\n"
 "  P2 = int4(cdst == 2 ? r.rgb : P2.rgb, adst == 2 ? ra : P2.a); P3 = int4(cdst == 3 ? r.rgb : P3.rgb, adst == 3 ? ra : P3.a);\n"
 " }\n"
-" int4 e = clamp(P0, 0, 255); bool p0 = cmpf(e.a, m1.x, m0.z), p1 = cmpf(e.a, m1.y, m0.w);\n"
-" bool ok = m0.y == 0 ? p0 && p1 : m0.y == 1 ? p0 || p1 : m0.y == 2 ? p0 != p1 : p0 == p1; if (!ok) discard;\n"
+" int4 e = clamp(P0, 0, 255); bool p0 = cmpf(e.a, m1.x, MZ), p1 = cmpf(e.a, m1.y, MW);\n"
+" bool ok = MY == 0 ? p0 && p1 : MY == 1 ? p0 || p1 : MY == 2 ? p0 != p1 : p0 == p1; if (!ok) discard;\n"
+/* ind.z: blending where a pixel with nothing in it changes nothing (1: alpha 0; 2: also no colour): it is not written at all */
+" int oa = m1.z >= 0 ? m1.z : e.a; if (IZ != 0 && oa == 0 && (IZ == 1 || all(e.rgb == 0))) discard;\n"
 " PO o2; o2.c = float4(e.rgb, m1.z >= 0 ? m1.z : e.a) / 255.0; o2.a = (e.a / 255.0).xxxx; return o2; }\n";
 static const char hlsl_rest[] =
 /* k0: x0 y0 (inner pixels), scale, half; k1: filter x3, kind of source; k2: format, brightness, W, H; k3: gamma, or a colour, or a part of the picture */
@@ -2796,7 +2809,8 @@ static ID3D11RenderTargetView *ec_r;
 static ID3D11ShaderResourceView *ec_v, *ez_v;
 static ID3D11DepthStencilView *ez_d;
 static ID3D11VertexShader *vs_draw, *vs_quad;
-static ID3D11PixelShader *ps_draw, *ps_fill, *ps_copy, *ps_show;
+static pD3DCompile sp_comp;                               /* (see spec_get) */
+static ID3D11PixelShader *ps_draw, *ps_one, *ps_fill, *ps_copy, *ps_show;   /* ps_one: ps_draw for one stage without indirect textures */
 static ID3D11InputLayout *layout;
 static ID3D11Buffer *cb_draw, *cb_rest, *vb, *ib;
 static size_t vb_n, ib_n;
@@ -2996,6 +3010,18 @@ int gpu_start(int scale, char *note, size_t n)
 #undef P
 #undef N
     ID3D10Blob_Release(v1); ID3D10Blob_Release(p1); ID3D10Blob_Release(v2); ID3D10Blob_Release(p2); ID3D10Blob_Release(p3); ID3D10Blob_Release(p4);
+    if (!getenv("TFU2_NO_SPEC")) sp_comp = comp;           /* (TFU2_NO_SPEC=1: only the general programs, to compare) */
+    {                                                     /* (without it every draw takes ps_draw) */
+        static const char one[] = "#define ONE 1\n";
+        char *src = malloc(sizeof one + sizeof hlsl_draw);
+        if (src) {
+            memcpy(src, one, sizeof one - 1); memcpy(src + sizeof one - 1, hlsl_draw, sizeof hlsl_draw);
+            char why[400];
+            ID3DBlob *b = build(comp, src, "ps", "ps_5_0", why, sizeof why);
+            if (b) { if (FAILED(ID3D11Device_CreatePixelShader(D, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &ps_one))) ps_one = NULL; ID3D10Blob_Release(b); }
+            free(src);
+        }
+    }
     if (!make_tex(EW * S, EH * S, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &ec) ||
         !make_tex(EW * S, EH * S, 1, DXGI_FORMAT_R24G8_TYPELESS, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, &ez)) return 0;
     D3D11_DEPTH_STENCIL_VIEW_DESC zd;
@@ -3093,7 +3119,68 @@ static void view(int w, int h)
     D3D11_VIEWPORT v = {0, 0, (float)w, (float)h, 0, 1};
     ID3D11DeviceContext_RSSetViewports(X, 1, &v);
 }
+/* Programs made for one set-up each (as Dolphin does): the draw program reads the stages from numbers it is given,
+   which costs the card a lot where effects cover the screen many times over. A helper thread builds one for each
+   set-up it sees (stages, alpha test), and until it is there, the general program draws. */
+#define SP_N 4096
+#define SP_K 70
+typedef struct { int32_t k[SP_K]; int nk; volatile LONG state; ID3DBlob *blob; ID3D11PixelShader *ps; } Spec;   /* state: 1 waiting, 2 built, 3 ready, 4 failed */
+static Spec sp_tab[SP_N];
+static int sp_q[SP_N]; static volatile LONG sp_qw, sp_qr;
+static HANDLE sp_wake, sp_thr;
+static DWORD WINAPI sp_worker(LPVOID u)
+{
+    (void)u;
+    static char src[sizeof hlsl_draw + 4096];
+    for (;;) {
+        if (sp_qr == sp_qw) { WaitForSingleObject(sp_wake, 200); continue; }
+        Spec *e = &sp_tab[sp_q[sp_qr % SP_N]];
+        const int32_t *k = e->k;
+        const int nst = k[0];
+        int at = snprintf(src, 4096, "#define SPEC 1\n#define NSTC %d\n#define MY %d\n#define MZ %d\n#define MW %d\n#define IZ %d\nstatic const int4 spa[%d] = {",
+                          nst, k[1], k[2], k[3], k[4], nst);
+        for (int n = 0; n < nst; n++) at += snprintf(src + at, 4096 - at, "%sint4(%d, %d, %d, %d)", n ? ", " : "", k[5 + 4 * n], k[6 + 4 * n], k[7 + 4 * n], k[8 + 4 * n]);
+        at += snprintf(src + at, 4096 - at, "};\n");
+        memcpy(src + at, hlsl_draw, sizeof hlsl_draw);
+        ID3DBlob *b = NULL, *er = NULL;
+        if (!FAILED(sp_comp(src, strlen(src), NULL, NULL, NULL, "ps", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &er)) && b) { e->blob = b; InterlockedExchange(&e->state, 2); }
+        else InterlockedExchange(&e->state, 4);
+        if (er) ID3D10Blob_Release(er);
+        InterlockedIncrement(&sp_qr);
+    }
+    return 0;
+}
+static ID3D11PixelShader *spec_get(const GpuDraw *d)       /* this set-up's own program, if there is one by now */
+{
+    if (!sp_comp || d->ind[0] || d->m0[0] < 1 || d->m0[0] > 16) return NULL;
+    int32_t k[SP_K]; int nk = 0;
+    k[nk++] = d->m0[0]; k[nk++] = d->m0[1]; k[nk++] = d->m0[2]; k[nk++] = d->m0[3]; k[nk++] = d->ind[2];
+    for (int n = 0; n < d->m0[0]; n++) for (int j = 0; j < 4; j++) k[nk++] = d->st[n * 2][j];
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < nk; i++) { h ^= (uint32_t)k[i]; h *= 16777619u; }
+    for (int t = 0; t < 32; t++) {
+        Spec *e = &sp_tab[(h + (uint32_t)t) % SP_N];
+        if (!e->state) {                                  /* new: to the helper thread */
+            if (sp_qw - sp_qr >= SP_N - 1) return NULL;
+            if (!sp_thr) { sp_wake = CreateEventA(NULL, FALSE, FALSE, NULL); sp_thr = CreateThread(NULL, 0, sp_worker, NULL, 0, NULL); if (sp_thr) SetThreadPriority(sp_thr, THREAD_PRIORITY_BELOW_NORMAL); }
+            memcpy(e->k, k, (size_t)nk * sizeof *k); e->nk = nk; e->state = 1;
+            sp_q[sp_qw % SP_N] = (int)((h + (uint32_t)t) % SP_N);
+            InterlockedIncrement(&sp_qw);
+            if (sp_wake) SetEvent(sp_wake);
+            return NULL;
+        }
+        if (e->nk != nk || memcmp(e->k, k, (size_t)nk * sizeof *k)) continue;
+        if (e->state == 2) {
+            if (FAILED(ID3D11Device_CreatePixelShader(D, ID3D10Blob_GetBufferPointer(e->blob), ID3D10Blob_GetBufferSize(e->blob), NULL, &e->ps))) e->ps = NULL;
+            ID3D10Blob_Release(e->blob); e->blob = NULL;
+            e->state = e->ps ? 3 : 4;
+        }
+        return e->state == 3 ? e->ps : NULL;
+    }
+    return NULL;
+}
 static int quad_on;                                       /* the card is set up for a clear, copy or show, not for the game's triangles */
+static int quad_was = 1;                                  /* to_draw set ps_draw: gpu_state sets its pixel program again */
 static void to_draw(void)
 {
     ms_dirty = 1;
@@ -3109,7 +3196,7 @@ static void to_draw(void)
     if (vb) ID3D11DeviceContext_IASetVertexBuffers(X, 0, 1, &vb, &stride, &off);
     if (ib) ID3D11DeviceContext_IASetIndexBuffer(X, ib, DXGI_FORMAT_R32_UINT, 0);
     ID3D11DeviceContext_VSSetShader(X, vs_draw, NULL, 0);
-    ID3D11DeviceContext_PSSetShader(X, ps_draw, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(X, ps_draw, NULL, 0); quad_was = 1;
     ID3D11DeviceContext_VSSetConstantBuffers(X, 0, 1, &cb_draw);
     ID3D11DeviceContext_PSSetConstantBuffers(X, 0, 1, &cb_draw);
     ID3D11DeviceContext_RSSetState(X, rast_box);
@@ -3210,6 +3297,12 @@ void gpu_ready(void)
 void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const int *box)
 {
     to_draw();
+    {
+        static ID3D11PixelShader *now;
+        ID3D11PixelShader *want = spec_get(d);
+        if (!want) want = ps_one && d->m0[0] == 1 && !d->ind[0] ? ps_one : ps_draw;
+        if (want != now || quad_was) { ID3D11DeviceContext_PSSetShader(X, want, NULL, 0); now = want; quad_was = 0; }
+    }
     fill(cb_draw, d, sizeof *d);
     ID3D11ShaderResourceView *v[8];
     ID3D11SamplerState *s[8];
@@ -6484,6 +6577,10 @@ static void gpu_apply(const GxState *g)                   /* a recorded set-up, 
             d.tsz[t][2] = g->tex[t].ws; d.tsz[t][3] = g->tex[t].wt;
         }
     }
+    /* a pixel that blending leaves as it was (alpha 0 with source-alpha blending, or nothing at all when adding) is not
+       drawn: the same picture, much less for the card where sparks and smoke pile up (no depth written, no fixed alpha) */
+    if (g->blend == 1 && !g->bsub && g->const_alpha < 0 && !(g->zon && g->zupd))
+        d.ind[2] = g->sfac == 4 && (g->dfac == 1 || g->dfac == 5) ? 1 : g->sfac == 1 && g->dfac == 1 ? 2 : 0;
     int box[4] = {g->x0, g->y0, g->x1, g->y1};
     gpu_state(&d, tx, g->blend | (g->blend && g->bsub) << 1 | g->cupd << 2 | g->aupd << 3 | g->dst_alpha << 4 | (g->const_alpha >= 0) << 5 | g->sfac << 6 | g->dfac << 9,
               g->zon | g->zfunc << 1 | g->zupd << 4, box);
