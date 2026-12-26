@@ -185,9 +185,13 @@ static int og_ogpu(void) { return !ov_gpu; }             static void os_ogpu(int
 static int og_auto(void) { return !autopress_sel; }      static void os_auto(int v) { autopress_sel = !v; write_autopress(autopress_sel); }
 /* TFU2, for finding faults: the processor cuts and turns away 3D triangles as before (TFU2_CPU_CUT), and the chip's
    thread works out every point alone (TFU2_ONE_DECODE) - both in native_menu.txt */
-static int cpucut_sel, onedec_sel;
+static int cpucut_sel, onedec_sel, cpulight_sel, nopose_sel, noshader_sel, nocin_sel;   /* nocin_sel: cutscene objects not smoothed (TFU2_NO_CINELEM) */   /* noshader_sel: the graphics card's general program for everything (TFU2_NO_SPEC, TFU2_NO_FASTPS) */   /* nopose_sel: characters' animation not smoothed (TFU2_NO_POSE) */           /* cpulight_sel: the processor lights every point (TFU2_CPU_LIGHT) */
 static int og_cut(void) { return cpucut_sel; }           static void os_cut(int v) { cpucut_sel = v; save_menu(); }
 static int og_dec(void) { return onedec_sel; }           static void os_dec(int v) { onedec_sel = v; save_menu(); }
+static int og_lit(void) { return cpulight_sel; }         static void os_lit(int v) { cpulight_sel = v; save_menu(); }
+static int og_pose(void) { return nopose_sel; }          static void os_pose(int v) { nopose_sel = v; save_menu(); }
+static int og_shd(void) { return noshader_sel; }         static void os_shd(int v) { noshader_sel = v; save_menu(); }
+static int og_cin(void) { return nocin_sel; }            static void os_cin(int v) { nocin_sel = v; save_menu(); }
 /* tab: 1 General, 2 Graphics, 3 Debug, 4 Experimental (stab + 1); only: one game (0: both); the lists' order is the order on the page */
 static const struct { int tab, only; const wchar_t *label; int n; const wchar_t *ch[6]; int (*get)(void); void (*set)(int); } opts[] = {
     {1, LSD, L"Everything unlocked", 2, {L"On", L"Off"}, og_unlock, os_unlock},
@@ -213,6 +217,10 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {3, TFU, L"Auto press  (testing)", 2, {L"On", L"Off"}, og_auto, os_auto},
     {3, TFU, L"3D triangles cut and culled by", 2, {L"Graphics card", L"CPU (old way)"}, og_cut, os_cut},
     {3, TFU, L"Vertex helper threads", 2, {L"On", L"Off"}, og_dec, os_dec},
+    {3, TFU, L"Lighting worked out by", 2, {L"Graphics card", L"CPU (old way)"}, og_lit, os_lit},
+    {3, TFU, L"Character animation smoothing", 2, {L"On", L"Off"}, og_pose, os_pose},
+    {3, TFU, L"Graphics card shader speed-ups", 2, {L"On", L"Off"}, og_shd, os_shd},
+    {3, TFU, L"Cutscene object smoothing", 2, {L"On", L"Off"}, og_cin, os_cin},
 };
 #define OPT_N ((int)(sizeof opts / sizeof opts[0]))
 #define OPT_COLX 370                                     /* the second column, from MX */
@@ -539,8 +547,8 @@ static void write_logos(int skip)
 static void save_menu(void)
 {
     char t[200];
-    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\ncpucut=%d\nonedecode=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h,
-             menu_sel, FPS_OF(fps60_sel), cpucut_sel, onedec_sel);
+    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\ncpucut=%d\nonedecode=%d\ncpulight=%d\nnopose=%d\nnoshader=%d\nnocin=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h,
+             menu_sel, FPS_OF(fps60_sel), cpucut_sel, onedec_sel, cpulight_sel, nopose_sel, noshader_sel, nocin_sel);
     write_text(L"native_menu.txt", t);
 }
 
@@ -590,6 +598,14 @@ static void load_settings(void)
         cpucut_sel = p && p[7] == '1';
         p = strstr(b, "onedecode=");
         onedec_sel = p && p[10] == '1';
+        p = strstr(b, "cpulight=");
+        cpulight_sel = p && p[9] == '1';
+        p = strstr(b, "nopose=");
+        nopose_sel = p && p[7] == '1';
+        p = strstr(b, "noshader=");
+        noshader_sel = p && p[9] == '1';
+        p = strstr(b, "nocin=");
+        nocin_sel = p && p[6] == '1';
         p = strstr(b, "res=");
         int w = 0, h = 0;
         if (p && sscanf(p + 4, "%dx%d", &w, &h) == 2)
@@ -971,6 +987,11 @@ static void game_env(void)                               /* the game reads these
     SetEnvironmentVariableW(L"LSD_FPS", fps60_sel == 3 ? L"240" : fps60_sel == 2 ? L"120" : fps60_sel ? L"60" : L"30");   /* Frame Rate */
     SetEnvironmentVariableW(L"TFU2_CPU_CUT", cpucut_sel ? L"1" : NULL);       /* Debug: the old ways, for finding faults */
     SetEnvironmentVariableW(L"TFU2_ONE_DECODE", onedec_sel ? L"1" : NULL);
+    SetEnvironmentVariableW(L"TFU2_CPU_LIGHT", cpulight_sel ? L"1" : NULL);
+    SetEnvironmentVariableW(L"TFU2_NO_POSE", nopose_sel ? L"1" : NULL);
+    SetEnvironmentVariableW(L"TFU2_NO_SPEC", noshader_sel ? L"1" : NULL);
+    SetEnvironmentVariableW(L"TFU2_NO_FASTPS", noshader_sel ? L"1" : NULL);
+    SetEnvironmentVariableW(L"TFU2_NO_CINELEM", nocin_sel ? L"1" : NULL);
 }
 
 static int start(void)                                   /* 1: the game is on its way */
