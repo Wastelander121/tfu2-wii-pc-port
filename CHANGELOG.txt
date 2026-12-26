@@ -3,9 +3,24 @@
 Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0). Each release raises the last number
 (0.1.1, 0.1.2 ...); the middle one goes up only for a big step (0.2.0).
 
-## Not released yet
+## 0.1.4
 
-Mostly by Wastelander121 (pull request 3).
+Mostly by Wastelander121 (pull requests 3 and 4).
+
+**Multiplayer** (by Wastelander121)
+- Several players on one PC: join with Back + Start together on a controller, or left click + Space on the keyboard and
+  mouse. If duel bots are on, the next player to join takes a bot's place.
+- The mouse works on the multiplayer menu, for characters and maps.
+- Whoever presses first is player 1. While nobody else has joined, keyboard and controller can change over at any time,
+  and a controller that is gone for 2 seconds gives its place up.
+
+**Camera and controls** (by Wastelander121)
+- A new story camera that looks up and down too, and stays clear of walls and floors. The game's own camera can be
+  chosen in the launcher (Settings, Experimental), for the keyboard and mouse and for the controller.
+- Force grip takes the object nearest to the middle of the view, as on the Xbox 360. No aiming with a pointer any more.
+- Keyboard and mouse follow the PC version of the game more closely.
+- The Wii pointer is hidden in play. The launcher can show it again.
+- The game doesn't press buttons by itself any more (a switch on the launcher's Debug page).
 
 **Game**
 - The help bar shows the fight controls in a fight. It could keep showing the menu's buttons there.
@@ -14,9 +29,10 @@ Mostly by Wastelander121 (pull request 3).
 - The health and Force bars no longer show up as a big rectangle. (by Wastelander121)
 
 **Launcher** (all by Wastelander121)
-- Settings has two pages now, General and Graphics.
+- Settings has four pages now: General, Graphics, Debug and Experimental.
+- F3 in the game shows the frame rate and how busy the processor and graphics card are.
 - Render Resolution from 480p to 4K, 16:9 or 4:3. When the processor draws, it only sets the window's size.
-- Frame Rate 60 (experimental). In our test, menus, a story level and duels still ran at 30.
+- Frame Rate 60 (experimental). Some cutscenes and quick-time events still play at 30.
 - The Wii strap screen can be skipped, and so can the launcher window (hold Shift at the start to see it).
 - The game's folder can be chosen.
 - "Help bar: Hide" also switches F1 off.

@@ -39,6 +39,7 @@ The first start builds the game on your PC. That takes about 10 minutes or more.
 ## What you get
 
 - **Controls.** Keyboard and mouse, or an Xbox, PlayStation or Switch controller, with a button for each Force power.
+- **Several players on one PC.** Join a multiplayer match with a second controller, or with the keyboard and mouse.
 - **Duel bots.** Up to three duel bots join your multiplayer matches and pick their own characters.
 - **Characters unlocked.** All eight multiplayer characters are open from the start. Your saves aren't changed.
 - **Working saves and movies.**
@@ -63,6 +64,8 @@ Press **F1** in the game to show or hide the help bar with your buttons.
 | Move / camera | Left / right stick | Left / right stick |
 
 Switch controllers use the buttons in the same places. On the keyboard, move with WASD, strike with the left mouse button and block with the right one. The console window lists every key when the game starts. **F11** switches full screen.
+
+**More players:** whoever presses first is player 1. Others join with **Back + Start** together on a controller, or **left click + Space** on the keyboard and mouse. With duel bots on, a new player takes a bot's place.
 
 ## Something not working?
 
@@ -141,7 +144,7 @@ What's in `tools/`:
 
 ## Credits
 
-- **[Wastelander121](https://github.com/Wastelander121/tfu2-wii-pc-port)**: working saves and movies, the Xbox 360 style controller layout, running new code without a restart, and many of the launcher's settings.
+- **[Wastelander121](https://github.com/Wastelander121/tfu2-wii-pc-port)**: working saves and movies, the Xbox 360 style controller layout, running new code without a restart, several players on one PC, the new camera, and many of the launcher's settings.
 - **[xbenjames](https://github.com/xbenjames/SWBF3-PC)**: the launcher's look, the release layout and the version numbers follow their Star Wars Battlefront III PC port. No code from it is used.
 - **The Dolphin emulator project**: the documentation of the Wii hardware, and `TFU2PC_font_western.bin`, its free stand-in for the Wii system font.
 - **Zig** (the C compiler that builds the game on your PC; the release exe carries it, MIT licence) and **PyInstaller** (which packs the launcher into an exe).

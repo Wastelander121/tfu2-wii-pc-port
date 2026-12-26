@@ -27,6 +27,9 @@ window lists all keys when the game starts. The controller layout is like the Xb
   RT / R2 = grip             LT / L2 = block            LB / L1 = dash               right stick = camera
   LT + X / L2 + Square = saber throw     LT + B / L2 + Circle = repulse     LT + Y / L2 + Triangle = mind trick
 
+MORE PLAYERS: whoever presses first is player 1. Others join with Back + Start together on a controller, or left click +
+Space on the keyboard and mouse. With duel bots on, a new player takes a bot's place.
+
 DUEL BOTS: in multiplayer, Wii Remotes 2 to 4 can be played by the PC. Choose how many (none to 3) in the launcher's
 Settings. They pick random characters; for fixed ones, write names in the character: line of native_bots.txt
 (vader, kota ... one per bot).
@@ -36,7 +39,7 @@ the build), TFU2Native.exe, TFU2PC_saves, native_*.txt (settings and reports; na
 last run). The game files themselves are never changed.
 
 CREDITS: Wastelander121 (github.com/Wastelander121/tfu2-wii-pc-port) made the saves and movies work, and made the Xbox 360
-controller layout and the launcher's logo, help bar and debug menu settings. The launcher window's look (side bar, LAUNCH button, controller hints), the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y
+controller layout, several players on one PC, the new camera and the launcher's logo, help bar and debug menu settings. The launcher window's look (side bar, LAUNCH button, controller hints), the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y
 version numbers follow xbenjames' Star Wars Battlefront III PC port (github.com/xbenjames/SWBF3-PC); no code from it is
 used. Thanks also to the Dolphin emulator project (for TFU2PC_font_western.bin and the Wii hardware notes), Zig (the C compiler the exe carries, MIT licence: ZIG_LICENSE.txt) and PyInstaller.
 
