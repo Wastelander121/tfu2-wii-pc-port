@@ -66,6 +66,8 @@ static int stab;                          /* settings: 0 General, 1 Graphics, 2 
 static int ov_fps = 1, ov_cpu = 1, ov_gpu = 1;   /* Debug: what F3 shows in the game (native_overlay.txt) */
 static int autopress_sel;
 static int ptrhide_sel;                         /* General (TFU2): no Wii Remote pointer in play (native_pointer.txt) */
+static int aa_sel, aniso_sel = 2;                /* Graphics: anti-aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x); anisotropic 4x 8x 16x
+                                                    (native_graphics.txt) */
 static int kbcam_off, padcam_off;                /* Experimental (TFU2): the game's own story camera instead of the port's (native_camera.txt) */
 static int caminv_sel;                          /* General (TFU2): the story camera's up / down inverted (native_camera.txt) */                       /* Debug: the presser that tries buttons by itself (native_autopress.txt) */
 /* Render Resolution: the size the game is drawn in (the graphics card draws in steps of 640 x 480 at least as big,
@@ -155,6 +157,7 @@ static void write_overlay(void);
 static void write_autopress(int on);
 static void write_camera(int inv);
 static void set_shape(int sh);
+static void write_graphics(void);
 
 /* ---- the settings: each a drop-down list (General, Graphics, Experimental, Debug) ---- */
 static int og_unlock(void) { return !unlock_sel; }       static void os_unlock(int v) { unlock_sel = !v; write_unlock(unlock_sel); }
@@ -169,7 +172,10 @@ static int og_gpu(void) { return gpu_sel; }
 static void os_gpu(int v) { gpu_sel = v; gpu_crashed = 0; write_gpu(v == 0 ? "off" : v == 1 ? "intel" : "on"); }
 static int og_full(void) { return full_sel; }            static void os_full(int v) { full_sel = v; save_menu(); }
 static int og_shape(void) { return shape_sel == 2; }     static void os_shape(int v) { set_shape(v ? 2 : 1); }
+#define FPS_OF(sel) ((sel) == 3 ? 240 : (sel) == 2 ? 120 : (sel) == 1 ? 60 : 30)   /* fps60_sel: 0 30, 1 60, 2 120, 3 240 */
 static int og_fps(void) { return fps60_sel; }            static void os_fps(int v) { fps60_sel = v; save_menu(); }
+static int og_aa(void) { return aa_sel; }               static void os_aa(int v) { aa_sel = v; write_graphics(); }
+static int og_aniso(void) { return aniso_sel; }         static void os_aniso(int v) { aniso_sel = v; write_graphics(); }
 static int og_kbcam(void) { return kbcam_off; }          static void os_kbcam(int v) { kbcam_off = v; write_camera(caminv_sel); }
 static int og_padcam(void) { return padcam_off; }        static void os_padcam(int v) { padcam_off = v; write_camera(caminv_sel); }
 static int og_inv(void) { return caminv_sel; }           static void os_inv(int v) { caminv_sel = v; write_camera(v); }
@@ -178,7 +184,7 @@ static int og_ocpu(void) { return !ov_cpu; }             static void os_ocpu(int
 static int og_ogpu(void) { return !ov_gpu; }             static void os_ogpu(int v) { ov_gpu = !v; write_overlay(); }
 static int og_auto(void) { return !autopress_sel; }      static void os_auto(int v) { autopress_sel = !v; write_autopress(autopress_sel); }
 /* tab: 1 General, 2 Graphics, 3 Debug, 4 Experimental (stab + 1); only: one game (0: both); the lists' order is the order on the page */
-static const struct { int tab, only; const wchar_t *label; int n; const wchar_t *ch[4]; int (*get)(void); void (*set)(int); } opts[] = {
+static const struct { int tab, only; const wchar_t *label; int n; const wchar_t *ch[6]; int (*get)(void); void (*set)(int); } opts[] = {
     {1, LSD, L"Everything unlocked", 2, {L"On", L"Off"}, og_unlock, os_unlock},
     {1, TFU, L"Company logos at the start", 2, {L"Play", L"Skip"}, og_logo, os_logo},
     {1, TFU, L"Debug menu  (Back + Start)", 2, {L"On", L"Off"}, og_dbg, os_dbg},
@@ -189,7 +195,9 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {2, 0, L"Drawn by", 3, {L"CPU", L"Intel graphics", L"NVIDIA / AMD"}, og_gpu, os_gpu},
     {2, 0, L"Screen", 2, {L"Window", L"Full screen"}, og_full, os_full},
     {2, 0, L"Aspect Ratio", 2, {L"4:3", L"16:9"}, og_shape, os_shape},
-    {2, 0, L"Frame Rate", 2, {L"30 (Default)", L"60 (Experimental)"}, og_fps, os_fps},
+    {2, 0, L"Frame Rate", 4, {L"30 (Default)", L"60 (Experimental)", L"120 (Experimental)", L"240 (Experimental)"}, og_fps, os_fps},
+    {2, 0, L"Anti-Aliasing", 6, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x"}, og_aa, os_aa},
+    {2, 0, L"Anisotropic filtering", 3, {L"4x", L"8x", L"16x"}, og_aniso, os_aniso},
     {4, TFU, L"Keyboard and mouse camera", 2, {L"New", L"Original"}, og_kbcam, os_kbcam},
     {4, TFU, L"Controller camera", 2, {L"New", L"Original"}, og_padcam, os_padcam},
     {4, TFU, L"Camera up / down  (new cameras)", 2, {L"Normal", L"Inverted"}, og_inv, os_inv},
@@ -481,6 +489,17 @@ static void write_camera(int inv)
     write_text(L"native_camera.txt", t);
 }
 
+static void write_graphics(void)
+{
+    static const char *aa[6] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8"};
+    char t[700];
+    snprintf(t, sizeof t, "aa=%s\naniso=%d\n\nThis file belongs to %ls (only with the graphics card drawing, not the CPU).\n"
+             "aa: none, fxaa, smaa (smoothing of the finished picture), msaa2, msaa4, msaa8 (several samples per pixel: the\n"
+             "smoothest edges, the most work for the card). aniso: 4, 8 or 16 - how sharp textures stay when seen at an angle.\n",
+             aa[aa_sel < 0 || aa_sel > 5 ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, G_TITLE);
+    write_text(L"native_graphics.txt", t);
+}
+
 static void write_autopress(int on)
 {
     char t[600];
@@ -507,7 +526,7 @@ static void write_logos(int skip)
 static void save_menu(void)
 {
     char t[100];
-    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h, menu_sel, fps60_sel ? 60 : 30);
+    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h, menu_sel, FPS_OF(fps60_sel));
     write_text(L"native_menu.txt", t);
 }
 
@@ -528,6 +547,14 @@ static void load_settings(void)
     autopress_sel = read_text(L"native_autopress.txt", b, sizeof b) && !strncmp(b, "on", 2);
     caminv_sel = read_text(L"native_camera.txt", b, sizeof b) && strstr(b, "invert=on") != NULL;
     kbcam_off = strstr(b, "kbcam=off") != NULL;
+    aa_sel = 0; aniso_sel = 2;
+    if (read_text(L"native_graphics.txt", b, sizeof b)) {
+        static const char *aa[6] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8"};
+        const char *p = strstr(b, "aa=");
+        if (p) for (int i = 0; i < 6; i++) if (!strncmp(p + 3, aa[i], strlen(aa[i]))) aa_sel = i;
+        p = strstr(b, "aniso=");
+        if (p) aniso_sel = atoi(p + 6) == 4 ? 0 : atoi(p + 6) == 8 ? 1 : 2;
+    }
     padcam_off = strstr(b, "padcam=off") != NULL;
     ptrhide_sel = !(read_text(L"native_pointer.txt", b, sizeof b) && !strncmp(b, "show", 4));   /* hidden unless chosen otherwise */
     if (read_text(L"native_overlay.txt", b, sizeof b)) {
@@ -541,7 +568,8 @@ static void load_settings(void)
         p = strstr(b, "log=");
         if (p) log_sel = p[4] == '1';
         p = strstr(b, "fps=");
-        fps60_sel = p && p[4] == '6';
+        fps60_sel = 0;
+        if (p) { const int v = atoi(p + 4); fps60_sel = v == 240 ? 3 : v == 120 ? 2 : v == 60 ? 1 : 0; }
         p = strstr(b, "menu=");
         if (p) menu_sel = p[5] != '0';
         p = strstr(b, "res=");
@@ -922,7 +950,7 @@ static void game_env(void)                               /* the game reads these
     SetEnvironmentVariableW(L"LSD_SHAPE", num);
     _snwprintf(rs, 32, L"%dx%d", RES[res_sel].w, RES[res_sel].h); rs[31] = 0;
     SetEnvironmentVariableW(L"LSD_RES", rs);              /* Render Resolution */
-    SetEnvironmentVariableW(L"LSD_FPS", fps60_sel ? L"60" : L"30");   /* Frame Rate */
+    SetEnvironmentVariableW(L"LSD_FPS", fps60_sel == 3 ? L"240" : fps60_sel == 2 ? L"120" : fps60_sel ? L"60" : L"30");   /* Frame Rate */
 }
 
 static int start(void)                                   /* 1: the game is on its way */
@@ -1339,10 +1367,11 @@ static void page_settings(HDC dc)
         ONE(MX, OPT_Y0, L"Render Resolution", 14, 600, MID);
         _snwprintf(r, 64, L"%d x %d   (%ls)", RES[res_sel].w, RES[res_sel].h, res_sel < RES_WIDE ? L"16:9" : L"4:3"); r[63] = 0;
         dd_box(dc, B_RES, r, dd_open);
-        text(dc, MX, OPT_Y0 + 3 * OPT_ROW, 700, 60,
+        text(dc, MX, OPT_Y0 + 4 * OPT_ROW, 700, 60,
              gpu_crashed ? L"The last run stopped while the graphics card was drawing: the CPU draws now." :
              gpu_sel == 2 ? L"NVIDIA / AMD: only with a stable graphics driver - a bad one can stop the whole PC." :
-             gpu_sel == 0 ? L"The CPU draws in the Wii's own size: Render Resolution sets the window's size." : L"",
+             gpu_sel == 0 ? L"The CPU draws in the Wii's own size: Render Resolution sets the window's size. Anti-Aliasing and Anisotropic filtering need the graphics card." :
+             aa_sel >= 3 ? L"MSAA smooths edges best but costs the most: at a high Render Resolution, 8x needs a strong card." : L"",
              12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else if (stab == 2) {
         text(dc, MX, OPT_Y0 + 2 * OPT_ROW, 700, 80, !ov_fps && !ov_cpu && !ov_gpu ? L"The overlay: press F3 in the game. All three hidden: F3 does nothing." :

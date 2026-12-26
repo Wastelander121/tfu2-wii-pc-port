@@ -1104,17 +1104,65 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
              0x8023E980: "rt_cam_pos",        # the renderer takes a view's camera position (r3) - the story camera's up / down added
              0x80101210: "rt_cam_done",       # after the frame's views are drawn: the view as the game had it again
+             0x801AFD10: "rt_cam_eye_in",     # a view works out which zone it is in and what it sees, from its eye (+104): ours
+             0x80183290: "rt_cam_eye_back",   # ... its eye read (8025AFC0), the first thing after: the game's eye back
+             0x801BD810: "rt_cin_frame",      # Frame rate above 30: an in-engine cutscene's frame number (time x 30) - how far into the frame
+             0x801BD990: "rt_cin_elem",       # ... each element (camera, actor) placed from its 30-a-second frame: smoothed
+             0x8021EF30: "rt_pose_src",       # ... a character about to be drawn: its bones smoothed between 30-a-second poses
+             0x8021F330: "rt_pose_src2",      # (the way the game usually enters it: r3 = the model data)
              0x802EE660: "rt_pause_set", 0x8033F860: "rt_pause_set",   # the pause screen (story / multiplayer) pauses (r4 1) or
                                               # resumes (r4 0) the game: meanwhile the controls are the menu's
              0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
-             0x801F3DC0: "rt_movie_start"}    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
-QTE_SIGN = ((0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
+             0x801F3DC0: "rt_movie_start",    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable
+             0x802D3F00: "rt_xml_begin",      # Costumes in the pause menu: a menu screen reads its XML file (r3 the screen, +0x40 its name) ...
+             0x8017A030: "rt_xml_alloc",      # ... the room for it (called from 802D3FA8: room for a longer one) ...
+             0x8017B320: "rt_xml_read",       # ... reading it (from 802D3FC0: read, then changed - see xml_change)
+             0x801E5500: "rt_aim_pointing",   # targeting asks "is the Remote pointing at the screen?": not, with the pointer hidden
+             0x801600A0: "rt_spin_drift",     # spinners at full speed: a little drift, so their angles don't repeat (Kamino's fans)
+             0x80336870: "rt_cust_lights",    # the Customize screen lights its selected button: ours is dimmed first
+             0x80336630: "rt_cust_event",     # the Customize screen (pause menu) takes a button: our Costumes button opens the costume screen
+             0x802E3570: "rt_cos_back",       # the costume screen closed: back to the Customize screen when it came from there
+             0x80388CF0: "rt_cos_set"}        # a costume made the player's (r4 its entry; +0x20 is 3 for the one in use)       # the costume screen closed: back to the Customize screen when it came from there    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable     # the combat system: does a move answer this input event (r5)? Push, Repulse, QTE results   # the HUD told to show a quick-time motion (6-10: up, down, left, right, thrust)   # + the element's input: (element, what the player did)   # the prompt element's timer step; the whole prompt's update (every state)
+NATIVE_WRAP = {   # small game helpers done in PC code (the game's own version stays for any case not covered): function -> runtime
+    0x803A36F8: "rt_nat_mod2u",    # 64-bit unsigned remainder (bit by bit, 64 steps, on the Wii)
+    0x803A34D4: "rt_nat_div2u",    # 64-bit unsigned division (the same)
+    0x801784D0: "rt_nat_stricmp",  # names compared without case (through the game's own case table)
+    0x801785E0: "rt_nat_namehash", # a name's number (each letter: add, multiply, remainder)
+}
+NATIVE_SIGN = ((0x803A36F8, 0x2C030000), (0x803A36FC, 0x7C600034), (0x803A34D4, 0x2C030000), (0x803A34D8, 0x7C600034), (0x801784D0, 0x3CC08054), (0x801784D4, 0x38C65608),
+               (0x801785E0, 0x9421FFE0), (0x801785E4, 0x7C0802A6))
+POLL_FIX = {   # function: (exact generated line, replacement) - see where it is used
+    0x8018B880: (("/* 8018B908 3B800BB8 */ r28 = (uint32_t)3000;  /* li */", "/* 8018B908 3B800BB8 */ r28 = (uint32_t)250;  /* li (PC: was 3000) */"),
+                 ("/* 8018B970 1C630BB8 */ r3 = r3 * (uint32_t)3000;", "/* 8018B970 1C630BB8 */ r3 = r3 * (uint32_t)250;  /* (PC: was 3000) */"),
+                 ("/* 8018B920 3BE003E8 */ r31 = (uint32_t)1000;  /* li */", "/* 8018B920 3BE003E8 */ r31 = (uint32_t)20000;  /* li (PC: was 1000) */")),
+    0x8018C4E0: (("/* 8018C504 3BA003E8 */ r29 = (uint32_t)1000;  /* li */", "/* 8018C504 3BA003E8 */ r29 = (uint32_t)20000;  /* li (PC: was 1000) */"),),
+    # at a camera cut that swaps what is loaded: a wait in 125 ms steps until a flag clears -> 2 ms steps
+    0x801090D0: (("/* 80109108 3BC0007D */ r30 = (uint32_t)125;  /* li */", "/* 80109108 3BC0007D */ r30 = (uint32_t)2;  /* li (PC: was 125) */"),
+                 ("/* 80109140 1C83007D */ r4 = r3 * (uint32_t)125;", "/* 80109140 1C83007D */ r4 = r3 * (uint32_t)2;  /* (PC: was 125) */")),
+    # and a plain 125 ms pause there (no flag to check: it lets the rest settle) -> 33 ms
+    0x8039ACD0: (("/* 8039AD48 3860007D */ r3 = (uint32_t)125;  /* li */", "/* 8039AD48 3860007D */ r3 = (uint32_t)33;  /* li (PC: was 125) */"),
+                 ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
+}
+QTE_SIGN = ((0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
+            (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
+            (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
+            (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
-QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0)      # the runtime may answer these itself: 1 = the game's function is left out
+QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 def hook_qte(text, start, log=print):
+    for a_ in QTE_HOOKS:                                   # hooks on other ways into this function's body
+        if a_ == start:
+            continue
+        m_ = re.search(r"void fn_%08X\(CPUContext \*ctx\) \{ body_([0-9A-F]{8})\(ctx, 0x%08Xu\); \}" % (a_, a_), text)
+        if m_:
+            text = text.replace(m_.group(0), "void fn_%08X(CPUContext *ctx) { %s(ctx); body_%s(ctx, 0x%08Xu); }" % (a_, QTE_HOOKS[a_], m_.group(1), a_), 1)
+    return hook_qte_one(text, start, log)
+
+
+def hook_qte_one(text, start, log=print):
     head = "void fn_%08X(CPUContext *ctx)\n{" % start
     one = "void fn_%08X(CPUContext *ctx) { body_%08X(ctx, 0x%08Xu); }" % (start, start, start)
     if one in text and start in QTE_MAY_SKIP:
@@ -1319,7 +1367,7 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
     tr = Translator(set(entries), save_ctx, load_ctx)
     stats = {"total": 0, "ok": 0, "missing": collections.Counter()}
     files = {"runtime.h": RUNTIME_H, "runtime_main.c": RUNTIME_MAIN_C.replace("@@SELF_SUM@@", "%08X" % SELF_SUM).replace("@@GPU_API@@", GPU_API),
-             "recomp_gpu.c": GPU_C.replace("@@GPU_API@@", GPU_API)}
+             "recomp_gpu.c": GPU_C.replace("@@GPU_API@@", GPU_API).replace("@@SMAA@@", smaa_c())}
 
     funcs_h = ['#pragma once\n#include "runtime.h"\n\n'
                'void rt_gestures(CPUContext *ctx, uint32_t dev);\nvoid rt_lock_update(int kind);\n']
@@ -1362,6 +1410,7 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
     ours = word(0x80203C74) == 0xC0030228 and word(0x80203C8C) == 0xD003022C   # this game's gesture list
     tfu2 = all(word(a) == w for a, w in POWER_SIGN)                            # TFU2: Force powers on buttons
     qte = all(word(a) == w for a, w in QTE_SIGN)                                 # TFU2: quick-time prompts on buttons
+    native_ok = all(word(a) == w for a, w in NATIVE_SIGN)                        # TFU2: helpers done in PC code
     probe = all(word(a) == w for a, w in PROBE_SIGN)                             # TFU2: which power asks which gesture check
     if qte:
         log("Quick-time prompts on buttons: hooked (" + ", ".join(f"{a:08X}" for a in QTE_HOOKS) + ")")
@@ -1381,6 +1430,23 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
                 tr.suffix, tr.region, tr.region_starts = "_" + m.tag, (sec.addr, sec.end), me
                 ex = mi.get(start, ())
             text = emit_function(tr, start, end, sec, stats, ex)
+            if m is None and qte and start in NATIVE_WRAP and native_ok:
+                # the PC does these in a step or two; the game's version is kept (as _orig) for what the PC one leaves to it
+                head = f"void fn_{start:08X}(CPUContext *ctx)\n{{"
+                if text.count(head) == 1:
+                    nat = NATIVE_WRAP[start]
+                    text = text.replace(head, f"static void fn_{start:08X}_orig(CPUContext *ctx);\n"
+                                              f"void fn_{start:08X}(CPUContext *ctx) {{ if (!{nat}(ctx)) fn_{start:08X}_orig(ctx); }}\n"
+                                              f"static void fn_{start:08X}_orig(CPUContext *ctx)\n{{")
+            if m is None and qte and start in POLL_FIX:
+                # TFU2: its loading waits (a disc read, an async file job) start the work, then sleep 3 or 5 ms at a time until
+                # it is done. On the Wii that work took about that long; here it is ready in well under 1 ms, so each wait
+                # slept for nothing, and loading that streams many small pieces (~100 ms pictures while loading the
+                # scene with Vader) took far longer. They look every 0.25 ms instead (only if the code is exactly as expected).
+                fix = POLL_FIX[start]
+                if all(text.count(a) == 1 for a, _ in fix):
+                    for a, b in fix: text = text.replace(a, b)
+                    log(f"Loading waits: {start:08X} checks every 0.25 ms")
             if m is None and start in GAME_HOOKS and ours:
                 text = hook_game(text, start, log)
             if m is None and start in POWER_HOOKS and tfu2:
@@ -1491,6 +1557,15 @@ void rt_sel_screen(CPUContext *ctx);                             /* the multipla
 void rt_sel_cursors(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
+void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
+void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx);   /* Costumes in the pause menu */
+int rt_aim_pointing(CPUContext *ctx); void rt_spin_drift(CPUContext *ctx); void rt_cust_lights(CPUContext *ctx); int rt_cust_event(CPUContext *ctx); int rt_cos_back(CPUContext *ctx); void rt_cos_set(CPUContext *ctx);
+int rt_nat_mod2u(CPUContext *ctx); int rt_nat_div2u(CPUContext *ctx); int rt_nat_stricmp(CPUContext *ctx); int rt_nat_namehash(CPUContext *ctx);   /* game helpers in PC code */
+void rt_cin_frame(CPUContext *ctx);                             /* in-engine cutscenes above 30 a second: how far into the frame */
+void rt_cin_elem(CPUContext *ctx);                              /* ... each element placed: smoothed between its frames */
+void rt_pose_src(CPUContext *ctx);                              /* ... a character drawn: its bones smoothed between poses */
+void rt_pose_src2(CPUContext *ctx);
+void rt_cam_eye_back(CPUContext *ctx);
 void rt_cam_done(CPUContext *ctx);                              /* the pause screen pauses / resumes the game */                            /* ... moves its cursors: a mouse player's goes where the mouse is */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
 void rt_mind_event(CPUContext *ctx);                             /* the player's input events: Mind Trick (action 33) */
@@ -1543,21 +1618,29 @@ uint32_t rt_far_read(uint32_t a, int bits);
 void rt_far_write(uint32_t a, uint32_t v, int bits);
 #define RT_NEAR(a) __builtin_expect(((a) & 0x3FFFFFFFu) < 0x01800000u, 1)
 #define RT_M1(a) (mem1 + ((a) & 0x3FFFFFFFu))
-static inline uint8_t MEM_READ8(uint32_t a) { return RT_NEAR(a) ? *RT_M1(a) : (uint8_t)rt_far_read(a, 8); }
+/* The second memory (64 MB at 0x90000000) straight too: only the hardware and bad addresses go to the runtime. */
+extern uint8_t mem2[];
+#define RT_MEM2(a) (((a) & 0x3FFFFFFFu) - 0x10000000u < 0x04000000u)
+#define RT_M2(a) (mem2 + (((a) & 0x3FFFFFFFu) - 0x10000000u))
+static inline uint8_t MEM_READ8(uint32_t a) { return RT_NEAR(a) ? *RT_M1(a) : RT_MEM2(a) ? *RT_M2(a) : (uint8_t)rt_far_read(a, 8); }
 static inline uint16_t MEM_READ16(uint32_t a) {
     if (RT_NEAR(a)) { uint16_t v; memcpy(&v, RT_M1(a), 2); return __builtin_bswap16(v); }
+    if (RT_MEM2(a)) { uint16_t v; memcpy(&v, RT_M2(a), 2); return __builtin_bswap16(v); }
     return (uint16_t)rt_far_read(a, 16);
 }
 static inline uint32_t MEM_READ32(uint32_t a) {
     if (RT_NEAR(a)) { uint32_t v; memcpy(&v, RT_M1(a), 4); return __builtin_bswap32(v); }
+    if (RT_MEM2(a)) { uint32_t v; memcpy(&v, RT_M2(a), 4); return __builtin_bswap32(v); }
     return rt_far_read(a, 32);
 }
-static inline void MEM_WRITE8(uint32_t a, uint32_t v) { if (RT_NEAR(a)) *RT_M1(a) = (uint8_t)v; else rt_far_write(a, v, 8); }
+static inline void MEM_WRITE8(uint32_t a, uint32_t v) { if (RT_NEAR(a)) *RT_M1(a) = (uint8_t)v; else if (RT_MEM2(a)) *RT_M2(a) = (uint8_t)v; else rt_far_write(a, v, 8); }
 static inline void MEM_WRITE16(uint32_t a, uint32_t v) {
-    if (RT_NEAR(a)) { uint16_t b = __builtin_bswap16((uint16_t)v); memcpy(RT_M1(a), &b, 2); } else rt_far_write(a, v, 16);
+    uint16_t b = __builtin_bswap16((uint16_t)v);
+    if (RT_NEAR(a)) memcpy(RT_M1(a), &b, 2); else if (RT_MEM2(a)) memcpy(RT_M2(a), &b, 2); else rt_far_write(a, v, 16);
 }
 static inline void MEM_WRITE32(uint32_t a, uint32_t v) {
-    if (RT_NEAR(a)) { uint32_t b = __builtin_bswap32(v); memcpy(RT_M1(a), &b, 4); } else rt_far_write(a, v, 32);
+    uint32_t b = __builtin_bswap32(v);
+    if (RT_NEAR(a)) memcpy(RT_M1(a), &b, 4); else if (RT_MEM2(a)) memcpy(RT_M2(a), &b, 4); else rt_far_write(a, v, 32);
 }
 extern uint32_t g_reservation_addr;
 extern int g_reservation_valid;
@@ -1586,21 +1669,25 @@ static inline void rt_psq_store(CPUContext *ctx, int fs, uint32_t ea, int w, int
     if (!w) mem_write_f32(ea + 4, ctx->ps1[fs]);
 }
 /* The same for the translated code: only an access outside the first memory notes where it is (g_pc). */
-static inline uint8_t P_MEM_READ8(uint32_t pc, uint32_t a) { if (RT_NEAR(a)) return *RT_M1(a); g_pc = pc; return (uint8_t)rt_far_read(a, 8); }
+static inline uint8_t P_MEM_READ8(uint32_t pc, uint32_t a) { if (RT_NEAR(a)) return *RT_M1(a); if (RT_MEM2(a)) return *RT_M2(a); g_pc = pc; return (uint8_t)rt_far_read(a, 8); }
 static inline uint16_t P_MEM_READ16(uint32_t pc, uint32_t a) {
     if (RT_NEAR(a)) { uint16_t v; memcpy(&v, RT_M1(a), 2); return __builtin_bswap16(v); }
+    if (RT_MEM2(a)) { uint16_t v; memcpy(&v, RT_M2(a), 2); return __builtin_bswap16(v); }
     g_pc = pc; return (uint16_t)rt_far_read(a, 16);
 }
 static inline uint32_t P_MEM_READ32(uint32_t pc, uint32_t a) {
     if (RT_NEAR(a)) { uint32_t v; memcpy(&v, RT_M1(a), 4); return __builtin_bswap32(v); }
+    if (RT_MEM2(a)) { uint32_t v; memcpy(&v, RT_M2(a), 4); return __builtin_bswap32(v); }
     g_pc = pc; return rt_far_read(a, 32);
 }
-static inline void P_MEM_WRITE8(uint32_t pc, uint32_t a, uint32_t v) { if (RT_NEAR(a)) *RT_M1(a) = (uint8_t)v; else { g_pc = pc; rt_far_write(a, v, 8); } }
+static inline void P_MEM_WRITE8(uint32_t pc, uint32_t a, uint32_t v) { if (RT_NEAR(a)) *RT_M1(a) = (uint8_t)v; else if (RT_MEM2(a)) *RT_M2(a) = (uint8_t)v; else { g_pc = pc; rt_far_write(a, v, 8); } }
 static inline void P_MEM_WRITE16(uint32_t pc, uint32_t a, uint32_t v) {
-    if (RT_NEAR(a)) { uint16_t b = __builtin_bswap16((uint16_t)v); memcpy(RT_M1(a), &b, 2); } else { g_pc = pc; rt_far_write(a, v, 16); }
+    uint16_t b = __builtin_bswap16((uint16_t)v);
+    if (RT_NEAR(a)) memcpy(RT_M1(a), &b, 2); else if (RT_MEM2(a)) memcpy(RT_M2(a), &b, 2); else { g_pc = pc; rt_far_write(a, v, 16); }
 }
 static inline void P_MEM_WRITE32(uint32_t pc, uint32_t a, uint32_t v) {
-    if (RT_NEAR(a)) { uint32_t b = __builtin_bswap32(v); memcpy(RT_M1(a), &b, 4); } else { g_pc = pc; rt_far_write(a, v, 32); }
+    uint32_t b = __builtin_bswap32(v);
+    if (RT_NEAR(a)) memcpy(RT_M1(a), &b, 4); else if (RT_MEM2(a)) memcpy(RT_M2(a), &b, 4); else { g_pc = pc; rt_far_write(a, v, 32); }
 }
 static inline double P_mem_read_f32(uint32_t pc, uint32_t a) { uint32_t v = P_MEM_READ32(pc, a); float f; memcpy(&f, &v, 4); return f; }
 static inline double P_mem_read_f64(uint32_t pc, uint32_t a) {
@@ -1697,8 +1784,17 @@ static int func_matches(const FuncEntry *e)
     return 1;
 }
 
+/* The last places looked up: (address << 32 | table index + 1), for the code that was there from the start
+   (chk < 0, never replaced) - a pointer call then needs no search of the 27000 entries. */
+static uint64_t g_ic[8192];
 void call_indirect(CPUContext *ctx, uint32_t addr)
 {
+    uint64_t *slot = &g_ic[(addr >> 2) & 8191u];
+    const uint64_t c = __atomic_load_n(slot, __ATOMIC_RELAXED);
+    if ((uint32_t)(c >> 32) == addr && (uint32_t)c && __builtin_expect(addr - 0x800B0000u >= 0x2000u, 1)) {
+        g_funcs[(uint32_t)c - 1u].fn(ctx);
+        return;
+    }
     size_t lo = 0, hi = sizeof g_funcs / sizeof g_funcs[0];
     while (lo < hi) {
         size_t mid = (lo + hi) / 2;
@@ -1706,6 +1802,8 @@ void call_indirect(CPUContext *ctx, uint32_t addr)
             while (mid > 0 && g_funcs[mid - 1].addr == addr) mid--;
             for (; mid < sizeof g_funcs / sizeof g_funcs[0] && g_funcs[mid].addr == addr; mid++)
                 if (func_matches(&g_funcs[mid])) {
+                    if (g_funcs[mid].chk < 0 && (mid + 1 >= sizeof g_funcs / sizeof g_funcs[0] || g_funcs[mid + 1].addr != addr) && (mid == 0 || g_funcs[mid - 1].addr != addr))
+                        __atomic_store_n(slot, (uint64_t)addr << 32 | (uint64_t)(mid + 1), __ATOMIC_RELAXED);
                     if (__builtin_expect(addr - 0x800B0000u < 0x2000u, 0)) {   /* the input manager's methods: watched (rt_gest_call) */
                         const uint32_t lr = ctx->lr, a4 = ctx->r[4];
                         g_funcs[mid].fn(ctx);
@@ -1795,6 +1893,647 @@ def newer_self(log=print):
     return mod
 
 
+
+# SMAA 1x (Jorge Jimenez et al., MIT licence - see SMAA_LICENSE): its shader and its two lookup pictures, packed. They go into
+# recomp_gpu.c as they are (the launcher's Anti-Aliasing: SMAA).
+SMAA_LICENSE = """Copyright (C) 2013 Jorge Jimenez (jorge@iryoku.com)
+Copyright (C) 2013 Jose I. Echevarria (joseignacioechevarria@gmail.com)
+Copyright (C) 2013 Belen Masia (bmasia@unizar.es)
+Copyright (C) 2013 Fernando Navarro (fernandn@microsoft.com)
+Copyright (C) 2013 Diego Gutierrez (diegog@unizar.es)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+this software and associated documentation files (the "Software"), to deal in
+the Software without restriction, including without limitation the rights to
+use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software. As clarification, there is no
+requirement that the copyright notice and permission be included in binary
+distributions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS
+FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+"""
+SMAA_PACKED = {
+    "hlsl": (
+    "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"
+    "PIEjl43vOu/WV75bLz9mennBTVuX7Sf/DaCUjUM="),
+    "area": (
+    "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"
+    "mxHBQGa1Ge+Vv4ALY97zSfm/WftfpkDg+isPqIEf07dOtuXmlsKjD76HqMaruDdvVkU1QVihy2AlhvBmIbf83yz9F1iBQA12NCZuWeIYefzaDxFH9gixoztA"
+    "MKau0Jbo3HqHwQKG+lzzfxf1X3AFAtVwHXHucVCQBo3vJ4infQ835zOI7WkWqtWVmjJYYZHBbrDknv+7oP8CLBBIIzQwM18zpfi1v0H0y5uwj0M0yws16pAm"
+    "qPXrivXOleT/ZvRfkAUC1ZitDPAzi2gfnyB64zuIB30VcXmTiN0AQVVYU47VxLuy/N+M/guyQCCtfXrajv2WR0D/GBkHX0f0y21E3u7FDNUk1Koi6gpN2Urz"
+    "f1P9F2yBQBVmK126fXwbFvgQPjyD2NF+TjCqrlx5/q/UfwEXCKQRptkHxV+9hRnqIiLYxvB7oUmoQ0R9Hvm/qf4LtkCgKmkf/4Y92l/id8L72GXcQgTbFLwr"
+    "QQTzy/9VFX6BQNE+PkEE6veRR/MhoqDvYWynMLJtkE9pyjv/t8ALBOZ7PlcA+b35tTzP5woivzefluf5XIHk97I86tfldT5XMPm9K215ns8VUH4vW2H9tbzO"
+    "5wosv5etoP5aXudzBZffy1ZQfy2P87kCzO9lOdcPy+N8riDze3OvH7bi87kCze/Nrf5VHudzBZvfm1v+24rP5wo4v1c5vzzO5wo6v1f5+cuKz+cKPL+XPWsB"
+    "j4LP733GAh6Fnt/7/wFAi8ZF"),
+    "search": (
+    "eNr794+hvp6B4R+EggIgE8QDU//qYUJYwT8K9VMK/g1x91MKkJ2KVbAev/sp1T/S3T/UAQCDOFlN"),
+}
+def smaa_c():
+    """the SMAA shader as a C string, and its two pictures as C arrays, for recomp_gpu.c"""
+    import zlib as _z, base64 as _b
+    un = lambda k: _z.decompress(_b.b64decode(SMAA_PACKED[k]))
+    src = un("hlsl").decode("ascii")
+    lines = ["/* SMAA: Copyright (C) 2013 Jorge Jimenez, Jose I. Echevarria, Belen Masia, Fernando Navarro, Diego Gutierrez; MIT licence */",
+             "static const char hlsl_smaa_lib[] ="]
+    for ln in src.split("\n"):
+        lines.append('"' + ln.replace("\\", "\\\\").replace('"', '\\"') + '\\n"')
+    lines.append(";")
+    for name, k in (("smaa_area", "area"), ("smaa_search", "search")):
+        d = un(k)
+        lines.append("static const unsigned char %s[%d] = {" % (name, len(d)))
+        for i in range(0, len(d), 40):
+            lines.append(",".join(str(x) for x in d[i:i + 40]) + ",")
+        lines.append("};")
+    return "\n".join(lines) + "\n"
+
 GPU_API = r"""/* ---- drawing with the graphics card: the few calls between the runtime and recomp_gpu.c ---- */
 typedef struct {                                          /* what one draw needs to know; goes to the card as it is */
     float vp0[4], vp1[4];                                 /* width, height, x, y of the view; depth range */
@@ -1814,6 +2553,9 @@ typedef struct { uint32_t dst; int x0, y0, w, h, W, H, half, fmt, pixfmt, inten,
 extern int gpu_chip;                                      /* 1: the Intel chip (and no other), 0: a card with its own memory */
 int gpu_suits(unsigned vendor, unsigned flags, unsigned long long own_mem, int chip);   /* 0: not this one; more is better */
 extern int gpu_soft;                                      /* 1: Windows' own software renderer instead of a card (for tests) */
+extern int gpu_aa, gpu_aniso;
+                                                                                      /* the launcher's Anti-Aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x) and
+                                                             Anisotropic filtering (4, 8, 16); native_graphics.txt, read before gpu_start */
 int gpu_start(int scale, char *note, size_t n);           /* 1: the card is ready; note: its name, or why not */
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index);   /* places for this picture's points and triangles */
 void gpu_ready(void);                                     /* ... they are filled */
@@ -1838,6 +2580,7 @@ GPU_C = r"""/* recomp_gpu.c - draws the recorded pictures with the graphics card
 @@GPU_API@@
 unsigned long long gpu_made, gpu_bytes;
 int gpu_soft, gpu_chip;
+int gpu_aa, gpu_aniso = 16;
 int gpu_suits(unsigned vendor, unsigned flags, unsigned long long own_mem, int chip)
 {
     if (flags & 2) return 0;                              /* Windows' software renderer */
@@ -1901,37 +2644,60 @@ static const char hlsl_draw[] =
 " int4 l = (a * (256 - c) + b * c) >> 8; int4 v = sub ? d - l : d + l; v += bias == 1 ? 128 : bias == 2 ? -128 : 0;\n"
 " v = scale == 1 ? v * 2 : scale == 2 ? v * 4 : scale == 3 ? (v + (v < 0 ? 1 : 0)) >> 1 : v; return fin(v, clampit); }\n"
 "bool cmpf(int v, int r, int f) { switch (f) { case 0: return false; case 1: return v < r; case 2: return v == r; case 3: return v <= r; case 4: return v > r; case 5: return v != r; case 6: return v >= r; default: return true; } }\n"
-"int4 pick(int4 v, int s) { return int4(v[s & 3], v[(s >> 2) & 3], v[(s >> 4) & 3], v[(s >> 6) & 3]); }\n"
+/* Everything below picks by fixed choices (a chain of "this or that"), never by a number worked out while drawing: a
+   card keeps values looked up by such a number in slow memory instead of its registers - for every stage of every
+   pixel (native_report: 15 ms a picture at 3200 x 2640 on an RTX 5080, the card 94 % busy). */
+"int cpk(int4 v, int s) { s &= 3; return s == 0 ? v.x : s == 1 ? v.y : s == 2 ? v.z : v.w; }\n"
+"int4 pick(int4 v, int s) { return int4(cpk(v, s), cpk(v, s >> 2), cpk(v, s >> 4), cpk(v, s >> 6)); }\n"
+"int4 sv(int k, int4 v0, int4 v1, int4 v2, int4 v3, int4 v4, int4 v5, int4 v6) { return k == 0 ? v0 : k == 1 ? v1 : k == 2 ? v2 : k == 3 ? v3 :\n"
+" k == 4 ? v4 : k == 5 ? v5 : k == 6 ? v6 : k == 7 ? int4(255, 255, 255, 255) : k == 8 ? int4(128, 128, 128, 128) : int4(0, 0, 0, 0); }\n"
+"float2 f8(int k, float2 a[8]) { return k == 0 ? a[0] : k == 1 ? a[1] : k == 2 ? a[2] : k == 3 ? a[3] : k == 4 ? a[4] : k == 5 ? a[5] : k == 6 ? a[6] : a[7]; }\n"
+"int2 i8(int k, int2 a[8]) { return k == 0 ? a[0] : k == 1 ? a[1] : k == 2 ? a[2] : k == 3 ? a[3] : k == 4 ? a[4] : k == 5 ? a[5] : k == 6 ? a[6] : a[7]; }\n"
+"int4 i4(int k, int4 a[4]) { return k == 0 ? a[0] : k == 1 ? a[1] : k == 2 ? a[2] : a[3]; }\n"
+"int ic(int n) { int4 c = n < 4 ? icmd[0] : n < 8 ? icmd[1] : n < 12 ? icmd[2] : icmd[3]; return cpk(c, n & 3); }\n"
 "struct PO { float4 c:SV_Target0; float4 a:SV_Target1; };\n"
+/* ONE: the same program for one colour stage without indirect textures (most of what is drawn: smoke, sparks, glows),
+   with only the one texture place that stage reads worked out (a QTE's sparks covered the screen 60 to 220 times) */
+/* SPEC: made for one set-up (see spec_get): its stages and tests are fixed numbers, so the card's compiler drops all the rest */
+"#if defined(SPEC)\n#define NST NSTC\n#define INDON 0\n#define SPA(n) spa[n]\n#define LOOPA [unroll]\n"
+"#elif defined(ONE)\n#define NST 1\n#define INDON 0\n#define SPA(n) st[(n) * 2]\n#define LOOPA [loop]\n#define MY m0.y\n#define MZ m0.z\n#define MW m0.w\n#define IZ ind.z\n"
+"#else\n#define NST m0.x\n#define INDON ind.x\n#define SPA(n) st[(n) * 2]\n#define LOOPA [loop]\n#define MY m0.y\n#define MZ m0.z\n#define MW m0.w\n#define IZ ind.z\n#endif\n"
 "PO ps(VO i) {\n"
 " float3 q[8] = { i.t0, i.t1, i.t2, i.t3, i.t4, i.t5, i.t6, i.t7 }; float2 uv[8], du[8], dv[8]; int n;\n"
+"#if defined(ONE) && !defined(SPEC)\n"
+" { int k = (st[0].w >> 4) & 7; float3 c = k == 0 ? q[0] : k == 1 ? q[1] : k == 2 ? q[2] : k == 3 ? q[3] : k == 4 ? q[4] : k == 5 ? q[5] : k == 6 ? q[6] : q[7];\n"
+"   float z = c.z == 0 ? 1 : c.z; float2 u = c.xy / z, a = ddx(u), b = ddy(u); [unroll] for (n = 0; n < 8; n++) { uv[n] = u; du[n] = a; dv[n] = b; } }\n"
+"#else\n"
 " [unroll] for (n = 0; n < 8; n++) { float z = q[n].z == 0 ? 1 : q[n].z; uv[n] = q[n].xy / z; du[n] = ddx(uv[n]); dv[n] = ddy(uv[n]); }\n"
+"#endif\n"
 " int4 ras[2] = { int4(floor(saturate(i.c0) * 255.0 + 0.5)), int4(floor(saturate(i.c1) * 255.0 + 0.5)) };\n"
-" int4 V[10]; V[0] = reg[0]; V[1] = reg[1]; V[2] = reg[2]; V[3] = reg[3]; V[4] = 255; V[5] = 0; V[6] = 0; V[7] = 255; V[8] = 128; V[9] = 0;\n"
+" int4 P0 = reg[0], P1 = reg[1], P2 = reg[2], P3 = reg[3], TX = 255, RS = 0, KO = 0;\n"
 " int2 ib[8]; int4 itx[4]; int its = 0, itt = 0;\n"
-" [branch] if (ind.x) {\n"
+" [branch] if (INDON) {\n"
 "  [unroll] for (n = 0; n < 8; n++) ib[n] = int2(floor(clamp(uv[n] * float2(su[n].xy) * 128.0, -1.0e9, 1.0e9)));\n"
-"  [unroll] for (n = 0; n < 4; n++) { itx[n] = 0; [branch] if (n < ind.y) { int4 r = iref[n]; itx[n] = ld(r.x, int2(ib[r.y].x >> r.z, ib[r.y].y >> r.w) >> 7); } }\n"
+"  [unroll] for (n = 0; n < 4; n++) { itx[n] = 0; [branch] if (n < ind.y) { int4 r = iref[n]; int2 bb = i8(r.y, ib); itx[n] = ld(r.x, int2(bb.x >> r.z, bb.y >> r.w) >> 7); } }\n"
 " } else { [unroll] for (n = 0; n < 8; n++) ib[n] = 0; [unroll] for (n = 0; n < 4; n++) itx[n] = 0; }\n"
-" [loop] for (n = 0; n < m0.x; n++) {\n"
-"  int4 A = st[n * 2]; int w = A.w, o = A.z;\n"
-"  V[4] = 255; V[5] = 0; V[6] = st[n * 2 + 1];\n"
-"  [branch] if (ind.x) { int cmd = icmd[n >> 2][n & 3], fm = (cmd >> 2) & 3, mid = (cmd >> 9) & 15, kp = fm == 0 ? 255 : fm == 1 ? 31 : fm == 2 ? 15 : 7, bi = fm == 0 ? -128 : 1;\n"
-"   int4 im = itx[cmd & 3]; int3 ic = int3(im.a & kp, im.b & kp, im.g & kp) + int3((cmd >> 4) & 1, (cmd >> 5) & 1, (cmd >> 6) & 1) * bi;\n"
-"   int2 cb = ib[(w >> 4) & 7], dd = int2(0, 0);\n"
+" LOOPA for (n = 0; n < NST; n++) {\n"
+"  int4 A = SPA(n); int w = A.w, o = A.z;\n"
+"  TX = 255; RS = 0; KO = st[n * 2 + 1];\n"
+"  [branch] if (INDON) { int cmd = ic(n), fm = (cmd >> 2) & 3, mid = (cmd >> 9) & 15, kp = fm == 0 ? 255 : fm == 1 ? 31 : fm == 2 ? 15 : 7, bi = fm == 0 ? -128 : 1;\n"
+"   int4 im = i4(cmd & 3, itx); int3 ic = int3(im.a & kp, im.b & kp, im.g & kp) + int3((cmd >> 4) & 1, (cmd >> 5) & 1, (cmd >> 6) & 1) * bi;\n"
+"   int2 cb = i8((w >> 4) & 7, ib), dd = int2(0, 0);\n"
 "   [branch] if (mid & 3) { int4 M0 = imtx[((mid & 3) - 1) * 2], M1 = imtx[((mid & 3) - 1) * 2 + 1]; int sh = 0;\n"
 "    if ((mid & 12) == 0) { dd = int2(M0.x * ic.x + M0.z * ic.y + M1.x * ic.z, M0.y * ic.x + M0.w * ic.y + M1.y * ic.z); sh = 3 - (M1.z - 17); }\n"
 "    else if ((mid & 12) == 4) { dd = cb * ic.x; sh = 8 - (M1.z - 17); } else if ((mid & 12) == 8) { dd = cb * ic.y; sh = 8 - (M1.z - 17); }\n"
 "    dd = sh >= 0 ? dd >> sh : dd << min(-sh, 31); }\n"
 "   int2 wr = int2(iwrap(cb.x, (cmd >> 13) & 7), iwrap(cb.y, (cmd >> 16) & 7));\n"
 "   if ((cmd >> 20) & 1) { its += wr.x; itt += wr.y; } else { its = wr.x; itt = wr.y; } its += dd.x; itt += dd.y; }\n"
-"  [branch] if (w & 1) { int m = (w >> 1) & 7, k = (w >> 4) & 7; float2 u = uv[k], a = du[k], b = dv[k];\n"
-"   if (ind.x) { float2 sz = float2(tsz[m].xy), rr = float2(su[k].xy) / sz; u = float2(its, itt) / 128.0 / sz; a *= rr; b *= rr; }\n"
-"   V[4] = pick(int4(round(tx(m, u, a, b) * 255.0)), w >> 17); }\n"
-"  int ch = (w >> 7) & 3; if (ch < 2) V[5] = pick(ras[ch & 1], w >> 9);\n"
-"  int4 ca = V[A.x & 15], cb = V[(A.x >> 4) & 15], cc = V[(A.x >> 8) & 15], cd = V[(A.x >> 12) & 15];\n"
+"  [branch] if (w & 1) { int m = (w >> 1) & 7, k = (w >> 4) & 7; float2 u = f8(k, uv), a = f8(k, du), b = f8(k, dv);\n"
+"   if (INDON) { float2 sz = float2(tsz[m].xy), rr = float2(su[k].xy) / sz; u = float2(its, itt) / 128.0 / sz; a *= rr; b *= rr; }\n"
+"   TX = pick(int4(round(tx(m, u, a, b) * 255.0)), w >> 17); }\n"
+"  int ch = (w >> 7) & 3; if (ch < 2) RS = pick((ch & 1) ? ras[1] : ras[0], w >> 9);\n"
+"  int4 ca = sv(A.x & 15, P0, P1, P2, P3, TX, RS, KO), cb = sv((A.x >> 4) & 15, P0, P1, P2, P3, TX, RS, KO);\n"
+"  int4 cc = sv((A.x >> 8) & 15, P0, P1, P2, P3, TX, RS, KO), cd = sv((A.x >> 12) & 15, P0, P1, P2, P3, TX, RS, KO);\n"
 "  if (A.x & 0x10000) ca = ca.aaaa; if (A.x & 0x20000) cb = cb.aaaa; if (A.x & 0x40000) cc = cc.aaaa; if (A.x & 0x80000) cd = cd.aaaa;\n"
-"  int aa = V[A.y & 15].a, ab = V[(A.y >> 4) & 15].a, ac = V[(A.y >> 8) & 15].a, ad = V[(A.y >> 12) & 15].a;\n"
+"  int aa = sv(A.y & 15, P0, P1, P2, P3, TX, RS, KO).a, ab = sv((A.y >> 4) & 15, P0, P1, P2, P3, TX, RS, KO).a;\n"
+"  int ac = sv((A.y >> 8) & 15, P0, P1, P2, P3, TX, RS, KO).a, ad = sv((A.y >> 12) & 15, P0, P1, P2, P3, TX, RS, KO).a;\n"
 "  int bias = o & 3, sub = (o >> 2) & 1, cl = (o >> 3) & 1, sc = (o >> 4) & 3, cdst = (o >> 6) & 3; int4 r;\n"
 "  int3 xa = ca.rgb & 255, xb = cb.rgb & 255; int md, va, vb; bool hit;\n"
 "  [branch] if (bias != 3) r = tev(ca, cb, cc, cd, bias, sub, sc, cl);\n"
@@ -1944,10 +2710,13 @@ static const char hlsl_draw[] =
 "  else { md = asc * 2 + asub; va = aa & 255; vb = ab & 255;\n"
 "   if (md < 6) { va = xa.r; vb = xb.r; if (md >= 2) { va |= xa.g << 8; vb |= xb.g << 8; } if (md >= 4) { va |= xa.b << 16; vb |= xb.b << 16; } }\n"
 "   hit = (md & 1) ? va == vb : va > vb; ra = fin(int4(ad + (hit ? (ac & 255) : 0), 0, 0, 0), acl).x; }\n"
-"  V[cdst] = int4(r.rgb, V[cdst].a); V[adst] = int4(V[adst].rgb, ra);\n"
+"  P0 = int4(cdst == 0 ? r.rgb : P0.rgb, adst == 0 ? ra : P0.a); P1 = int4(cdst == 1 ? r.rgb : P1.rgb, adst == 1 ? ra : P1.a);\n"
+"  P2 = int4(cdst == 2 ? r.rgb : P2.rgb, adst == 2 ? ra : P2.a); P3 = int4(cdst == 3 ? r.rgb : P3.rgb, adst == 3 ? ra : P3.a);\n"
 " }\n"
-" int4 e = clamp(V[0], 0, 255); bool p0 = cmpf(e.a, m1.x, m0.z), p1 = cmpf(e.a, m1.y, m0.w);\n"
-" bool ok = m0.y == 0 ? p0 && p1 : m0.y == 1 ? p0 || p1 : m0.y == 2 ? p0 != p1 : p0 == p1; if (!ok) discard;\n"
+" int4 e = clamp(P0, 0, 255); bool p0 = cmpf(e.a, m1.x, MZ), p1 = cmpf(e.a, m1.y, MW);\n"
+" bool ok = MY == 0 ? p0 && p1 : MY == 1 ? p0 || p1 : MY == 2 ? p0 != p1 : p0 == p1; if (!ok) discard;\n"
+/* ind.z: blending where a pixel with nothing in it changes nothing (1: alpha 0; 2: also no colour): it is not written at all */
+" int oa = m1.z >= 0 ? m1.z : e.a; if (IZ != 0 && oa == 0 && (IZ == 1 || all(e.rgb == 0))) discard;\n"
 " PO o2; o2.c = float4(e.rgb, m1.z >= 0 ? m1.z : e.a) / 255.0; o2.a = (e.a / 255.0).xxxx; return o2; }\n";
 static const char hlsl_rest[] =
 /* k0: x0 y0 (inner pixels), scale, half; k1: filter x3, kind of source; k2: format, brightness, W, H; k3: gamma, or a colour, or a part of the picture */
@@ -1956,6 +2725,9 @@ static const char hlsl_rest[] =
 "struct Q { float4 p:SV_Position; float4 c:C0; };\n"
 "Q vq(uint i:SV_VertexID) { Q o; float2 p = float2((i << 1) & 2, i & 2); o.c = k3; o.p = float4(p * float2(2, -2) + float2(-1, 1), k2.x == -1 ? k1.x / 16777215.0 : 0, 1); return o; }\n"
 "float4 pc(Q i) : SV_Target { return i.c; }\n"
+/* MSAA: the depth of the many-sample picture into the plain one (sample 0), for the game's copies of it */
+"Texture2DMS<float> ZM:register(t2);\n"
+"float pz(Q i) : SV_Depth { return ZM.Load(int2(i.p.xy), 0); }\n"
 "int4 at(int2 q) { int2 lim = int2(640, 528) * k0.z - 1; q = clamp(q, 0, lim);\n"
 " if (k1.w == 3) { int z = int(round(Z.Load(int3(q, 0)) * 16777215.0)); return int4((z >> 16) & 255, (z >> 8) & 255, z & 255, 255); }\n"
 " int4 v = int4(round(A.Load(int3(q, 0)) * 255.0)); int al = k1.w == 1 ? v.a : 255;\n"
@@ -1975,10 +2747,59 @@ static const char hlsl_rest[] =
 /* the way to the window: each new pixel is the average of what it covers (four soft looks) */
 "float4 pw(Q i) : SV_Target { float2 step = k3.zw / float2(k2.zw), c = k3.xy + i.p.xy * step, d = step >= 2 ? step * 0.25 : max(step - 1, 0) * 0.5; float2 m = float2(640, 528) * k0.z;\n"
 " return float4((A.SampleLevel(L, (c + float2(-d.x, -d.y)) / m, 0) + A.SampleLevel(L, (c + float2(d.x, -d.y)) / m, 0) + A.SampleLevel(L, (c + float2(-d.x, d.y)) / m, 0) + A.SampleLevel(L, (c + d) / m, 0)).rgb * 0.25, 1); }\n";
+/* FXAA (after Timothy Lottes' FXAA 3.11, "quality" kind): finds the edge through each pixel from the brightness around it,
+   follows it both ways to its ends and mixes in the pixel across it by how far along the edge it is; k3: 1 / size, size */
+static const char hlsl_fxaa[] =
+"cbuffer K : register(b1) { int4 k0, k1, k2; float4 k3; };\n"
+"Texture2D A:register(t0); SamplerState L:register(s0);\n"
+"struct Q { float4 p:SV_Position; float4 c:C0; };\n"
+"float lu(float2 u) { return dot(A.SampleLevel(L, u, 0).rgb, float3(0.299, 0.587, 0.114)); }\n"
+"float4 pf(Q i) : SV_Target { float2 rc = k3.xy, uv = i.p.xy * rc; float4 cM = A.SampleLevel(L, uv, 0);\n"
+" float lM = dot(cM.rgb, float3(0.299, 0.587, 0.114)), lN = lu(uv + float2(0, -rc.y)), lS = lu(uv + float2(0, rc.y)), lW = lu(uv + float2(-rc.x, 0)), lE = lu(uv + float2(rc.x, 0));\n"
+" float mn = min(lM, min(min(lN, lS), min(lW, lE))), mx = max(lM, max(max(lN, lS), max(lW, lE))), rg = mx - mn;\n"
+" if (rg < max(0.0312, mx * 0.125)) return float4(cM.rgb, 1);\n"
+" float lNW = lu(uv - rc), lSE = lu(uv + rc), lNE = lu(uv + float2(rc.x, -rc.y)), lSW = lu(uv + float2(-rc.x, rc.y));\n"
+" float lNS = lN + lS, lWE = lW + lE;\n"
+" float eH = abs(-2.0 * lW + lNW + lSW) + abs(-2.0 * lM + lNS) * 2.0 + abs(-2.0 * lE + lNE + lSE);\n"
+" float eV = abs(-2.0 * lN + lNW + lNE) + abs(-2.0 * lM + lWE) * 2.0 + abs(-2.0 * lS + lSW + lSE);\n"
+" bool hz = eH >= eV; float l1 = hz ? lN : lW, l2 = hz ? lS : lE, g1 = l1 - lM, g2 = l2 - lM; bool st1 = abs(g1) >= abs(g2);\n"
+" float gs = 0.25 * max(abs(g1), abs(g2)), sl = hz ? rc.y : rc.x, ll;\n"
+" if (st1) { sl = -sl; ll = 0.5 * (l1 + lM); } else ll = 0.5 * (l2 + lM);\n"
+" float2 cu = uv; if (hz) cu.y += sl * 0.5; else cu.x += sl * 0.5;\n"
+" float2 of = hz ? float2(rc.x, 0) : float2(0, rc.y), u1 = cu - of, u2 = cu + of;\n"
+" float e1 = lu(u1) - ll, e2 = lu(u2) - ll; bool r1 = abs(e1) >= gs, r2 = abs(e2) >= gs;\n"
+" static const float QS[12] = { 1, 1, 1, 1, 1, 1.5, 2, 2, 2, 2, 4, 8 };\n"
+" [loop] for (int k = 0; k < 12 && !(r1 && r2); k++) {\n"
+"  if (!r1) { u1 -= of * QS[k]; e1 = lu(u1) - ll; r1 = abs(e1) >= gs; }\n"
+"  if (!r2) { u2 += of * QS[k]; e2 = lu(u2) - ll; r2 = abs(e2) >= gs; } }\n"
+" float d1 = hz ? uv.x - u1.x : uv.y - u1.y, d2 = hz ? u2.x - uv.x : u2.y - uv.y; bool dir1 = d1 < d2; float dm = min(d1, d2), el = d1 + d2;\n"
+" float po = -dm / el + 0.5; bool ok = ((dir1 ? e1 : e2) < 0.0) != (lM < ll); float fo = ok ? po : 0.0;\n"
+" float av = (2.0 * (lNS + lWE) + (lNW + lSW + lNE + lSE)) / 12.0, s1 = saturate(abs(av - lM) / rg), s2 = (-2.0 * s1 + 3.0) * s1 * s1;\n"
+" fo = max(fo, s2 * s2 * 0.75);\n"
+" float2 fu = uv; if (hz) fu.y += fo * sl; else fu.x += fo * sl;\n"
+" return float4(A.SampleLevel(L, fu, 0).rgb, 1); }\n";
+@@SMAA@@
+/* SMAA 1x around its library: three passes (edges, blending weights, mixing the neighbours) over the whole picture */
+static const char hlsl_smaa_head[] =
+"cbuffer K : register(b1) { int4 k0, k1, k2; float4 k3; };\n"
+"#define SMAA_RT_METRICS k3\n#define SMAA_HLSL_4 1\n#define SMAA_PRESET_HIGH 1\n";
+static const char hlsl_smaa_tail[] =
+"Texture2D colorTex:register(t0); Texture2D edgesTex:register(t1); Texture2D blendTex:register(t2); Texture2D areaTex:register(t3); Texture2D searchTex:register(t4);\n"
+"float4 fsq(uint i, out float2 uv) { float2 t = float2((i << 1) & 2, i & 2); uv = t; return float4(t * float2(2, -2) + float2(-1, 1), 0, 1); }\n"
+"void ve(uint i:SV_VertexID, out float4 p:SV_Position, out float2 uv:TEXCOORD0, out float4 o0:TEXCOORD1, out float4 o1:TEXCOORD2, out float4 o2:TEXCOORD3)\n"
+"{ p = fsq(i, uv); float4 o[3]; SMAAEdgeDetectionVS(uv, o); o0 = o[0]; o1 = o[1]; o2 = o[2]; }\n"
+"float2 pe(float4 p:SV_Position, float2 uv:TEXCOORD0, float4 o0:TEXCOORD1, float4 o1:TEXCOORD2, float4 o2:TEXCOORD3) : SV_Target\n"
+"{ float4 o[3] = { o0, o1, o2 }; return SMAALumaEdgeDetectionPS(uv, o, colorTex); }\n"
+"void vb(uint i:SV_VertexID, out float4 p:SV_Position, out float2 uv:TEXCOORD0, out float2 px:TEXCOORD1, out float4 o0:TEXCOORD2, out float4 o1:TEXCOORD3, out float4 o2:TEXCOORD4)\n"
+"{ p = fsq(i, uv); float4 o[3]; SMAABlendingWeightCalculationVS(uv, px, o); o0 = o[0]; o1 = o[1]; o2 = o[2]; }\n"
+"float4 pb(float4 p:SV_Position, float2 uv:TEXCOORD0, float2 px:TEXCOORD1, float4 o0:TEXCOORD2, float4 o1:TEXCOORD3, float4 o2:TEXCOORD4) : SV_Target\n"
+"{ float4 o[3] = { o0, o1, o2 }; return SMAABlendingWeightCalculationPS(uv, px, o, edgesTex, areaTex, searchTex, float4(0, 0, 0, 0)); }\n"
+"void vn(uint i:SV_VertexID, out float4 p:SV_Position, out float2 uv:TEXCOORD0, out float4 o:TEXCOORD1) { p = fsq(i, uv); SMAANeighborhoodBlendingVS(uv, o); }\n"
+"float4 pn(float4 p:SV_Position, float2 uv:TEXCOORD0, float4 o:TEXCOORD1) : SV_Target { return SMAANeighborhoodBlendingPS(uv, o, colorTex, blendTex); }\n";
 
 typedef struct { uint64_t key; ID3D11ShaderResourceView *v; uint32_t used, size; } Kept;
 typedef struct { uint32_t at; int W, H, fmt; ID3D11Texture2D *t; ID3D11ShaderResourceView *v; ID3D11RenderTargetView *r; uint32_t used; } Copied;
-typedef struct { int w, h; ID3D11Texture2D *t, *back; ID3D11RenderTargetView *r; } Out;
+typedef struct { int w, h; ID3D11Texture2D *t, *back[2]; ID3D11RenderTargetView *r; } Out;   /* (two read-back copies: see gpu_show) */
 static ID3D11Device *D;
 static ID3D11DeviceContext *X;
 static int S = 1, lost;
@@ -1988,7 +2809,8 @@ static ID3D11RenderTargetView *ec_r;
 static ID3D11ShaderResourceView *ec_v, *ez_v;
 static ID3D11DepthStencilView *ez_d;
 static ID3D11VertexShader *vs_draw, *vs_quad;
-static ID3D11PixelShader *ps_draw, *ps_fill, *ps_copy, *ps_show;
+static pD3DCompile sp_comp;                               /* (see spec_get) */
+static ID3D11PixelShader *ps_draw, *ps_one, *ps_fill, *ps_copy, *ps_show;   /* ps_one: ps_draw for one stage without indirect textures */
 static ID3D11InputLayout *layout;
 static ID3D11Buffer *cb_draw, *cb_rest, *vb, *ib;
 static size_t vb_n, ib_n;
@@ -2001,6 +2823,20 @@ static Kept kept[KEPT];
 #define COPIES 128
 static Copied copies[COPIES];
 static Out outs[2];
+/* Anti-aliasing. MSAA: the game draws into many-sample copies of its picture and depth (ecm, ezm); before anything looks
+   at the picture (a copy for the game's effects, the way to the window) they are boiled down into ec and ez. FXAA / SMAA:
+   one or three passes over the finished picture on its way to the window (aa_t), nothing else changes. */
+static int MS = 1, ms_dirty, post;                        /* samples; drawn into since the last boiling down; 1 FXAA, 2 SMAA ready */
+static ID3D11Texture2D *ecm, *ezm;
+static ID3D11RenderTargetView *ecm_r;
+static ID3D11DepthStencilView *ezm_d;
+static ID3D11ShaderResourceView *ezm_v;
+static ID3D11PixelShader *ps_zres, *ps_fxaa, *ps_se, *ps_sb, *ps_sn;
+static ID3D11VertexShader *vs_se, *vs_sb, *vs_sn;
+static ID3D11Texture2D *aa_t, *sm_e, *sm_b;
+static ID3D11RenderTargetView *aa_r, *sm_er, *sm_br;
+static ID3D11ShaderResourceView *aa_v, *sm_ev, *sm_bv, *sm_av, *sm_sv;
+static ID3D11SamplerState *sm_lin, *sm_pt;
 static int wrong(HRESULT h) { if (FAILED(h)) { lost = 1; return 1; } return 0; }
 #define RES(x) ((ID3D11Resource *)(x))
 
@@ -2036,6 +2872,103 @@ static ID3DBlob *build(pD3DCompile comp, const char *src, const char *name, cons
         return NULL;
     }
     return b;
+}
+static int rt_view(int w, int h, DXGI_FORMAT f, ID3D11Texture2D **t, ID3D11RenderTargetView **r, ID3D11ShaderResourceView **v)
+{                                                         /* (optional parts: a failure isn't the card lost) */
+    D3D11_TEXTURE2D_DESC d;
+    memset(&d, 0, sizeof d);
+    d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1; d.Format = f; d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    return !FAILED(ID3D11Device_CreateTexture2D(D, &d, NULL, t)) && !FAILED(ID3D11Device_CreateRenderTargetView(D, RES(*t), NULL, r)) &&
+           !FAILED(ID3D11Device_CreateShaderResourceView(D, RES(*t), NULL, v));
+}
+static int fixed_tex(int w, int h, DXGI_FORMAT f, const unsigned char *px, int pitch, ID3D11ShaderResourceView **v)
+{
+    D3D11_TEXTURE2D_DESC d;
+    D3D11_SUBRESOURCE_DATA s = {px, (UINT)pitch, 0};
+    ID3D11Texture2D *t = NULL;
+    memset(&d, 0, sizeof d);
+    d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1; d.Format = f; d.SampleDesc.Count = 1;
+    d.Usage = D3D11_USAGE_IMMUTABLE; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    if (FAILED(ID3D11Device_CreateTexture2D(D, &d, &s, &t))) return 0;
+    const int ok = !FAILED(ID3D11Device_CreateShaderResourceView(D, RES(t), NULL, v));
+    ID3D11Texture2D_Release(t);
+    return ok;
+}
+static ID3D11PixelShader *ps_from(pD3DCompile comp, const char *src, const char *name)
+{
+    char note[600];
+    ID3D11PixelShader *p = NULL;
+    ID3DBlob *b = build(comp, src, name, "ps_5_0", note, sizeof note);
+    if (!b) return NULL;
+    if (FAILED(ID3D11Device_CreatePixelShader(D, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &p))) p = NULL;
+    ID3D10Blob_Release(b);
+    return p;
+}
+static ID3D11VertexShader *vs_from(pD3DCompile comp, const char *src, const char *name)
+{
+    char note[600];
+    ID3D11VertexShader *p = NULL;
+    ID3DBlob *b = build(comp, src, name, "vs_5_0", note, sizeof note);
+    if (!b) return NULL;
+    if (FAILED(ID3D11Device_CreateVertexShader(D, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &p))) p = NULL;
+    ID3D10Blob_Release(b);
+    return p;
+}
+static void aa_setup(pD3DCompile comp)                    /* what the launcher's Anti-Aliasing asks for, as far as the card can */
+{
+    const int W = EW * S, H = EH * S;
+    D3D11_SAMPLER_DESC sd;
+    memset(&sd, 0, sizeof sd);
+    sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.ComparisonFunc = D3D11_COMPARISON_NEVER; sd.MaxAnisotropy = 1;
+    sd.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+    if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lin))) return;
+    sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+    if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_pt))) return;
+    if (gpu_aa >= 3) {                                    /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
+        int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
+        for (; want > 1; want >>= 1) {
+            UINT q1 = 0, q2 = 0;
+            ID3D11Device_CheckMultisampleQualityLevels(D, DXGI_FORMAT_B8G8R8A8_UNORM, (UINT)want, &q1);
+            ID3D11Device_CheckMultisampleQualityLevels(D, DXGI_FORMAT_D24_UNORM_S8_UINT, (UINT)want, &q2);
+            if (q1 && q2) break;
+        }
+        if (want < 2 || !(ps_zres = ps_from(comp, hlsl_rest, "pz"))) return;
+        D3D11_TEXTURE2D_DESC d;
+        memset(&d, 0, sizeof d);
+        d.Width = (UINT)W; d.Height = (UINT)H; d.MipLevels = 1; d.ArraySize = 1; d.SampleDesc.Count = (UINT)want; d.Usage = D3D11_USAGE_DEFAULT;
+        d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.BindFlags = D3D11_BIND_RENDER_TARGET;
+        if (FAILED(ID3D11Device_CreateTexture2D(D, &d, NULL, &ecm))) return;
+        d.Format = DXGI_FORMAT_R24G8_TYPELESS; d.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(ID3D11Device_CreateTexture2D(D, &d, NULL, &ezm))) return;
+        D3D11_DEPTH_STENCIL_VIEW_DESC zd;
+        memset(&zd, 0, sizeof zd);
+        zd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; zd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2DMS;
+        D3D11_SHADER_RESOURCE_VIEW_DESC zv;
+        memset(&zv, 0, sizeof zv);
+        zv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; zv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2DMS;
+        if (FAILED(ID3D11Device_CreateRenderTargetView(D, RES(ecm), NULL, &ecm_r)) || FAILED(ID3D11Device_CreateDepthStencilView(D, RES(ezm), &zd, &ezm_d)) ||
+            FAILED(ID3D11Device_CreateShaderResourceView(D, RES(ezm), &zv, &ezm_v))) return;
+        float black[4] = {0, 0, 0, 0};
+        ID3D11DeviceContext_ClearRenderTargetView(X, ecm_r, black);
+        ID3D11DeviceContext_ClearDepthStencilView(X, ezm_d, D3D11_CLEAR_DEPTH, 0, 0);
+        MS = want;
+    } else if (gpu_aa == 1) {                             /* FXAA */
+        if ((ps_fxaa = ps_from(comp, hlsl_fxaa, "pf")) && rt_view(W, H, DXGI_FORMAT_B8G8R8A8_UNORM, &aa_t, &aa_r, &aa_v)) post = 1;
+    } else if (gpu_aa == 2) {                             /* SMAA */
+        const size_t n = sizeof hlsl_smaa_head + sizeof hlsl_smaa_lib + sizeof hlsl_smaa_tail;
+        char *src = malloc(n);
+        if (!src) return;
+        snprintf(src, n, "%s%s%s", hlsl_smaa_head, hlsl_smaa_lib, hlsl_smaa_tail);
+        vs_se = vs_from(comp, src, "ve"); ps_se = ps_from(comp, src, "pe");
+        vs_sb = vs_from(comp, src, "vb"); ps_sb = ps_from(comp, src, "pb");
+        vs_sn = vs_from(comp, src, "vn"); ps_sn = ps_from(comp, src, "pn");
+        free(src);
+        if (vs_se && ps_se && vs_sb && ps_sb && vs_sn && ps_sn &&
+            fixed_tex(160, 560, DXGI_FORMAT_R8G8_UNORM, smaa_area, 160 * 2, &sm_av) && fixed_tex(64, 16, DXGI_FORMAT_R8_UNORM, smaa_search, 64, &sm_sv) &&
+            rt_view(W, H, DXGI_FORMAT_R8G8_UNORM, &sm_e, &sm_er, &sm_ev) && rt_view(W, H, DXGI_FORMAT_R8G8B8A8_UNORM, &sm_b, &sm_br, &sm_bv) &&
+            rt_view(W, H, DXGI_FORMAT_B8G8R8A8_UNORM, &aa_t, &aa_r, &aa_v)) post = 2;
+    }
 }
 int gpu_start(int scale, char *note, size_t n)
 {
@@ -2077,6 +3010,18 @@ int gpu_start(int scale, char *note, size_t n)
 #undef P
 #undef N
     ID3D10Blob_Release(v1); ID3D10Blob_Release(p1); ID3D10Blob_Release(v2); ID3D10Blob_Release(p2); ID3D10Blob_Release(p3); ID3D10Blob_Release(p4);
+    if (!getenv("TFU2_NO_SPEC")) sp_comp = comp;           /* (TFU2_NO_SPEC=1: only the general programs, to compare) */
+    {                                                     /* (without it every draw takes ps_draw) */
+        static const char one[] = "#define ONE 1\n";
+        char *src = malloc(sizeof one + sizeof hlsl_draw);
+        if (src) {
+            memcpy(src, one, sizeof one - 1); memcpy(src + sizeof one - 1, hlsl_draw, sizeof hlsl_draw);
+            char why[400];
+            ID3DBlob *b = build(comp, src, "ps", "ps_5_0", why, sizeof why);
+            if (b) { if (FAILED(ID3D11Device_CreatePixelShader(D, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &ps_one))) ps_one = NULL; ID3D10Blob_Release(b); }
+            free(src);
+        }
+    }
     if (!make_tex(EW * S, EH * S, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &ec) ||
         !make_tex(EW * S, EH * S, 1, DXGI_FORMAT_R24G8_TYPELESS, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, &ez)) return 0;
     D3D11_DEPTH_STENCIL_VIEW_DESC zd;
@@ -2097,7 +3042,9 @@ int gpu_start(int scale, char *note, size_t n)
     float black[4] = {0, 0, 0, 0};
     ID3D11DeviceContext_ClearRenderTargetView(X, ec_r, black);
     ID3D11DeviceContext_ClearDepthStencilView(X, ez_d, D3D11_CLEAR_DEPTH, 0, 0);
-    snprintf(note, n, "%ls", bd.Description);
+    aa_setup(comp);
+    if (MS > 1) snprintf(note, n, "%ls, MSAA %dx", bd.Description, MS);
+    else snprintf(note, n, "%ls%s", bd.Description, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
     return 1;
 }
 static ID3D11BlendState *blend_of(int b)                  /* 1 on, 2 subtract, 4 colour, 8 alpha, 16 has see-through, 32 fixed alpha, 64.. source factor, 512.. target factor */
@@ -2159,7 +3106,8 @@ static ID3D11SamplerState *sampler_of(const GpuTex *t)
     D3D11_SAMPLER_DESC d;
     memset(&d, 0, sizeof d);
     d.Filter = t->smooth ? (t->mips ? D3D11_FILTER_ANISOTROPIC : D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT) : D3D11_FILTER_MIN_MAG_MIP_POINT;
-    d.MaxAnisotropy = t->smooth && t->mips ? 8 : 1;
+    d.MaxAnisotropy = t->smooth && t->mips ? (UINT)(gpu_aniso < 1 ? 1 : gpu_aniso > 16 ? 16 : gpu_aniso) : 1;   /* (the launcher's
+                                                             Anisotropic filtering) */
     d.AddressU = am[ws]; d.AddressV = am[wt]; d.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     d.ComparisonFunc = D3D11_COMPARISON_NEVER;
     d.MaxLOD = t->mips ? 20.f : 0.f;
@@ -2171,21 +3119,84 @@ static void view(int w, int h)
     D3D11_VIEWPORT v = {0, 0, (float)w, (float)h, 0, 1};
     ID3D11DeviceContext_RSSetViewports(X, 1, &v);
 }
+/* Programs made for one set-up each (as Dolphin does): the draw program reads the stages from numbers it is given,
+   which costs the card a lot where effects cover the screen many times over. A helper thread builds one for each
+   set-up it sees (stages, alpha test), and until it is there, the general program draws. */
+#define SP_N 4096
+#define SP_K 70
+typedef struct { int32_t k[SP_K]; int nk; volatile LONG state; ID3DBlob *blob; ID3D11PixelShader *ps; } Spec;   /* state: 1 waiting, 2 built, 3 ready, 4 failed */
+static Spec sp_tab[SP_N];
+static int sp_q[SP_N]; static volatile LONG sp_qw, sp_qr;
+static HANDLE sp_wake, sp_thr;
+static DWORD WINAPI sp_worker(LPVOID u)
+{
+    (void)u;
+    static char src[sizeof hlsl_draw + 4096];
+    for (;;) {
+        if (sp_qr == sp_qw) { WaitForSingleObject(sp_wake, 200); continue; }
+        Spec *e = &sp_tab[sp_q[sp_qr % SP_N]];
+        const int32_t *k = e->k;
+        const int nst = k[0];
+        int at = snprintf(src, 4096, "#define SPEC 1\n#define NSTC %d\n#define MY %d\n#define MZ %d\n#define MW %d\n#define IZ %d\nstatic const int4 spa[%d] = {",
+                          nst, k[1], k[2], k[3], k[4], nst);
+        for (int n = 0; n < nst; n++) at += snprintf(src + at, 4096 - at, "%sint4(%d, %d, %d, %d)", n ? ", " : "", k[5 + 4 * n], k[6 + 4 * n], k[7 + 4 * n], k[8 + 4 * n]);
+        at += snprintf(src + at, 4096 - at, "};\n");
+        memcpy(src + at, hlsl_draw, sizeof hlsl_draw);
+        ID3DBlob *b = NULL, *er = NULL;
+        if (!FAILED(sp_comp(src, strlen(src), NULL, NULL, NULL, "ps", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &er)) && b) { e->blob = b; InterlockedExchange(&e->state, 2); }
+        else InterlockedExchange(&e->state, 4);
+        if (er) ID3D10Blob_Release(er);
+        InterlockedIncrement(&sp_qr);
+    }
+    return 0;
+}
+static ID3D11PixelShader *spec_get(const GpuDraw *d)       /* this set-up's own program, if there is one by now */
+{
+    if (!sp_comp || d->ind[0] || d->m0[0] < 1 || d->m0[0] > 16) return NULL;
+    int32_t k[SP_K]; int nk = 0;
+    k[nk++] = d->m0[0]; k[nk++] = d->m0[1]; k[nk++] = d->m0[2]; k[nk++] = d->m0[3]; k[nk++] = d->ind[2];
+    for (int n = 0; n < d->m0[0]; n++) for (int j = 0; j < 4; j++) k[nk++] = d->st[n * 2][j];
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < nk; i++) { h ^= (uint32_t)k[i]; h *= 16777619u; }
+    for (int t = 0; t < 32; t++) {
+        Spec *e = &sp_tab[(h + (uint32_t)t) % SP_N];
+        if (!e->state) {                                  /* new: to the helper thread */
+            if (sp_qw - sp_qr >= SP_N - 1) return NULL;
+            if (!sp_thr) { sp_wake = CreateEventA(NULL, FALSE, FALSE, NULL); sp_thr = CreateThread(NULL, 0, sp_worker, NULL, 0, NULL); if (sp_thr) SetThreadPriority(sp_thr, THREAD_PRIORITY_BELOW_NORMAL); }
+            memcpy(e->k, k, (size_t)nk * sizeof *k); e->nk = nk; e->state = 1;
+            sp_q[sp_qw % SP_N] = (int)((h + (uint32_t)t) % SP_N);
+            InterlockedIncrement(&sp_qw);
+            if (sp_wake) SetEvent(sp_wake);
+            return NULL;
+        }
+        if (e->nk != nk || memcmp(e->k, k, (size_t)nk * sizeof *k)) continue;
+        if (e->state == 2) {
+            if (FAILED(ID3D11Device_CreatePixelShader(D, ID3D10Blob_GetBufferPointer(e->blob), ID3D10Blob_GetBufferSize(e->blob), NULL, &e->ps))) e->ps = NULL;
+            ID3D10Blob_Release(e->blob); e->blob = NULL;
+            e->state = e->ps ? 3 : 4;
+        }
+        return e->state == 3 ? e->ps : NULL;
+    }
+    return NULL;
+}
 static int quad_on;                                       /* the card is set up for a clear, copy or show, not for the game's triangles */
+static int quad_was = 1;                                  /* to_draw set ps_draw: gpu_state sets its pixel program again */
 static void to_draw(void)
 {
+    ms_dirty = 1;
     if (!quad_on) return;
-    ID3D11ShaderResourceView *none[2] = {NULL, NULL};
-    ID3D11DeviceContext_PSSetShaderResources(X, 0, 2, none);
+    ID3D11ShaderResourceView *none[3] = {NULL, NULL, NULL};
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 3, none);
     UINT stride = VERT, off = 0;
-    ID3D11DeviceContext_OMSetRenderTargets(X, 1, &ec_r, ez_d);
+    ID3D11RenderTargetView *rt = MS > 1 ? ecm_r : ec_r;
+    ID3D11DeviceContext_OMSetRenderTargets(X, 1, &rt, MS > 1 ? ezm_d : ez_d);
     view(EW * S, EH * S);
     ID3D11DeviceContext_IASetInputLayout(X, layout);
     ID3D11DeviceContext_IASetPrimitiveTopology(X, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     if (vb) ID3D11DeviceContext_IASetVertexBuffers(X, 0, 1, &vb, &stride, &off);
     if (ib) ID3D11DeviceContext_IASetIndexBuffer(X, ib, DXGI_FORMAT_R32_UINT, 0);
     ID3D11DeviceContext_VSSetShader(X, vs_draw, NULL, 0);
-    ID3D11DeviceContext_PSSetShader(X, ps_draw, NULL, 0);
+    ID3D11DeviceContext_PSSetShader(X, ps_draw, NULL, 0); quad_was = 1;
     ID3D11DeviceContext_VSSetConstantBuffers(X, 0, 1, &cb_draw);
     ID3D11DeviceContext_PSSetConstantBuffers(X, 0, 1, &cb_draw);
     ID3D11DeviceContext_RSSetState(X, rast_box);
@@ -2203,6 +3214,55 @@ static void to_quad(ID3D11PixelShader *ps, int scissor)
     ID3D11DeviceContext_PSSetConstantBuffers(X, 1, 1, &cb_rest);
     ID3D11DeviceContext_RSSetState(X, scissor ? rast_box : rast);
     quad_on = 1;
+}
+static void ms_resolve(void)                              /* MSAA: the many-sample picture and depth into ec and ez */
+{
+    if (MS < 2 || !ms_dirty) return;
+    ms_dirty = 0;
+    ID3D11ShaderResourceView *none[8] = {NULL};
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
+    ID3D11DeviceContext_OMSetRenderTargets(X, 0, NULL, NULL);
+    ID3D11DeviceContext_ResolveSubresource(X, RES(ec), 0, RES(ecm), 0, DXGI_FORMAT_B8G8R8A8_UNORM);
+    memset(rest, 0, sizeof rest);
+    to_quad(ps_zres, 0);
+    ID3D11DeviceContext_OMSetRenderTargets(X, 0, NULL, ez_d);
+    ID3D11DeviceContext_PSSetShaderResources(X, 2, 1, &ezm_v);
+    ID3D11DeviceContext_OMSetBlendState(X, mask_of(0), NULL, 0xFFFFFFFFu);
+    ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(1 | 7 << 1 | 16), 0);   /* (always, written) */
+    view(EW * S, EH * S);
+    ID3D11DeviceContext_Draw(X, 3, 0);
+    ID3D11DeviceContext_PSSetShaderResources(X, 2, 1, none);
+}
+static void post_pass(ID3D11VertexShader *vs, ID3D11PixelShader *ps, ID3D11RenderTargetView *to, int clear, ID3D11ShaderResourceView **in, int nin)
+{
+    float zero[4] = {0, 0, 0, 0};
+    ID3D11ShaderResourceView *none[8] = {NULL};
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
+    to_quad(ps, 0);
+    if (vs) ID3D11DeviceContext_VSSetShader(X, vs, NULL, 0);
+    if (clear) ID3D11DeviceContext_ClearRenderTargetView(X, to, zero);
+    ID3D11DeviceContext_OMSetRenderTargets(X, 1, &to, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, (UINT)nin, in);
+    ID3D11SamplerState *sm[2] = {sm_lin, sm_pt};
+    ID3D11DeviceContext_PSSetSamplers(X, 0, 2, sm);
+    ID3D11DeviceContext_OMSetBlendState(X, mask_of(15), NULL, 0xFFFFFFFFu);
+    ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(0), 0);
+    view(EW * S, EH * S);
+    ID3D11DeviceContext_Draw(X, 3, 0);
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
+}
+static ID3D11ShaderResourceView *post_run(void)           /* FXAA / SMAA over the finished picture: what to show */
+{
+    if (!post) return ec_v;
+    memset(rest, 0, sizeof rest);
+    float *c = (float *)&rest[12];
+    c[0] = 1.f / (float)(EW * S); c[1] = 1.f / (float)(EH * S); c[2] = (float)(EW * S); c[3] = (float)(EH * S);
+    if (post == 1) { post_pass(NULL, ps_fxaa, aa_r, 0, &ec_v, 1); return aa_v; }
+    ID3D11ShaderResourceView *e[1] = {ec_v}, *b[5] = {NULL, sm_ev, NULL, sm_av, sm_sv}, *f[3] = {ec_v, NULL, sm_bv};
+    post_pass(vs_se, ps_se, sm_er, 1, e, 1);
+    post_pass(vs_sb, ps_sb, sm_br, 1, b, 5);
+    post_pass(vs_sn, ps_sn, aa_r, 0, f, 3);
+    return aa_v;
 }
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index)
 {
@@ -2237,6 +3297,12 @@ void gpu_ready(void)
 void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const int *box)
 {
     to_draw();
+    {
+        static ID3D11PixelShader *now;
+        ID3D11PixelShader *want = spec_get(d);
+        if (!want) want = ps_one && d->m0[0] == 1 && !d->ind[0] ? ps_one : ps_draw;
+        if (want != now || quad_was) { ID3D11DeviceContext_PSSetShader(X, want, NULL, 0); now = want; quad_was = 0; }
+    }
     fill(cb_draw, d, sizeof *d);
     ID3D11ShaderResourceView *v[8];
     ID3D11SamplerState *s[8];
@@ -2273,6 +3339,7 @@ void *gpu_copied(uint32_t at, int *W, int *H, int *fmt)
 }
 void gpu_copy(const GpuCopy *k)
 {
+    ms_resolve();
     Copied *c = NULL, *old = &copies[0];
     for (int i = 0; i < COPIES; i++) {
         if (copies[i].v && copies[i].at == k->dst) c = &copies[i];
@@ -2341,9 +3408,10 @@ void *gpu_tex_make(uint64_t key, int w, int h, const uint32_t *px)
 static int out_make(Out *o, int w, int h)
 {
     if (o->t && o->w == w && o->h == h) return 1;
-    if (o->t) { ID3D11Texture2D_Release(o->t); ID3D11Texture2D_Release(o->back); ID3D11RenderTargetView_Release(o->r); memset(o, 0, sizeof *o); }
+    if (o->t) { ID3D11Texture2D_Release(o->t); ID3D11Texture2D_Release(o->back[0]); ID3D11Texture2D_Release(o->back[1]); ID3D11RenderTargetView_Release(o->r); memset(o, 0, sizeof *o); }
     if (!make_tex(w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, &o->t) ||
-        !make_tex(w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, &o->back) || wrong(ID3D11Device_CreateRenderTargetView(D, RES(o->t), NULL, &o->r))) return 0;
+        !make_tex(w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, &o->back[0]) || !make_tex(w, h, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, &o->back[1]) ||
+        wrong(ID3D11Device_CreateRenderTargetView(D, RES(o->t), NULL, &o->r))) return 0;
     o->w = w; o->h = h;
     return 1;
 }
@@ -2357,6 +3425,7 @@ static int read_back(ID3D11Texture2D *t, int w, int h, uint32_t *to)
 }
 int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, uint32_t *big)
 {
+    static int cur, have_last, lw, lh, lbw, lbh, lbig;              /* the read-back copy written now; the sizes of the picture before */
     if (!soft) {
         D3D11_SAMPLER_DESC d;
         memset(&d, 0, sizeof d);
@@ -2364,6 +3433,8 @@ int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
         d.ComparisonFunc = D3D11_COMPARISON_NEVER; d.MaxAnisotropy = 1;
         if (wrong(ID3D11Device_CreateSamplerState(D, &d, &soft))) return 0;
     }
+    ms_resolve();
+    ID3D11ShaderResourceView *src = post_run();
     ID3D11ShaderResourceView *none[8] = {NULL};
     ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
     for (int i = 0; i < 2; i++) {
@@ -2376,22 +3447,35 @@ int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
         c[0] = (float)(x0 * S); c[1] = (float)(y0 * S); c[2] = (float)(w * S); c[3] = (float)(h * S);
         to_quad(ps_show, 0);
         ID3D11DeviceContext_OMSetRenderTargets(X, 1, &outs[i].r, NULL);
-        ID3D11DeviceContext_PSSetShaderResources(X, 0, 1, &ec_v);
+        ID3D11DeviceContext_PSSetShaderResources(X, 0, 1, &src);
         ID3D11DeviceContext_PSSetSamplers(X, 0, 1, &soft);
         ID3D11DeviceContext_OMSetBlendState(X, mask_of(15), NULL, 0xFFFFFFFFu);
         ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(0), 0);
         view(tw, th);
         ID3D11DeviceContext_Draw(X, 3, 0);
-        ID3D11DeviceContext_CopyResource(X, RES(outs[i].back), RES(outs[i].t));
+        ID3D11DeviceContext_CopyResource(X, RES(outs[i].back[cur]), RES(outs[i].t));
     }
     ID3D11DeviceContext_Flush(X);
-    if (!read_back(outs[0].back, w, h, small_px)) return 0;
-    if (big && !read_back(outs[1].back, bw, bh, big)) return 0;
+    /* The picture comes back one frame late: the card's copy of THIS picture is left to finish while the game goes on, and the
+       one from the frame before (long finished) is read now. Waiting for each picture had the card and the processor take
+       turns - 14 ms a picture at 3200 x 2640 with nothing else happening (native_report). When the sizes change (another
+       part of the picture, the window resized) this picture is waited for once, as before; the next one is then shown a
+       second time while the line fills again. */
+    /* (The window's pictures go round three buffers, so a frame where nothing was read handed over one from three pictures
+       back - or, if that buffer was new, nothing at all: a black frame. So something is always read: the other read-back
+       copy always holds the picture before this one, whether it was read late or waited for.) */
+    const int same = have_last && lw == w && lh == h && lbw == bw && lbh == bh && lbig == (big != NULL);
+    const int from = same ? cur ^ 1 : cur;
+    if (!read_back(outs[0].back[from], w, h, small_px)) return 0;
+    if (big && !read_back(outs[1].back[from], bw, bh, big)) return 0;
+    have_last = 1; lw = w; lh = h; lbw = bw; lbh = bh; lbig = big != NULL;
+    cur ^= 1;
     return !lost;
 }
 int gpu_peek(uint32_t *colour, uint32_t *z)
 {
     ID3D11Texture2D *t;
+    ms_resolve();
     if (!make_tex(EW * S, EH * S, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_STAGING, 0, &t)) return 0;
     ID3D11DeviceContext_CopyResource(X, RES(t), RES(ec));
     int ok = read_back(t, EW * S, EH * S, colour);
@@ -2427,7 +3511,7 @@ RUNTIME_MAIN_C = r"""/* runtime_main.c - the native port's runtime (generated by
 #define MEM1_SIZE 0x01800000u   /* 24 MB */
 #define MEM2_SIZE 0x04000000u   /* 64 MB */
 uint8_t mem1[MEM1_SIZE + 16];                             /* (+16: a read across the very end stays inside) */
-static uint8_t mem2[MEM2_SIZE + 16];
+uint8_t mem2[MEM2_SIZE + 16];                             /* (not static: the translated code reaches it straight) */
 uint32_t g_trace[TRACE_N], g_trace_sp[TRACE_N];
 uint32_t g_reservation_addr;
 int g_reservation_valid;
@@ -2469,6 +3553,23 @@ static unsigned long long gx_fifo_bytes;
 static void rt_stop(const char *fmt, ...);
 static __thread int g_snap;                              /* 1: write the report but keep the game running */
 static __thread const char *thr_name = "the game's own code";   /* for the crash report */
+/* the threads the F3 overlay measures (its Threads line): each signs itself in, once, with what it does */
+enum { THR_GAME, THR_CHIP, THR_SOUND, THR_DRAW, THR_UNPACK };
+#define THR_MAX 32
+static void *thr_h[THR_MAX];
+static unsigned char thr_kind[THR_MAX];
+static volatile int thr_n;
+__declspec(dllimport) void *__stdcall OpenThread(unsigned long what, int inherit, unsigned long id);
+__declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
+static void thr_sign_in(int kind)
+{
+    void *h = OpenThread(0x0800u, 0, GetCurrentThreadId());   /* THREAD_QUERY_LIMITED_INFORMATION: its times */
+    if (!h) return;
+    const int i = __atomic_fetch_add(&thr_n, 1, __ATOMIC_SEQ_CST);
+    if (i >= THR_MAX) return;
+    thr_kind[i] = (unsigned char)kind;
+    __atomic_store_n(&thr_h[i], h, __ATOMIC_RELEASE);
+}
 static char g_update_path[1100];                         /* the launcher's update folder: a newer translator waits there */
 static time_t g_started;
 /* Stuck on a screen with nobody playing: a fresh start gets further than waiting, because the dead
@@ -3197,7 +4298,8 @@ static uint64_t tb_now(void)
    bit 31 = happened. Here they happen once per frame, 60 times a second. */
 static uint32_t vi_di[4];
 static unsigned vi_hz = 60;                               /* the display interrupts a second: 60 as on a Wii (the 60 frame rate
-                                                             changes the game's own limiter instead, see "Frame rate: 60") */
+                                                             changes the game's own limiter instead, see "Frame rate: 60"; 120 and
+                                                             240 set this too) */
 static uint64_t vi_frame;
 static unsigned long long vi_frames;
 static int is_vi_di(uint32_t a) { return (a & 0xFFFFFFF0u) == 0xCC002030u; }
@@ -3331,6 +4433,7 @@ static int tev_reg[4][4], tev_k[4][4];            /* PREV, C0, C1, C2 and the 4 
 static int gx_show;                               /* main() turns the window on */
 static void *gx_hwnd;
 static unsigned long long gx_tris, gx_pixels, gx_tex_copies, gx_tex_fmts, gx_lines, gx_render_us, gx_presents, gx_skipped;
+static void stats_note_picture(void);                     /* (the F3 overlay's frame time) */
 static int gx_skip;                               /* this picture isn't drawn: drawing is too slow to draw every one */
 static uint64_t gx_frame_us, gx_next_draw;
 static void gx_window_show(void);
@@ -5348,6 +6451,18 @@ static unsigned long __stdcall gpu_init_thread(void *arg)
         if (gpu_chip && k > 2) k = 2;                     /* (the Intel chip: twice at most) */
         gpu_fine = k;
     }
+    {                                                     /* the launcher's Anti-Aliasing and Anisotropic filtering */
+        char path[1100], w[400] = {0};
+        cfg_path(path, sizeof path, "native_graphics.txt");
+        FILE *f = fopen(path, "r");
+        if (f) { size_t n = fread(w, 1, sizeof w - 1, f); w[n] = 0; fclose(f); }
+        const char *a = strstr(w, "aa=");
+        gpu_aa = !a ? 0 : !strncmp(a + 3, "fxaa", 4) ? 1 : !strncmp(a + 3, "smaa", 4) ? 2 : !strncmp(a + 3, "msaa2", 5) ? 3 :
+                 !strncmp(a + 3, "msaa4", 5) ? 4 : !strncmp(a + 3, "msaa8", 5) ? 5 : 0;
+        const char *b = strstr(w, "aniso=");
+        gpu_aniso = b ? atoi(b + 6) : 16;
+        if (gpu_aniso != 4 && gpu_aniso != 8) gpu_aniso = 16;
+    }
     gpu_switch_file(1, "drawing", NULL, 0);               /* stays in the file if this run ends badly */
     int ok = gpu_start(gpu_fine, gpu_note, sizeof gpu_note);
     if (!ok) gpu_ended_well();
@@ -5462,6 +6577,10 @@ static void gpu_apply(const GxState *g)                   /* a recorded set-up, 
             d.tsz[t][2] = g->tex[t].ws; d.tsz[t][3] = g->tex[t].wt;
         }
     }
+    /* a pixel that blending leaves as it was (alpha 0 with source-alpha blending, or nothing at all when adding) is not
+       drawn: the same picture, much less for the card where sparks and smoke pile up (no depth written, no fixed alpha) */
+    if (g->blend == 1 && !g->bsub && g->const_alpha < 0 && !(g->zon && g->zupd))
+        d.ind[2] = g->sfac == 4 && (g->dfac == 1 || g->dfac == 5) ? 1 : g->sfac == 1 && g->dfac == 1 ? 2 : 0;
     int box[4] = {g->x0, g->y0, g->x1, g->y1};
     gpu_state(&d, tx, g->blend | (g->blend && g->bsub) << 1 | g->cupd << 2 | g->aupd << 3 | g->dst_alpha << 4 | (g->const_alpha >= 0) << 5 | g->sfac << 6 | g->dfac << 9,
               g->zon | g->zfunc << 1 | g->zupd << 4, box);
@@ -5481,8 +6600,82 @@ static void gpu_do_copy(const GxCopy *k)
     memcpy(c.filt, k->filt, sizeof c.filt);
     gpu_copy(&c);
 }
+/* New textures, unpacked on other cores first. The card's drawing thread used to unpack each new texture itself, one
+   after another, the moment a set-up needed it - a cut to a new shot brings dozens at once (the close-up of Vader's
+   face: ~40), and that one picture came late. Now, before a picture is drawn, its new textures (not yet on the card)
+   are unpacked in parallel by a few helper threads (with this thread helping); the drawing then only hands them to
+   the card. The pieces are the texture cache's own 8 x 8 ones (gx_tc_piece), which several threads may already share.
+   Textures with a colour table (they depend on the table as it is at that point) and copied pictures are left as they were. */
+__declspec(dllimport) void *__stdcall CreateSemaphoreA(void *sa, long initial, long max, const char *name);
+__declspec(dllimport) int __stdcall ReleaseSemaphore(void *h, long n, long *prev);
+__declspec(dllimport) unsigned long __stdcall GetActiveProcessorCount(unsigned short group);
+__declspec(dllimport) int __stdcall SwitchToThread(void);
+__declspec(dllimport) unsigned long __stdcall WaitForSingleObject(void *h, unsigned long ms);
+#define PD_MAX 1024
+static const GxTex *pd_tex[PD_MAX];
+static int pd_from[PD_MAX + 1], pd_n;                     /* texture i's rows of pieces are units pd_from[i] .. pd_from[i + 1] - 1 */
+static volatile int pd_next, pd_done, pd_total;
+static void *pd_bell;
+static int pd_helpers = -1;
+static unsigned long long pd_made;                        /* (for the report) textures unpacked this way */
+static int pd_unit(void)                                  /* one row of 8 x 8 pieces; 0: none left */
+{
+    const int u = __atomic_fetch_add(&pd_next, 1, __ATOMIC_ACQ_REL);
+    if (u >= __atomic_load_n(&pd_total, __ATOMIC_ACQUIRE)) return 0;
+    int lo = 0, hi = pd_n - 1;                            /* which texture */
+    while (lo < hi) { const int mid = (lo + hi + 1) / 2; if (pd_from[mid] <= u) lo = mid; else hi = mid - 1; }
+    const GxTex *t = pd_tex[lo];
+    const int y = (u - pd_from[lo]) * 8, per = (t->w + 7) >> 3;
+    for (int x = 0; x < t->w; x += 8)
+        if (!__atomic_load_n(&t->done[(size_t)(y >> 3) * (size_t)per + (size_t)(x >> 3)], __ATOMIC_ACQUIRE)) gx_tc_piece(t, x, y);
+    __atomic_fetch_add(&pd_done, 1, __ATOMIC_ACQ_REL);
+    return 1;
+}
+static unsigned long __stdcall pd_thread(void *arg)
+{
+    (void)arg;
+    thr_name = "texture unpacking"; thr_sign_in(THR_UNPACK);
+    for (;;) { WaitForSingleObject(pd_bell, 0xFFFFFFFFu); while (pd_unit()) {} }
+    return 0;
+}
+static void gpu_predecode(const GxFrame *f)
+{
+    if (pd_helpers < 0) {                                 /* the first time: the helpers (the game, the sound and the drawing keep theirs) */
+        const unsigned long cores = GetActiveProcessorCount(0xFFFF);
+        pd_helpers = (int)cores - 3;
+        if (pd_helpers > 6) pd_helpers = 6;
+        if (pd_helpers < 1 || !(pd_bell = CreateSemaphoreA(NULL, 0, 1 << 20, NULL))) pd_helpers = 0;
+        for (int i = 0; i < pd_helpers; i++) if (!CreateThread(NULL, 0, pd_thread, NULL, 0, NULL)) { pd_helpers = i; break; }
+    }
+    if (!pd_helpers) return;
+    int n = 0, units = 0;
+    for (int i = 0; i < f->nst && n < PD_MAX; i++) {
+        const GxState *g = &f->st[i];
+        for (int q = 0; q < g->nst && n < PD_MAX; q++) {
+            if (!g->st[q].tex_on) continue;
+            const GxTex *t = &g->tex[g->st[q].map & 7];
+            if (!t->px || !t->done || t->copied || t->rep || !t->data || t->w <= 0 || t->h <= 0) continue;
+            if (__atomic_load_n(&t->done[0], __ATOMIC_ACQUIRE) && __atomic_load_n(&t->done[(size_t)((t->h - 1) >> 3) * (size_t)((t->w + 7) >> 3) + (size_t)((t->w - 1) >> 3)], __ATOMIC_ACQUIRE)) continue;   /* (already unpacked) */
+            int seen = 0;
+            for (int k = 0; k < n; k++) if (pd_tex[k]->px == t->px) { seen = 1; break; }
+            if (seen || gpu_tex_find(1ull << 63 | t->id)) continue;   /* already on the card */
+            pd_tex[n] = t; pd_from[n] = units; units += (t->h + 7) >> 3; n++;
+        }
+    }
+    if (n < 2) return;                                    /* one new texture: not worth waking anyone */
+    pd_from[n] = units; pd_n = n;
+    __atomic_store_n(&pd_done, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&pd_total, units, __ATOMIC_RELEASE);
+    __atomic_store_n(&pd_next, 0, __ATOMIC_RELEASE);
+    ReleaseSemaphore(pd_bell, pd_helpers, NULL);
+    while (pd_unit()) {}
+    for (int i = 0; __atomic_load_n(&pd_done, __ATOMIC_ACQUIRE) < units; i++) if (i > 200) SwitchToThread(); else __builtin_ia32_pause();
+    __atomic_store_n(&pd_total, 0, __ATOMIC_RELEASE);     /* (a helper that wakes late finds nothing) */
+    pd_made += (unsigned long long)n;
+}
 static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone */
 {
+    gpu_predecode(f);
     _Static_assert(sizeof(GxVert) == 148, "recomp_gpu.c counts on this size");
     void *v;
     uint32_t *ix;
@@ -5527,7 +6720,7 @@ static void gpu_frame(const GxFrame *f)                   /* one whole picture, 
     pic_fresh = big != NULL;
     gx_shown_w = f->sw; gx_shown_h = f->sh;
     gx_make_sig();
-    gx_presents++;
+    gx_presents++; stats_note_picture();
     gpu_pics++;
     gpu_us += t1 - t0; gpu_wait_us += host_us() - t1;
 }
@@ -5543,7 +6736,7 @@ static void gx_present(int x0, int y0, int w, int h)      /* the finished pictur
     for (int y = 0; y < h; y++) memcpy(&gx_shown[(size_t)y * (size_t)w], &efb_c[(size_t)(y0 + y) * EFB_W + (size_t)x0], (size_t)w * 4);
     gx_shown_w = w; gx_shown_h = h;
     gx_make_sig();
-    gx_presents++;
+    gx_presents++; stats_note_picture();
 }
 __declspec(dllimport) void *__stdcall CreateThread(void *sa, size_t stack, unsigned long (__stdcall *fn)(void *), void *arg, unsigned long flags, unsigned long *id);
 __declspec(dllimport) void __stdcall Sleep(unsigned long ms);
@@ -5568,7 +6761,7 @@ static void gx_start(int i)                               /* all helpers: draw t
 }
 static unsigned long __stdcall gx_worker(void *arg)
 {
-    thr_name = "a drawing helper";
+    thr_name = "a drawing helper"; thr_sign_in(THR_DRAW);
     SetThreadPriority(GetCurrentThread(), -1);            /* the game and its sound come first */
     gx_band_id = (int)(intptr_t)arg;
     gx_band_n = gx_nw;
@@ -5614,15 +6807,34 @@ static void gx_threads_init(void)
    one starts as soon as the helpers finish the current one, and a frame lasts 16.7 ms. Only when the current
    one needs clearly longer than that is the next picture not worth recording. */
 static int gx_no_room(void) { return gx_draw_last > host_us() - gx_frame_t0 + 14000; }
+static unsigned long long gx_thin_left_out;              /* (for the report) pictures with the scene left out, not shown */
 static void gx_dispatch(int x0, int y0, int w, int h)    /* a finished picture: draw it, let it wait, or drop it */
 {
     GxFrame *f = &gx_fr[gx_rec];
     gx_tc_epoch++;                                        /* also after a dropped picture: the next one's textures may be new */
     f->sx = x0; f->sy = y0; f->sw = w; f->sh = h;
+    /* In play TFU2 now and then sends a picture with only its frame around it and no scene (25 jobs instead of 5 000 - 11 000:
+       the screen cleared, the screen copies, the final copy), or with only part of it (2 700 of 11 300) - shown, it is a
+       black flash, or a floor or a wall missing. Such a picture is left out: the one before stays on the screen. At most two
+       in a row (a real change of scene, a loading screen, goes through). */
+    static int last_nj, thin_run;
+    /* (1 500: smaller places too.) The game's frame with no scene in it - its screen copies still made (3 or more) - can come
+       several times in a row (native_windowlog: the 3rd and 4th went through): those are left out for up to half a second.
+       Anything else much smaller (a loading screen, a menu: no screen copies) for at most two pictures. */
+    /* Only a picture with (nearly) nothing in it is the empty frame that may come for half a second: a camera cut to a
+       close-up (Vader's mask after the wide shot: far fewer jobs, the screen copies still made) looked the same to the
+       old rule and was held back for 30 pictures - the wide shot froze for half a second before the cut. Now a smaller
+       picture that still has a scene goes through after at most two. */
+    const int empty = f->nj < 300;
+    const int thin = !gx_drop && last_nj > 1500 && f->nj < last_nj / 3 && (thin_run < 2 || (empty && f->ncp >= 3 && thin_run < 30));
+    if (thin) { thin_run++; gx_thin_left_out++; }
+    else if (!gx_drop) { thin_run = 0; last_nj = f->nj; }   /* (a picture not even recorded - no room - says nothing: it was
+                                                             counted as one with its scene left out, and two of those let the
+                                                             next real one through, a black frame) */
     gx_take_lock();
     int full = gx_busy && gx_ready >= 0;
     int drop_next;
-    if (!gx_drop && !full) {
+    if (!gx_drop && !full && !thin) {
         if (gx_busy) gx_ready = gx_rec; else gx_start(gx_rec);
         for (int i = 0; i < 3; i++) if (i != gx_ready && i != gx_ren) { gx_rec = i; break; }
         drop_next = gx_ready >= 0 && gx_no_room();
@@ -5726,7 +6938,12 @@ static void gx_tri(const GxVert *a, const GxVert *b, const GxVert *c)
     if (G.cull == 3) return;
     gx_tris++;
     shape_tris[shape_now]++;
-    const int planes = xf_reg[5] & 1 ? 1 : 3;             /* the game can switch the two distance limits off */
+    /* the nearest distance always cuts: XF register 1005's bit 0 only turns off the chip's counting of what it cut (as the
+       Dolphin emulator has it), not the cutting itself. Left uncut, a point just behind the camera went to the far edge of
+       the picture (cut at w = 0.00001): TFU2's lightsaber glow, drawn with that bit set, became a white wedge across the
+       screen whenever the glow reached past the camera (native_flashframes: 42 triangles near the blade, one picture
+       1 494 x 2 695 pixels). The farthest distance stays off with the bit, as before. */
+    const int planes = xf_reg[5] & 1 ? 2 : 3;
     const GxVert *in[3] = {a, b, c};
     int all = 7, any = 0;
     for (int i = 0; i < 3; i++) {
@@ -6336,7 +7553,7 @@ static void gx_copy(uint32_t val)
         for (int y = 0; y < h; y++) memcpy(&gx_shown[(size_t)y * (size_t)w], &efb_c[(size_t)(y0 + y) * EFB_W + (size_t)x0], (size_t)w * 4);
         gx_shown_w = w; gx_shown_h = h;
         gx_make_sig();
-        gx_presents++;
+        gx_presents++; stats_note_picture();
         if (gx_show) gx_window_show();
         if (gx_presents % 600 == 1) gx_save_screen();
         if (gx_shot_test) { const int k = gx_shot_test; gx_shot_test = 0; gx_save_screen_as(k == 1 ? "native_screen_test1.bmp" : "native_screen_test2.bmp"); }
@@ -6598,7 +7815,7 @@ __declspec(dllimport) void *__stdcall OpenThread(unsigned long what, int inherit
 __declspec(dllimport) unsigned long __stdcall GetCurrentThreadId(void);
 static unsigned long __stdcall chip_thread(void *arg)
 {
-    thr_name = "the graphics chip";
+    thr_name = "the graphics chip"; thr_sign_in(THR_CHIP);
     { uint64_t hi; __asm__ volatile("movq %%gs:8, %0" : "=r"(hi)); frz_chip_hi = hi; frz_chip = OpenThread(0x4A, 0, GetCurrentThreadId()); }
     (void)arg;
     SetThreadPriority(GetCurrentThread(), 1);             /* before the drawing helpers: they wait for its work */
@@ -7859,6 +9076,25 @@ static void txt_fix(uint8_t *m, size_t n)
         }
 }
 /* Copy len bytes from disc position off to the game's memory at dst. */
+/* The disc's files stay open between reads (opening a file each time costs Windows time, more with a virus scanner
+   looking at every open): the last 16 used. Only the game's thread reads through here. */
+static struct { int i; FILE *f; uint64_t used; } disc_open[16];
+static uint64_t disc_use;
+static FILE *disc_file(int i)
+{
+    int old = 0;
+    for (int k = 0; k < 16; k++) {
+        if (disc_open[k].f && disc_open[k].i == i) { disc_open[k].used = ++disc_use; return disc_open[k].f; }
+        if (!disc_open[k].f || disc_open[k].used < disc_open[old].used) old = k;
+        if (!disc_open[k].f) { old = k; break; }
+    }
+    FILE *f = fopen(disc[i].path, "rb");
+    if (!f) return NULL;
+    if (disc_open[old].f) fclose(disc_open[old].f);
+    setvbuf(f, NULL, _IONBF, 0);                          /* (reads are big; no second copy) */
+    disc_open[old].f = f; disc_open[old].i = i; disc_open[old].used = ++disc_use;
+    return f;
+}
 static void disc_read(uint32_t dst, uint32_t len, uint64_t off)
 {
     for (uint64_t b = off >> 15; len && b <= (off + len - 1) >> 15 && b < (1u << 18); b++)
@@ -7877,11 +9113,10 @@ static void disc_read(uint32_t dst, uint32_t len, uint64_t off)
         uint64_t from = d->off > off ? d->off : off;
         uint64_t to = d->off + d->size < off + len ? d->off + d->size : off + len;
         un_seen(i, from, to);
-        FILE *f = fopen(d->path, "rb");
+        FILE *f = disc_file(i);
         if (!f) { ios_note("disc file missing: %s", d->path); continue; }
         _fseeki64(f, (long long)(from - d->off), SEEK_SET);
         got += (uint32_t)fread(m + (from - off), 1, (size_t)(to - from), f);
-        fclose(f);
         ins_seen(i, from - d->off, to - d->off, m + (from - off));
     }
     if (got) txt_fix(m, len);
@@ -9778,6 +11013,19 @@ static void hint_draw(uint32_t *px, int w, int h)         /* into the finished p
 static volatile int stats_shown;
 static int stats_want = -1;                               /* 1 the frame rate, 2 the CPU, 4 the GPU */
 static volatile int stats_fps10 = -1, stats_cpu = -1, stats_cpu_game = -1, stats_gpu = -1, stats_gpu_game = -1;
+static volatile int stats_ft100 = -1, stats_ft_worst100 = -1;   /* the time between pictures, ms x 100: on average, the longest */
+static volatile int stats_core = -1, stats_cores = 0;     /* the busiest CPU core's use, %, and how many cores */
+static volatile unsigned char stats_core_pct[256];       /* each core's use, %, in Windows' order (group, then number) */
+static volatile int stats_thr_pct[THR_MAX];              /* each signed-in thread's use over the last second: % of one core (-1: none yet) */
+static volatile int stats_ram_mb = -1, stats_sys_mb = -1, stats_sys_all_mb = -1;   /* the game's memory, the PC's in use and in all */
+static volatile int stats_vram_mb = -1, stats_vram_game_mb = -1;   /* graphics memory in use: all, the game's */
+static uint64_t stats_ft_last, stats_ft_max;              /* (gx_note_picture) */
+static void stats_note_picture(void)                      /* every picture shown: the longest gap since the last reading */
+{
+    const uint64_t t = host_us();
+    if (stats_ft_last && t - stats_ft_last > stats_ft_max) stats_ft_max = t - stats_ft_last;
+    stats_ft_last = t;
+}
 static int stats_which(void)
 {
     if (stats_want >= 0) return stats_want;
@@ -9810,10 +11058,23 @@ static unsigned long __stdcall stats_thread(void *arg)
     long (__stdcall *q_collect)(void *) = p ? (long (__stdcall *)(void *))GetProcAddress(p, "PdhCollectQueryData") : NULL;
     long (__stdcall *q_array)(void *, unsigned long, unsigned long *, unsigned long *, void *) =
         p ? (long (__stdcall *)(void *, unsigned long, unsigned long *, unsigned long *, void *))GetProcAddress(p, "PdhGetFormattedCounterArrayA") : NULL;
-    void *query = NULL, *gpu = NULL;
-    if (q_open && q_add && q_collect && q_array && q_open(NULL, 0, &query) == 0 &&
-        q_add(query, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpu) == 0) q_collect(query);
-    else gpu = NULL;
+    void *query = NULL, *gpu = NULL, *cores = NULL, *vram = NULL, *vram_proc = NULL;
+    if (q_open && q_add && q_collect && q_array && q_open(NULL, 0, &query) == 0) {
+        if (q_add(query, "\\GPU Engine(*engtype_3D)\\Utilization Percentage", 0, &gpu) != 0) gpu = NULL;
+        if (q_add(query, "\\GPU Adapter Memory(*)\\Dedicated Usage", 0, &vram) != 0) vram = NULL;
+        if (q_add(query, "\\GPU Process Memory(*)\\Dedicated Usage", 0, &vram_proc) != 0) vram_proc = NULL;
+        q_collect(query);
+    }
+    /* memory: the game's (its working set) and the PC's */
+    typedef struct { unsigned long cb, faults; size_t peak_ws, ws, a, b, c, d, pagefile, peak_pagefile; } StatsPmc;
+    typedef struct { unsigned long len, load; uint64_t total, avail, tp, ap, tv, av, ave; } StatsMem;
+    int (__stdcall *pmc)(void *, StatsPmc *, unsigned long) = (int (__stdcall *)(void *, StatsPmc *, unsigned long))GetProcAddress(k, "K32GetProcessMemoryInfo");
+    int (__stdcall *gmem)(StatsMem *) = (int (__stdcall *)(StatsMem *))GetProcAddress(k, "GlobalMemoryStatusEx");
+    int (__stdcall *thrtimes)(void *, uint64_t *, uint64_t *, uint64_t *, uint64_t *) =
+        (int (__stdcall *)(void *, uint64_t *, uint64_t *, uint64_t *, uint64_t *))GetProcAddress(k, "GetThreadTimes");
+    static uint64_t thr_last[THR_MAX];
+    static char thr_seen[THR_MAX];
+    for (int i = 0; i < THR_MAX; i++) stats_thr_pct[i] = -1;
     char mine[32];
     snprintf(mine, sizeof mine, "pid_%lu_", pid ? pid() : 0ul);
     int ncpu = 1;
@@ -9828,6 +11089,22 @@ static unsigned long __stdcall stats_thread(void *arg)
         const uint64_t t = host_us();
         const unsigned long long pics = gx_presents;
         if (t > t0) stats_fps10 = (int)((pics - pics0) * 10000000ull / (t - t0));
+        stats_ft100 = pics > pics0 ? (int)((t - t0) / 10ull / (pics - pics0)) : -1;   /* (us / 10: ms x 100) */
+        if (thrtimes && t > t0) {                           /* each thread: its time running (kernel + user, 100 ns) over the time gone by */
+            const int nt = thr_n < THR_MAX ? thr_n : THR_MAX;
+            for (int i = 0; i < nt; i++) {
+                void *h = __atomic_load_n(&thr_h[i], __ATOMIC_ACQUIRE);
+                uint64_t c, e, kt, ut;
+                if (!h || !thrtimes(h, &c, &e, &kt, &ut)) { stats_thr_pct[i] = -1; continue; }
+                const uint64_t run = kt + ut;
+                if (thr_seen[i]) { long long v = (long long)((run - thr_last[i]) * 10ull / (t - t0)); stats_thr_pct[i] = (int)(v > 100 ? 100 : v); }
+                else stats_thr_pct[i] = -1;
+                thr_last[i] = run; thr_seen[i] = 1;
+            }
+        }
+        stats_ft_worst100 = (int)(stats_ft_max / 10ull); stats_ft_max = 0;
+        if (pmc && me) { StatsPmc m; memset(&m, 0, sizeof m); m.cb = sizeof m; if (pmc(me(), &m, sizeof m)) stats_ram_mb = (int)(m.ws >> 20); }
+        if (gmem) { StatsMem m; memset(&m, 0, sizeof m); m.len = sizeof m; if (gmem(&m)) { stats_sys_all_mb = (int)(m.total >> 20); stats_sys_mb = (int)((m.total - m.avail) >> 20); } }
         uint64_t idle, kern, user, a, b, pk, pu;
         if (systimes && systimes(&idle, &kern, &user)) {
             const uint64_t all = (kern - kern0) + (user - user0), busy = all - (idle - idle0);
@@ -9856,6 +11133,41 @@ static unsigned long __stdcall stats_thread(void *arg)
                 stats_gpu_game = ours > 100 ? 100 : (int)(ours + 0.5);
             }
         }
+        if (query && (cores || vram || vram_proc) && !gpu) q_collect(query);   /* (collected above with the GPU's) */
+        for (int which = 0; which < 3; which++) {               /* the cores; graphics memory, all and the game's */
+            void *c = which == 0 ? cores : which == 1 ? vram : vram_proc;
+            if (!c) continue;
+            unsigned long size = cap, n = 0;
+            const unsigned long fmt = which ? 0x0400u : 0x8200u;     /* PDH_FMT_LARGE (bytes) / DOUBLE | NOCAP100 */
+            long r = q_array(c, fmt, &size, &n, items);
+            if (r == (long)0x800007D2 && size) {
+                free(items); items = malloc(size); cap = items ? size : 0;
+                size = cap; n = 0;
+                r = items ? q_array(c, fmt, &size, &n, items) : -1;
+            }
+            if (r != 0) continue;
+            if (which == 0) {                                   /* names: "3", or "0,3" with processor groups; "_Total" left out */
+                static int key[256], pct[256];
+                double top = 0; int cnt = 0;
+                for (unsigned long i = 0; i < n && cnt < 256; i++) if (items[i].status == 0 && items[i].name && !strstr(items[i].name, "_Total")) {
+                    const char *nm = items[i].name, *comma = strchr(nm, ',');
+                    const int k = comma ? atoi(nm) * 64 + atoi(comma + 1) : atoi(nm);
+                    const double v = items[i].v < 0 ? 0 : items[i].v > 100 ? 100 : items[i].v;
+                    int j = cnt++;                                /* (in order, by the number) */
+                    while (j > 0 && key[j - 1] > k) { key[j] = key[j - 1]; pct[j] = pct[j - 1]; j--; }
+                    key[j] = k; pct[j] = (int)(v + 0.5);
+                    if (v > top) top = v;
+                }
+                for (int i = 0; i < cnt; i++) stats_core_pct[i] = (unsigned char)pct[i];
+                if (cnt) { stats_core = (int)(top + 0.5); stats_cores = cnt; }
+            } else {
+                long long sum = 0;                              /* (PDH_FMT_LARGE: the value is a 64-bit number in the same place) */
+                for (unsigned long i = 0; i < n; i++) if (items[i].status == 0 && (which == 1 || (items[i].name && strstr(items[i].name, mine)))) {
+                    long long v; memcpy(&v, &items[i].v, 8); sum += v;
+                }
+                if (which == 1) stats_vram_mb = (int)(sum >> 20); else stats_vram_game_mb = (int)(sum >> 20);
+            }
+        }
         t0 = t; pics0 = pics;
     }
     return 0;
@@ -9877,7 +11189,7 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
     static void *dc, *bmp, *bmp0;
     static uint32_t *bits;
     static int bw, bh, for_h;
-    static char was[160];
+    static char was[2200];
     if (!stats_shown || w < 160 || h < 120) return;
     if (!state) {
         void *g = LoadLibraryA("gdi32.dll");
@@ -9890,13 +11202,64 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
     }
     if (state < 0) return;
     const int want = stats_which();
-    char lines[3][48], all[160];
+    char lines[13][160], all[2200], part[64];
     int nl = 0;
-    if (want & 1) { if (stats_fps10 < 0) snprintf(lines[nl++], 48, "FPS  ..."); else snprintf(lines[nl++], 48, "FPS  %d.%d", stats_fps10 / 10, stats_fps10 % 10); }
-    if (want & 2) { if (stats_cpu < 0) snprintf(lines[nl++], 48, "CPU  ..."); else snprintf(lines[nl++], 48, "CPU  %d%%  (game %d%%)", stats_cpu, stats_cpu_game < 0 ? 0 : stats_cpu_game); }
-    if (want & 4) { if (stats_gpu < 0) snprintf(lines[nl++], 48, "GPU  ..."); else snprintf(lines[nl++], 48, "GPU  %d%%  (game %d%%)", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game); }
+    if (want & 1) {
+        if (stats_fps10 < 0) snprintf(lines[nl++], 160, "FPS  ...");
+        else {
+            snprintf(lines[nl], 160, "FPS  %d.%d", stats_fps10 / 10, stats_fps10 % 10);
+            if (stats_ft100 >= 0) {                       /* the frame time: on average, and the longest this second */
+                snprintf(part, sizeof part, "   %d.%02d ms  (worst %d.%d)", stats_ft100 / 100, stats_ft100 % 100, stats_ft_worst100 / 100, stats_ft_worst100 / 10 % 10);
+                strncat(lines[nl], part, 159 - strlen(lines[nl]));
+            }
+            nl++;
+        }
+    }
+    if (want & 2) {
+        if (stats_cpu < 0) snprintf(lines[nl++], 160, "CPU  ...");
+        else {
+            snprintf(lines[nl++], 160, "CPU  %d%%  (game %d%%)", stats_cpu, stats_cpu_game < 0 ? 0 : stats_cpu_game);
+            /* the game's own threads: each one's use of a core over the last second (100: that thread is all a core can
+               do - the bottleneck). Drawing and unpacking helpers: each group's average, its busiest, and how many. */
+            static const char *const kname[5] = {"game", "chip", "sound", "draw", "unpack"};
+            const int nt = thr_n < THR_MAX ? thr_n : THR_MAX;
+            int any = 0;
+            snprintf(lines[nl], 160, "Threads");
+            for (int k = 0; k < 5; k++) {
+                int v[THR_MAX], m = 0;
+                for (int i2 = 0; i2 < nt; i2++) if (thr_kind[i2] == k && thr_h[i2] && stats_thr_pct[i2] >= 0) v[m++] = stats_thr_pct[i2];
+                if (!m) continue;
+                for (int a2 = 0; a2 < m; a2++) for (int b2 = a2 + 1; b2 < m; b2++) if (v[b2] > v[a2]) { const int t2 = v[a2]; v[a2] = v[b2]; v[b2] = t2; }
+                if (k < THR_DRAW) snprintf(part, sizeof part, "  %s %d", kname[k], v[0]);   /* one each: its own figure */
+                else {                                    /* the helpers: their average, the busiest, how many */
+                    int sum = 0;
+                    for (int i2 = 0; i2 < m; i2++) sum += v[i2];
+                    snprintf(part, sizeof part, "  %s %d (max %d, %d)", kname[k], (sum + m / 2) / m, v[0], m);
+                }
+                strncat(lines[nl], part, 159 - strlen(lines[nl]));
+                any = 1;
+            }
+            if (any) nl++;
+        }
+        if (stats_ram_mb >= 0 || stats_sys_mb >= 0) {     /* memory: the game's, then the PC's in use / in all */
+            snprintf(lines[nl], 160, "RAM  %d.%d GB", stats_ram_mb < 0 ? 0 : stats_ram_mb / 1024, stats_ram_mb < 0 ? 0 : stats_ram_mb % 1024 * 10 / 1024);
+            if (stats_sys_mb >= 0) { snprintf(part, sizeof part, "  (PC %d.%d / %d.%d GB)", stats_sys_mb / 1024, stats_sys_mb % 1024 * 10 / 1024, stats_sys_all_mb / 1024, stats_sys_all_mb % 1024 * 10 / 1024); strncat(lines[nl], part, 159 - strlen(lines[nl])); }
+            nl++;
+        }
+    }
+    if (want & 4) {
+        if (stats_gpu < 0) snprintf(lines[nl++], 160, "GPU  ...");
+        else {
+            snprintf(lines[nl], 160, "GPU  %d%%  (game %d%%)", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game);
+            nl++;
+        }
+        if (stats_vram_mb >= 0)                           /* graphics memory: all in use, the game's */
+            snprintf(lines[nl++], 160, "VRAM %d.%d GB  (game %d.%d GB)", stats_vram_mb / 1024, stats_vram_mb % 1024 * 10 / 1024,
+                     stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb / 1024, stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb % 1024 * 10 / 1024);
+    }
     if (!nl) return;
-    snprintf(all, sizeof all, "%s|%s|%s", lines[0], nl > 1 ? lines[1] : "", nl > 2 ? lines[2] : "");
+    all[0] = 0;
+    for (int i = 0; i < nl; i++) { strncat(all, lines[i], sizeof all - 2 - strlen(all)); strncat(all, "|", sizeof all - 1 - strlen(all)); }
     if (strcmp(all, was) || for_h != h || !bits) {         /* paint the text again: white on black, smoothed */
         snprintf(was, sizeof was, "%s", all); for_h = h;
         const int fs = h / 36 < 12 ? 12 : h / 36, pad = fs / 2, lh = fs * 5 / 4;
@@ -10004,8 +11367,9 @@ static void pic_show(const uint32_t *px, int w, int h, int ready)   /* Windows a
     stats_draw((uint32_t *)px, w, h);                     /* F3 */
     RtBmi bi = {40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0};
     w_SetStretchBltMode(dc, 3);
-    w_StretchDIBits(dc, dx, dy, dw, dh, 0, 0, w, h, px, &bi, 0, 0x00CC0020u);
+    const int done = w_StretchDIBits(dc, dx, dy, dw, dh, 0, 0, w, h, px, &bi, 0, 0x00CC0020u);
     w_ReleaseDC(gx_hwnd, dc);
+    (void)done;
 }
 static void gx_put32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
 static void gx_save_screen(void) { gx_save_screen_as("native_screen.bmp"); }
@@ -11560,8 +12924,11 @@ static uint16_t input_read_(void);
    A / Space select, B / Back / Esc back (resume), the D-pad and arrows move the choice. (The game's clock runs on
    while paused, so it can't tell.) */
 static volatile int game_paused;
+void cos_unload(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx)
 {
+    if (!ctx->r[4]) cos_unload(ctx);                     /* the game runs on: the costume screen's pictures let go, and with a
+                                                             new costume chosen the level loads again from the last checkpoint */
     int p = ctx->r[4] != 0;
     if (p) { const uint32_t g = MEM_READ32(ctx->r[13] - 18404u); if (!qte_addr_ok(g) || MEM_READ32(g + 27016u) != 0) p = 0; }
     if (p != game_paused) { game_paused = p; ios_note("Controller: the game %s", p ? "is paused (its pause screen)" : "runs again"); }
@@ -11605,6 +12972,32 @@ static uint32_t cam_saved_view;
 static int cam_keep_yaw;                                  /* this picture's yaw stays in the view afterwards (the mouse's camera) */
 static uint32_t cam_saved_yaw_ours;
 static uint32_t cam_saved[5];
+static uint32_t cam_saved_eye[3], cam_eye_view; static int cam_eye_set;   /* the view's eye (+104) as the game had it (rt_cam_eye_in) */
+static float cam_last_pos[3]; static uint32_t cam_last_view; static uint64_t cam_last_t;   /* where our camera was last drawn from */
+/* How far our camera may swing round the player up (below him, negative) and down (above him): -1.2 / 1.35 rad took it into
+   the floor and up against the ceiling. Degrees in native_camlimits.txt ("up=20 down=40") to try others; those by default. */
+static float cam_pitch_up = 1.f, cam_pitch_down;
+static void cam_limits_load(void)
+{
+    float up = 20.f, down = 40.f;
+    char path[1100], w[256] = {0};
+    cfg_path(path, sizeof path, "native_camlimits.txt");
+    FILE *f = fopen(path, "r");
+    if (f) {
+        size_t k = fread(w, 1, sizeof w - 1, f); w[k] = 0; fclose(f);
+        const char *u = strstr(w, "up="), *d = strstr(w, "down=");
+        if (u) { float v = (float)atof(u + 3); if (v >= 0.f && v <= 80.f) up = v; }
+        if (d) { float v = (float)atof(d + 5); if (v >= 0.f && v <= 80.f) down = v; }
+    }
+    cam_pitch_up = -up * 3.14159265f / 180.f;
+    cam_pitch_down = down * 3.14159265f / 180.f;
+}
+#define CAM_PITCH_UP (cam_pitch_up > 0.f ? (cam_limits_load(), cam_pitch_up) : cam_pitch_up)
+#define CAM_PITCH_DOWN (cam_pitch_up > 0.f ? (cam_limits_load(), cam_pitch_down) : cam_pitch_down)
+/* An in-engine cutscene is playing: its clock (rt_cin_frame) ran within the last quarter second. The camera's own test
+   below (does the game's camera look at the player from behind?) let some cutscenes through, where the game's shot
+   happened to be like its follow camera, and ours fought it. */
+static volatile uint64_t cin_seen;
 static int cam_on_now(void)
 {
     /* Story play: the player's own update runs (pw_last_ask: not a video in the engine). Once on, it stays on through gaps of
@@ -11632,6 +13025,7 @@ static float cam_game_yaw(void)                           /* the game's own yaw 
 }
 static int cam_plus_dir = 1;                              /* which way the game's "+" turn moves its yaw (learnt as it turns) */
 static uint64_t cam_yaw_moved;
+static volatile int pad_grip_turn, pad_grip_turn_way;   /* the same, gripping on a controller: + 1 / - 1 (and the way pushed) */
 static volatile int cam_grip_turn;                        /* gripping on the keyboard, at the screen's side: + 1 / - 1 the game's turn */
 static void cam_mouse_turn(int dx)                        /* the mouse moved left / right by dx pixels */
 {
@@ -11727,7 +13121,7 @@ static int cam_collide(CPUContext *ctx, uint32_t actor, const float from[3], con
 static float cam_step(void)
 {
     const float st = cam_f(0x80705C70u);
-    return isfinite(st) && st > 0.004f && st < 0.1f ? st : 1.f / 60.f;
+    return isfinite(st) && st > 0.002f && st < 0.1f ? st : 1.f / 60.f;   /* (240 a second: 0.004) */
 }
 void rt_cam_pos(CPUContext *ctx)
 {
@@ -11754,7 +13148,8 @@ void rt_cam_pos(CPUContext *ctx)
         const float along = vx * sy_ + vz * cy_, side = fabsf(vx * cy_ - vz * sy_);
         const float line_y = cp > 0.05f ? py - sinf(pitch) / cp * along : py;
         const int follows = along > 2.f && along < 40.f && side < 2.5f && line_y > fy - 2.f && line_y < fy + 10.f;
-        if (!follows) { follow_since = 0; scripted = 1; }
+        const int cin = cin_seen && now - cin_seen < 60750000u / 4;
+        if (!follows || cin) { follow_since = 0; scripted = 1; }
         else if (!follow_since) follow_since = now;
         if (scripted && follow_since && now - follow_since > 60750000u / 3) {
             scripted = 0;
@@ -11805,8 +13200,8 @@ void rt_cam_pos(CPUContext *ctx)
                                                              height either way, about half a radian) */
         else if (gripped) cam_pitch_add = cam_pitch_shown;   /* let go: up / down stays where the grip left it */
         gripped = grip_on;
-        if (pt < -1.2f) pt = -1.2f;
-        if (pt > 1.35f) pt = 1.35f;
+        if (pt < CAM_PITCH_UP) pt = CAM_PITCH_UP;
+        if (pt > CAM_PITCH_DOWN) pt = CAM_PITCH_DOWN;
         if (!cam_shown_ok) { cam_pitch_shown = pt; cam_yaw_shown = yaw; }
         cam_shown_t = now; cam_shown_ok = 1;
         cam_pitch_shown += (pt - cam_pitch_shown) * k;
@@ -11816,8 +13211,8 @@ void rt_cam_pos(CPUContext *ctx)
     const float yaw2 = cam_yaw_shown;
     /* (the controller's camera is always placed by us too now: its distance comes from our collision, below) */
     float p2 = cam_pitch_shown;
-    if (p2 < -1.2f) p2 = -1.2f;
-    if (p2 > 1.35f) p2 = 1.35f;
+    if (p2 < CAM_PITCH_UP) p2 = CAM_PITCH_UP;
+    if (p2 > CAM_PITCH_DOWN) p2 = CAM_PITCH_DOWN;
     const float s2 = sinf(p2), c2 = cosf(p2);
     {
         /* The game's camera now and then snaps in close for a moment and springs back out over a second, with nobody touching
@@ -11862,6 +13257,9 @@ void rt_cam_pos(CPUContext *ctx)
         static float last_d[6] = {18.f, 18.f, 18.f, 18.f, 18.f, 18.f};
         static unsigned last_i;
         last_d[last_i++ % 6] = d;
+        if (d < 5.f && last_d[(last_i + 4) % 6] < 5.f && fabsf(last_d[(last_i + 4) % 6] - d) < 1.5f)
+            for (int i = 0; i < 6; i++) last_d[i] = d;   /* close by (a ceiling or floor, looking steeply): seen in two pictures
+                                                             running is enough - waiting for six took the camera through it */
         d = last_d[0];
         for (int i = 1; i < 6; i++) if (last_d[i] > d) d = last_d[i];   /* (the furthest of the last six: a tenth of a second) */
         if (fabsf(d - col_d) < 0.75f && d > col_d) d = col_d;   /* (and small steps out left alone: standing still, the answer
@@ -11878,7 +13276,8 @@ void rt_cam_pos(CPUContext *ctx)
        as followed, eased, whichever is higher - going up a slope or onto a bridge the eased ones are behind, lower). Looking up,
        it comes in closer first; if that isn't enough it is raised. (Before, the game's own camera was used when there was no
        room - and on some bridges it went through the floor.) */
-    const float floor_y = (own && cam_feet_y_shown > fy ? cam_feet_y_shown : fy) + 0.6f;
+    const float floor_y = (own && cam_feet_y_shown > fy ? cam_feet_y_shown : fy) + 1.0f;   /* (0.6: the near edge of the picture
+                                                             still cut into the floor) */
     if (s2 < 0.f) {                                        /* looking up: the camera goes down - not into the floor */
         const float room = qy - floor_y;
         if (room > 0.f && t2 * -s2 > room) t2 = room / -s2;
@@ -11888,6 +13287,8 @@ void rt_cam_pos(CPUContext *ctx)
     if (cam_y < floor_y) cam_y = floor_y;
     cam_saved_view = view;
     for (int i = 0; i < 5; i++) cam_saved[i] = MEM_READ32(view + 4u + 4u * (uint32_t)i);
+    cam_last_pos[0] = qx - sinf(yaw2) * c2 * t2; cam_last_pos[1] = cam_y; cam_last_pos[2] = qz - cosf(yaw2) * c2 * t2;
+    cam_last_view = view; cam_last_t = tb_now();
     cam_w(view + 4u, qx - sinf(yaw2) * c2 * t2);
     cam_w(view + 8u, cam_y);
     cam_w(view + 12u, qz - cosf(yaw2) * c2 * t2);
@@ -11896,12 +13297,694 @@ void rt_cam_pos(CPUContext *ctx)
     cam_keep_yaw = own;
     cam_saved_yaw_ours = MEM_READ32(view + 20u);
 }
+/* 801AFD10 (view r3): the view works out which zone of the level it is in and what it sees from there, from its eye at
+   +104 (the game's camera's position; 8025AFC0 takes it). Left as the game's, a doorway was crossed by our camera a few units
+   before the game's: drawn from ours with the zones seen from the game's, nothing was drawn and the game showed the last
+   picture again - the stutter walking through doorways (it happened only with our camera). Where our camera was drawn from
+   last (a frame old, a fraction of a unit: it is placed later, when the picture is drawn, 8023E980) goes there just for that,
+   and the game's goes back at once (80183290, the next call): left ours for longer, the game's own camera took it as its own
+   (Force Grip turned the character by itself, the combat camera sank to the floor). */
+static int ram_ok(uint32_t a, uint32_t n);
+/* The game's frame limiter asks for 30 a second (the float at 807086A8) unless a higher frame rate is set (60 now; any
+   other later): the cutscene smoothing and the like follow it, whatever the number. */
+static int fps_above_30(void) { const uint32_t w = MEM_READ32(0x807086A8u); float f; memcpy(&f, &w, 4); return isfinite(f) && f > 31.f; }
+#define PB_BONES 320
+/* Frame rate above 30: in-engine cutscenes are stored as frames, 30 a second. Each loop the cutscene works out its frame
+   number (801BD810: time x 30, whole) and places every element - the camera, each actor: a place at +48 and three turns at
+   +60, in 65536ths - from that frame (801BD990), so above 30 a second the same frame is placed on several loops in a row.
+   Here, per element: it is placed one cutscene frame back, moving from the frame before to the current one as the time goes
+   through the frame (the fraction 801BD810 throws away). So the camera and the actors move evenly at any frame rate, 33 ms
+   behind. A cut to another shot, or a jump, is not smoothed; nor is an element no longer getting new frames. */
+typedef struct { uint32_t key; int mod; uint64_t t_new; float last_a, last_d, this_d; uint8_t prev[20], cur[20], mid[20]; } CinElem;
+static CinElem ce[96];
+static float ce_frac;                                     /* how far into the cutscene frame the time is (0..1) */
+static int16_t ce_s16(const uint8_t *b, int o) { return (int16_t)((uint16_t)b[o] << 8 | b[o + 1]); }
+/* ---- Costumes in the pause menu (Customize) ----
+   The game's menus are XML files (ui\*.xml in COMMON.POD). The front end's profile screen has a Costumes button that
+   opens the costume screen (ChooseCostumeScreen); the Customize screen of the pause menu has only Force Upgrades and
+   Customize Lightsabers. Here:
+   - the Customize screen's XML gets a third button, CustomizeCostumeButton ("COSTUMES", the game's own text
+     UI_CUSTOMIZE_COSTUME), and the up / down moves between the three;
+   - the costume screen belongs to the front end (<Section>FrontEnd</Section>, its +0x118 = 1): in a level its pictures
+     aren't loaded. They are loaded just while it is used from the pause menu (its section cleared for that time, its own
+     load 802DF920), and let go again when the game runs on (its unload 802DFB10). Made a screen of every section instead,
+     its nine costume pictures stayed loaded in every level, and the lightsaber screens' crystal pictures no longer fitted
+     (the colour list couldn't be used, the power list's icons broken);
+   - pressing the button opens the costume screen as the profile screen does (802E0570 / 802DFA10 / 802E0410);
+   - the three buttons sit higher (190 / 250 / 310 instead of 250 / 310), clear of the pause menu's CUSTOMIZE below;
+   - when it closes without a new costume the Customize screen comes back, not the front end's profile screen;
+   - with a new costume, once the pause menu is left the level is loaded again from the last checkpoint, as the profile
+     screen's Play Game does when there is a saved game (802E3368..802E3474): the costume is only put on the player when
+     a level loads.
+   The XML is changed while the game reads it (CXmlScreen::LoadXml, 802D3F00): the room it makes for the file is made
+   bigger, and after reading, the text is changed in place. Only if every piece of text to change is found as expected;
+   otherwise the file stays as it is. */
+#define XML_EXTRA 6144u
+static inline const uint8_t *nat_str(uint32_t a);
+static inline uint32_t nat_room(uint32_t a);
+static int xml_kind;                                      /* the file being read: 0 none of ours, 1 Customize, 2 costume screen */
+static uint32_t xml_orig;                                 /* its real size */
+static int cos_from_customize;                            /* 1: the costume screen was opened from the pause menu's Customize */
+static int cos_changed;                                   /* 1: ... and another costume was chosen there */
+static uint32_t cos_loaded, cos_section;                  /* the costume screen while its pictures are loaded for the pause menu */
+static uint32_t xml_hash(const char *n)                   /* the game's name number (8006F440): through its case table */
+{
+    const uint8_t *t = mem1 + 0x00545608u;
+    uint32_t h = 0;
+    for (; *n; n++) h = (uint32_t)(int32_t)(int8_t)t[(uint8_t)*n] + (h << 6) + (h << 16) - h;
+    return h;
+}
+static int cos_on(void)                                   /* native_costumes.txt: "off" leaves the game's menus as they are */
+{
+    static int on = -1;
+    if (on >= 0) return on;
+    char path[1100], w[16] = "";
+    cfg_path(path, sizeof path, "native_costumes.txt");
+    FILE *f = fopen(path, "r");
+    if (f) { if (fscanf(f, "%15s", w) != 1) w[0] = 0; fclose(f); }
+    else if ((f = fopen(path, "w"))) { fputs("on\n\nThe first word: on = a Costumes button in the pause menu's Customize screen, off = the game's menus as they are.\n", f); fclose(f); }
+    on = _stricmp(w, "off") != 0;
+    printf("Costumes in the pause menu: %s (native_costumes.txt)\n", on ? "on" : "off");
+    fflush(stdout);
+    return on;
+}
+void rt_xml_begin(CPUContext *ctx)
+{
+    xml_kind = 0;
+    if (!cos_on()) return;
+    const uint8_t *nm = nat_str(ctx->r[3] + 0x40u);
+    if (!nm) return;
+    char n[64]; int i = 0;
+    for (; i < 63 && nm[i]; i++) n[i] = (char)nm[i];
+    n[i] = 0;
+    if (!_stricmp(n, "UI\\CustomizeScreen.xml")) xml_kind = 1;
+}
+void rt_xml_alloc(CPUContext *ctx)
+{
+    if (!xml_kind || ctx->lr != 0x802D3FACu) return;      /* only the room for the file in LoadXml */
+    xml_orig = ctx->r[3] - 1u;
+    if (xml_orig > (1u << 20)) { xml_kind = 0; return; }
+    MEM_WRITE32(ctx->r[1] + 0x234u, xml_orig + XML_EXTRA);   /* the size LoadXml reads and ends the text at */
+    ctx->r[3] = xml_orig + XML_EXTRA + 1u;
+}
+static const char cos_button[] =
+    "  <ScreenElement Name=\"CustomizeCostumeButton\" Type=\"SpriteTextButton\" Active=\"true\">\n"
+    "    <Position XPos=\"425\" YPos=\"310\"/>\n"
+    "    <Alignment Horz=\"Center\" Vert=\"Center\"/>\n"
+    "    <Size XSize=\"256\" YSize=\"64\"/>\n"
+    "    <ScreenElement Name=\"normal\" Type=\"Sprite\" Active=\"true\"><Texture Name=\"frontbutton2_normal\"/><Position XPos=\"0\" YPos=\"0\"/><Size XSize=\"256\" YSize=\"64\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Flags MirrorH=\"false\" MirrorV=\"false\" RotateAboutCenter=\"true\"/></ScreenElement>\n"
+    "    <ScreenElement Name=\"highlight\" Type=\"Sprite\" Active=\"true\"><Texture Name=\"frontbutton2_highlight\"/><Position XPos=\"0\" YPos=\"0\"/><Size XSize=\"256\" YSize=\"64\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Flags MirrorH=\"false\" MirrorV=\"false\" RotateAboutCenter=\"true\"/></ScreenElement>\n"
+    "    <ScreenElement Name=\"pressed\" Type=\"Sprite\" Active=\"true\"><Texture Name=\"frontbutton2_pressed\"/><Position XPos=\"0\" YPos=\"0\"/><Size XSize=\"256\" YSize=\"64\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Flags MirrorH=\"false\" MirrorV=\"false\" RotateAboutCenter=\"true\"/></ScreenElement>\n"
+    "    <ScreenElement Name=\"disabled\" Type=\"Sprite\" Active=\"true\"><Texture Name=\"frontbutton2_disabled\"/><Position XPos=\"0\" YPos=\"0\"/><Size XSize=\"256\" YSize=\"64\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Flags MirrorH=\"false\" MirrorV=\"false\" RotateAboutCenter=\"true\"/></ScreenElement>\n"
+    "    <ScreenElement Name=\"text\" Type=\"Text\" Active=\"true\">\n"
+    "      <BoundRegion XSize=\"200\" YSize=\"120\"/>\n"
+    "      <InitialText Text=\"UI_CUSTOMIZE_COSTUME\"/>\n"
+    "      <Font FontName=\"RFTitleMediumFont\"/>\n"
+    "      <Position XPos=\"128\" YPos=\"32\"/>\n"
+    "      <TextJustification X=\"Center\" Y=\"Center\"/>\n"
+    "      <TextColor A=\"255\" R=\"158\" G=\"180\" B=\"182\"/>\n"
+    "      <ShadowColor A=\"0\" R=\"0\" G=\"0\" B=\"0\"/>\n"
+    "    </ScreenElement>\n"
+    "  </ScreenElement>\n\n";
+static const char cos_grid[] =
+    "<ControlGrid Enabled=\"true\" StartControl=\"ForceUpgradeButton\">\n"
+    "      <Control Name=\"ForceUpgradeButton\">\n"
+    "        <Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"CustomizeCostumeButton\" SoundID=\"Scroll\"/>\n"
+    "        <Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"CustomizeSabersButton\" SoundID=\"Scroll\"/>\n"
+    "      </Control>\n"
+    "      <Control Name=\"CustomizeSabersButton\">\n"
+    "        <Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"ForceUpgradeButton\" SoundID=\"Scroll\"/>\n"
+    "        <Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"CustomizeCostumeButton\" SoundID=\"Scroll\"/>\n"
+    "      </Control>\n"
+    "      <Control Name=\"CustomizeCostumeButton\">\n"
+    "        <Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"CustomizeSabersButton\" SoundID=\"Scroll\"/>\n"
+    "        <Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"ForceUpgradeButton\" SoundID=\"Scroll\"/>\n"
+    "      </Control>\n"
+    "    </ControlGrid>";
+static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t room)   /* 0: leave it */
+{
+    char *t = malloc(n + 1);
+    if (!t) return 0;
+    memcpy(t, in, n); t[n] = 0;
+    size_t len = 0;
+    #define XML_PUT(p, k) do { if (len + (size_t)(k) > room) { free(t); return 0; } memcpy(out + len, (p), (size_t)(k)); len += (size_t)(k); } while (0)
+    if (kind == 1) {
+        char *g0 = strstr(t, "<ControlGrid"), *g1 = g0 ? strstr(g0, "</ControlGrid>") : NULL, *eye = strstr(t, "  <!-- Eye candy -->");
+        if (!g0 || !g1 || !eye || eye < g1 || strstr(t, "CustomizeCostumeButton")) { free(t); return 0; }
+        static const struct { const char *name, *from, *to; } mv[2] = {
+            {"Name=\"ForceUpgradeButton\" Type=", "YPos=\"250\"", "YPos=\"190\""}, {"Name=\"CustomizeSabersButton\" Type=", "YPos=\"310\"", "YPos=\"250\""}};
+        for (int i = 0; i < 2; i++) {                     /* (the same length: changed in place) */
+            char *e = strstr(eye > g1 ? g1 : t, mv[i].name), *y = e ? strstr(e, mv[i].from) : NULL, *end = e ? strstr(e + 1, "<ScreenElement Name=\"normal\"") : NULL;
+            if (!y || !end || y > end) { free(t); return 0; }
+            memcpy(y, mv[i].to, strlen(mv[i].to));
+        }
+        g1 += strlen("</ControlGrid>");
+        XML_PUT(t, g0 - t);
+        XML_PUT(cos_grid, strlen(cos_grid));
+        XML_PUT(g1, eye - g1);
+        XML_PUT(cos_button, strlen(cos_button));
+        XML_PUT(eye, strlen(eye));
+    } else {
+        char *sec = strstr(t, "<Section>FrontEnd</Section>");
+        if (!sec) { free(t); return 0; }
+        XML_PUT(t, sec - t);
+        char *rest = sec + strlen("<Section>FrontEnd</Section>");
+        XML_PUT(rest, strlen(rest));
+    }
+    #undef XML_PUT
+    free(t);
+    return len;
+}
+int rt_xml_read(CPUContext *ctx)
+{
+    if (!xml_kind || ctx->lr != 0x802D3FC4u) return 0;
+    const int kind = xml_kind;
+    xml_kind = 0;
+    const uint32_t file = ctx->r[3], buf = ctx->r[4], want = ctx->r[5];
+    if (want != xml_orig + XML_EXTRA || !MEM_READ32(file + 4u)) return 0;
+    const uint32_t st = MEM_READ32(file + 8u);
+    if (!st || !nat_str(buf) || nat_room(buf) < want + 1u) return 0;
+    static CPUContext save;
+    save = *ctx;
+    ctx->r[3] = st; ctx->r[4] = buf; ctx->r[5] = xml_orig; ctx->lr = 0x802D3FC4u;
+    call_indirect(ctx, MEM_READ32(MEM_READ32(st) + 0x20u));   /* what 8017B320 does: the stream's read */
+    const uint32_t got = ctx->r[3];
+    *ctx = save;
+    uint8_t *m = (uint8_t *)nat_str(buf);
+    if (got != xml_orig) { ctx->r[3] = got; return 1; }      /* (LoadXml says it couldn't read it, as it would have) */
+    char *o = malloc(want + 1);
+    size_t len = o ? xml_change(kind, (const char *)m, got, o, want) : 0;
+    if (len) { memcpy(m, o, len); memset(m + len, 0, want - len); }
+    else memset(m + got, 0, want - got);                  /* (unchanged: the rest of the room empty) */
+    free(o);
+    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : "can open in a level") : "left as it is (not as expected)");
+    fflush(stdout);
+    ctx->r[3] = want;                                     /* all of it, as LoadXml expects */
+    return 1;
+}
+static uint32_t cos_call(CPUContext *ctx, uint32_t fn, uint32_t r3, uint32_t r4, uint32_t r5, uint32_t r6)
+{
+    ctx->r[3] = r3; ctx->r[4] = r4; ctx->r[5] = r5; ctx->r[6] = r6; ctx->lr = 0x80336798u;
+    call_indirect(ctx, fn);
+    return ctx->r[3];
+}
+/* 80336870 (the Customize screen's, whenever its choice moves): its two buttons dimmed by name (+0x130, +0x134), then the
+   chosen one (+0x128) lit - each through the button's +0x40 (this, lit). Ours isn't one of the two, so it stayed lit: it is
+   dimmed here first, and lit again by the game when it is the chosen one. */
+/* 801600A0, a spinner's turning (fans and the like): its angle (+0x288, radians) goes on by rpm (+0x240) x 2pi/60 x the
+   step (f1), at full speed in state 2 (+0x244). Level 1's fans (Kamino1_1, stopFan1AtZero / stopFan2AtZero) stop only once
+   the script sees the blade between 1.8 and 2.0: at 60 a second the game's steps go 17, 17, 16 ms - exactly 1/60 s - so
+   a 180 rpm blade is on the same 20 angles every turn (1.71 and 2.04 either side), never in between, and the fan never
+   stopped (native_fanlog.txt). A little drift, 0.37 a second (2% of that fan's speed), moves those angles by less than
+   the window each turn, so one lands in it within a few turns, at any frame rate. */
+/* 801E5500: the targeting (the lock-on icons and what Force Grip takes, 8033C310 / 8033C600 - its only callers) asks whether
+   the Remote points at the screen. Pointing, it takes the target within 75 degrees of the pointer (Auto Target Angle
+   Pointing); not, the best of them by the game's own weighing - near where the camera looks, and near - within 150 degrees
+   (Auto Target Angle), the way it aims without a pointer. With the pointer hidden the pointer is nowhere you can see, and
+   platforms and other things with an icon were missed for wherever it happened to be: there, "not pointing". */
+int rt_aim_pointing(CPUContext *ctx)
+{
+    if (!ptr_hide_play) return 0;
+    ctx->r[3] = 0;
+    return 1;
+}
+void rt_spin_drift(CPUContext *ctx)
+{
+    const uint32_t o = ctx->r[3];
+    if (!nat_str(o) || MEM_READ32(o + 0x244u) != 2u) return;
+    const uint32_t rw = MEM_READ32(o + 0x240u), aw = MEM_READ32(o + 0x288u);
+    float rpm, ang; memcpy(&rpm, &rw, 4); memcpy(&ang, &aw, 4);
+    const double dt = ctx->f[1];
+    if (!isfinite(rpm) || !isfinite(ang) || rpm == 0.f || !(dt > 0.0 && dt < 0.1)) return;
+    ang += (float)(dt * 0.37) * (rpm > 0.f ? 1.f : -1.f);
+    uint32_t nw; memcpy(&nw, &ang, 4);
+    MEM_WRITE32(o + 0x288u, nw);                           /* (the game wraps it right after its own step) */
+}
+void rt_cust_lights(CPUContext *ctx)
+{
+    const uint32_t self = ctx->r[3];
+    if (!nat_str(self)) return;
+    const uint32_t arr = MEM_READ32(self + 0x11Cu), n = MEM_READ32(self + 0x120u), h = xml_hash("CustomizeCostumeButton");
+    if (!nat_str(arr) || n > 512) return;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t e = MEM_READ32(arr + 4u * i);
+        if (!nat_str(e) || MEM_READ32(e + 0x10u) != h) continue;
+        const uint32_t vt = MEM_READ32(e);
+        if (!nat_str(vt)) return;
+        static CPUContext save;
+        save = *ctx;
+        cos_call(ctx, MEM_READ32(vt + 0x40u), e, 0, 0, 0);
+        *ctx = save;
+        return;
+    }
+}
+int rt_cust_event(CPUContext *ctx)                        /* 80336630: (this, r4, event r5, r6 1 = pressed) */
+{
+    const uint32_t self = ctx->r[3];
+    if (ctx->r[6] != 1 || ctx->r[5] != 0x11 || !nat_str(self) || MEM_READ8(self + 0x14u)) return 0;
+    const uint32_t sel = MEM_READ32(self + 0x128u);
+    if (!nat_str(sel) || MEM_READ32(sel + 0x10u) != xml_hash("CustomizeCostumeButton")) return 0;
+    static CPUContext save;
+    save = *ctx;
+    const uint32_t r4 = ctx->r[4], r5 = ctx->r[5], r6 = ctx->r[6];
+    const uint32_t snd = cos_call(ctx, 0x802D68A0u, self, 0x805723D0u + 0x70u, 0, 0);   /* the Confirm sound, as for the others */
+    cos_call(ctx, 0x802D6910u, self, snd, 0, 0);
+    cos_call(ctx, 0x80336AB0u, self, 1, 0, 0);            /* the Customize screen goes, as for Force Upgrades */
+    const uint32_t cs = cos_call(ctx, 0x802E0570u, 0, 0, 0, 0);   /* the costume screen, as the profile screen opens it */
+    if (cs && !cos_loaded && MEM_READ32(cs + 0x118u) != 0) {  /* its pictures, for now (its section cleared meanwhile) */
+        cos_section = MEM_READ32(cs + 0x118u);
+        MEM_WRITE32(cs + 0x118u, 0);
+        cos_call(ctx, MEM_READ32(MEM_READ32(cs) + 0x10u), cs, 0, 0, 0);
+        cos_loaded = cs;
+    }
+    if (cs) {
+        cos_call(ctx, 0x802DFA10u, cs, 0, 0, 0);
+        cos_call(ctx, 0x802E0410u, 0, 0, 0, 0);
+        cos_from_customize = 1;                           /* (a new costume chosen earlier still reloads) */
+    }
+    cos_call(ctx, 0x802D6BC0u, self, r4, r5, r6);         /* and what every button press ends with */
+    *ctx = save;
+    ctx->r[3] = 1;
+    printf("Menus: Costumes chosen in the pause menu (%s)\n", cs ? "costume screen opened" : "no costume screen");
+    fflush(stdout);
+    return 1;
+}
+static int cos_reload(CPUContext *ctx);
+void cos_unload(CPUContext *ctx)                          /* the pause menu closes */
+{
+    static CPUContext save;
+    save = *ctx;
+    if (cos_loaded) {                                     /* the costume screen's pictures let go, its section back */
+        const uint32_t cs = cos_loaded;
+        cos_loaded = 0;
+        cos_call(ctx, MEM_READ32(MEM_READ32(cs) + 0x18u), cs, 0, 0, 0);
+        *ctx = save;
+        MEM_WRITE32(cs + 0x118u, cos_section);
+    }
+    if (cos_changed) { cos_changed = 0; cos_reload(ctx); *ctx = save; }
+}
+void rt_cos_set(CPUContext *ctx)                          /* 80388CF0: (profile part, costume entry) */
+{
+    if (cos_from_customize && nat_str(ctx->r[4]) && MEM_READ32(ctx->r[4] + 0x20u) != 3) cos_changed = 1;
+}
+static int cos_reload(CPUContext *ctx)                   /* the level again from the last checkpoint, as Play Game with a saved game */
+{
+    const uint32_t r13 = 0x8070AEE0u, game = MEM_READ32(r13 - 0x47E4u);
+    if (!nat_str(game)) return 0;
+    const uint32_t mgr = MEM_READ32(game + 0x10000u - 0x545Cu), sv = MEM_READ32(game + 0x464u);
+    if (!nat_str(mgr) || !nat_str(sv)) return 0;
+    const uint32_t sp = ctx->r[1] - 0x100u;               /* room below the game's stack for a word of our own */
+    MEM_WRITE32(sp, ctx->r[1]);
+    ctx->r[1] = sp;
+    MEM_WRITE32(sp + 0x10u, MEM_READ32(r13 - 0x3E08u));
+    const uint32_t entry = cos_call(ctx, 0x80298F80u, mgr, sp + 0x10u, 0, 0);
+    const uint32_t name = cos_call(ctx, MEM_READ32(MEM_READ32(sv) + 0x14u), sv, 0, 0, 0);   /* the saved game's level */
+    if (!entry || !nat_str(name) || !MEM_READ8(name)) return 0;
+    const uint32_t lv = cos_call(ctx, 0x80385080u, entry, name, 0, 0);
+    if (!nat_str(lv)) return 0;
+    const uint32_t level = MEM_READ32(lv + 8u);
+    const uint32_t cp = cos_call(ctx, MEM_READ32(MEM_READ32(sv) + 0x34u), sv, 0, 0, 0);       /* its checkpoint */
+    printf("Menus: new costume - the level again from checkpoint %d\n", (int)cp);
+    fflush(stdout);
+    cos_call(ctx, 0x800FD7C0u, game, level, cp, 0);
+    return 1;
+}
+int rt_cos_back(CPUContext *ctx)                          /* 802E3570: the profile screen (r3) told the costume screen closed */
+{
+    if (!cos_from_customize) return 0;
+    cos_from_customize = 0;
+    static CPUContext save;
+    save = *ctx;
+    /* The Customize screen back, as the lightsaber screen brings it back (802E0DAC): it is still there under the costume
+       screen, only hidden (80336AB0 with 1), so it is shown again (80336AB0 with 0) - its cursor still on Costumes. Pushed
+       again as a new screen (80336930) it was there twice: the Costumes button stayed lit beside the new cursor, and the
+       lightsaber screens opened after it had no cursor and missing crystal pictures. (A new costume: the level reloads
+       once the pause menu is left, see cos_unload.) */
+    const uint32_t cust = cos_call(ctx, 0x80336A90u, 0, 0, 0, 0);
+    if (cust) cos_call(ctx, 0x80336AB0u, cust, 0, 0, 0);
+    *ctx = save;
+    return 1;
+}
+/* Small game helpers done in PC code (see NATIVE_WRAP in the translator). 1: done; 0: leave it to the game's own. */
+int rt_nat_mod2u(CPUContext *ctx)                         /* (r3:r4) % (r5:r6), unsigned 64-bit -> r3:r4 */
+{
+    const uint64_t a = (uint64_t)ctx->r[3] << 32 | ctx->r[4], b = (uint64_t)ctx->r[5] << 32 | ctx->r[6];
+    if (!b) return 0;
+    const uint64_t r = a % b;
+    ctx->r[3] = (uint32_t)(r >> 32); ctx->r[4] = (uint32_t)r;
+    return 1;
+}
+int rt_nat_div2u(CPUContext *ctx)                         /* (r3:r4) / (r5:r6), unsigned 64-bit -> r3:r4 */
+{
+    const uint64_t a = (uint64_t)ctx->r[3] << 32 | ctx->r[4], b = (uint64_t)ctx->r[5] << 32 | ctx->r[6];
+    if (!b) return 0;
+    const uint64_t q = a / b;
+    ctx->r[3] = (uint32_t)(q >> 32); ctx->r[4] = (uint32_t)q;
+    return 1;
+}
+static inline const uint8_t *nat_str(uint32_t a)        /* a name in game memory, or NULL if not plainly there */
+{
+    const uint32_t p = a & 0x3FFFFFFFu;
+    if (p < 0x01800000u - 256u) return mem1 + p;
+    if (p >= 0x10000000u && p < 0x10000000u + MEM2_SIZE - 256u) return mem2 + (p - 0x10000000u);
+    return NULL;
+}
+static inline uint32_t nat_room(uint32_t a)             /* bytes from a to the end of its memory */
+{
+    const uint32_t p = a & 0x3FFFFFFFu;
+    return p < 0x01800000u ? 0x01800000u - p : 0x10000000u + MEM2_SIZE - p;
+}
+int rt_nat_stricmp(CPUContext *ctx)                       /* 801784D0: through the case table at 80545608 */
+{
+    const uint8_t *a = nat_str(ctx->r[3]), *b = nat_str(ctx->r[4]), *t = mem1 + 0x00545608u;
+    if (!a || !b) return 0;
+    const uint32_t n = nat_room(ctx->r[3]) < nat_room(ctx->r[4]) ? nat_room(ctx->r[3]) : nat_room(ctx->r[4]);
+    for (uint32_t i = 0; i < n; i++) {
+        const int ca = (int8_t)t[a[i]], cb = (int8_t)t[b[i]];
+        if (ca > cb) { ctx->r[3] = 1; return 1; }
+        if (ca < cb) { ctx->r[3] = (uint32_t)-1; return 1; }
+        if (!ca) { ctx->r[3] = 0; return 1; }
+    }
+    return 0;                                             /* ran to the end of memory: the game's own way */
+}
+int rt_nat_namehash(CPUContext *ctx)                      /* 801785E0: seed r4, letters through the table at 80545708 */
+{
+    if (!ctx->r[3]) return 0;
+    const uint8_t *s = nat_str(ctx->r[3]), *t = mem1 + 0x00545708u;
+    if (!s) return 0;
+    const uint32_t n = nat_room(ctx->r[3]);
+    uint64_t h = (uint64_t)(int64_t)(int32_t)ctx->r[4];
+    for (uint32_t i = 0;; i++) {
+        if (i >= n) return 0;
+        if (!s[i]) break;
+        h += (uint64_t)(int64_t)(int8_t)t[s[i]];
+        h *= 0x12B9B2CDu;                                 /* (lis 12BA, addi -19763) */
+        h %= 0xFFFFFFFBu;
+    }
+    ctx->r[3] = ctx->r[4] = (uint32_t)h;                  /* (the game leaves the low word in both) */
+    return 1;
+}
+void rt_cin_frame(CPUContext *ctx)
+{
+    const uint32_t c = ctx->r[3];
+    if (!ram_ok(c + 80u, 20)) return;
+    float t, f; uint32_t w = MEM_READ32(c + 96u); memcpy(&t, &w, 4); w = MEM_READ32(c + 80u); memcpy(&f, &w, 4);
+    const float x = t * f;
+    if (!isfinite(x) || x < 0.f) return;
+    ce_frac = x - floorf(x);
+    cin_seen = tb_now();
+}
+void rt_cin_elem(CPUContext *ctx)
+{
+    if (!fps_above_30()) return;   /* only with the frame rate above 30 */
+    const uint32_t k = ctx->r[3];
+    if (!ram_ok(k + 48u, 20)) return;
+    CinElem *e = 0, *fe = 0;
+    for (int i = 0; i < 96; i++) { if (ce[i].key == k) { e = &ce[i]; break; } if (!fe && !ce[i].key) fe = &ce[i]; }
+    uint8_t now[20];
+    for (int i = 0; i < 20; i++) now[i] = MEM_READ8(k + 48u + (uint32_t)i);
+    if (!e) {
+        if (!fe) { memset(ce, 0, sizeof ce); fe = &ce[0]; }
+        e = fe; e->key = k; e->mod = 0; memcpy(e->prev, now, 20); memcpy(e->cur, now, 20);
+        return;
+    }
+    const int ours = e->mod && !memcmp(now, e->mid, 18);   /* still what we left: the same frame */
+    if (!ours) {
+        e->mod = 0;
+        if (memcmp(now, e->cur, 18)) {                     /* a new frame */
+            {   float dd = 0;                              /* how far it moved from the frame before (for telling jumps) */
+                for (int i = 0; i < 3; i++) { uint32_t pa, pb; float fa, fb; memcpy(&pa, e->cur + 4 * i, 4); memcpy(&pb, now + 4 * i, 4);
+                    pa = __builtin_bswap32(pa); pb = __builtin_bswap32(pb); memcpy(&fa, &pa, 4); memcpy(&fb, &pb, 4); dd += fabsf(fb - fa); }
+                e->last_d = e->this_d; e->this_d = isfinite(dd) ? dd : 0.f; }
+            memcpy(e->prev, e->cur, 20); memcpy(e->cur, now, 20);
+            e->t_new = tb_now(); e->last_a = -1.f;
+        } else if (!memcmp(e->prev, e->cur, 18)) return;   /* standing still */
+    }
+    /* no new frame for longer than a frame and a half (the cutscene paused, ended, or this element not in it any more),
+       or the time within the frame going backwards (another cutscene's clock): the frame as it is */
+    if (tb_now() - e->t_new > 60750000ull / 20ull || ce_frac < e->last_a) goto as_is;
+    e->last_a = ce_frac;
+    /* shown: one cutscene frame back, moving from the frame before to this one as the time goes through the frame */
+    const float a = ce_frac < 0.f ? 0.f : ce_frac > 1.f ? 1.f : ce_frac, b = 1.f - a;
+    uint8_t mid[20]; memcpy(mid, e->cur, 20);
+    float d = 0;
+    for (int i = 0; i < 3; i++) {
+        uint32_t pa, pb; float fa, fb;
+        memcpy(&pa, e->prev + 4 * i, 4); memcpy(&pb, e->cur + 4 * i, 4); pa = __builtin_bswap32(pa); pb = __builtin_bswap32(pb);
+        memcpy(&fa, &pa, 4); memcpy(&fb, &pb, 4);
+        if (!isfinite(fa) || !isfinite(fb)) goto as_is;
+        d += fabsf(fb - fa);
+        const float v = b * fa + a * fb; uint32_t w; memcpy(&w, &v, 4); w = __builtin_bswap32(w); memcpy(mid + 4 * i, &w, 4);
+    }
+    if (d > 2.0f || (d > 0.3f && e->last_d > 0.f && d > 4.f * e->last_d)) goto hold;    /* a cut to another shot, or a jump */
+    for (int i = 0; i < 3; i++) {
+        const int16_t pa = ce_s16(e->prev, 12 + 2 * i), pb = ce_s16(e->cur, 12 + 2 * i);
+        const int dd = (int)(int16_t)(pb - pa);
+        if (abs(dd) > 8192) goto hold;
+        const int16_t v = (int16_t)(pa + (int)lrintf((float)dd * a));
+        mid[12 + 2 * i] = (uint8_t)((uint16_t)v >> 8); mid[13 + 2 * i] = (uint8_t)v;
+    }
+    for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, mid[i]);
+    memcpy(e->mid, mid, 20); e->mod = 1;
+    return;
+hold:
+    /* a cut (or a jump): not smoothed, but still one frame back like everything else - the frame before stays until this
+       frame's time is up, then the new one comes in whole. (Shown at once, the new shot came a frame early and then stood
+       still for a frame: a stutter at the cut.) */
+    for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, e->prev[i]);
+    memcpy(e->mid, e->prev, 20); e->mod = 1;
+    return;
+as_is:
+    if (ours) for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, e->cur[i]);
+    memcpy(e->prev, e->cur, 20); e->mod = 0;
+}
+/* The characters' bones (64 bytes each, 4x4, the place at +48) are drawn from an array the model points to (+4 of the
+   model data 8021EF30 gets in r5). In in-engine cutscenes the animation writes a new pose there 30 times a second. Here,
+   each time a character is about to be drawn: when the array holds what the game wrote (not what we left), it is the new
+   pose; the array is then given the bones part way from the pose before to it, by the time since (the pose one step back,
+   moving every frame). Poses that change every frame (in play) are left alone. */
+typedef struct { float pend[16]; uint8_t has_pend; uint64_t pend_t; uint64_t t_prev, t_cur, t_arr; float iv_avg, d_avg; uint8_t wrote; } BoneT;   /* (pend: a lone jump held back a step; d_avg: its usual step) */   /* per bone: each may step on its own (a cape's bones every frame, the body's 30 a second) */
+typedef struct { uint32_t arr; int n; uint64_t used; BoneT bt[PB_BONES]; float prev[PB_BONES * 16], cur[PB_BONES * 16], wrote[PB_BONES * 16]; } SrcBlend;
+#define SB_N 32                                           /* characters smoothed at once (12 was too few for level 1's last cutscene) */
+static SrcBlend sb[SB_N];
+static float pose_pic_iv;                                 /* (pose_src: the time between pictures) */
+static void pose_src(CPUContext *ctx, uint32_t m);
+/* One bone part way (a) from pose p to pose c: 4x4, rows 0..2 its turn and size, row 3 its place (each row's 4th word 0).
+   Turned along the arc between the two (quaternions, slerp), the sizes and the place in a straight line. Blending the
+   numbers straight across - as before - is right for small moves, but a limb swung far in one step of the animation
+   (Vader's arm before he lights his saber) shrank and folded part way: one picture clearly unlike those either side. */
+static void bone_quat(const float r[3][3], float q[4])
+{
+    const float tr = r[0][0] + r[1][1] + r[2][2];
+    if (tr > 0.f) { const float s = sqrtf(tr + 1.f) * 2.f; q[3] = 0.25f * s; q[0] = (r[2][1] - r[1][2]) / s; q[1] = (r[0][2] - r[2][0]) / s; q[2] = (r[1][0] - r[0][1]) / s; }
+    else if (r[0][0] > r[1][1] && r[0][0] > r[2][2]) { const float s = sqrtf(1.f + r[0][0] - r[1][1] - r[2][2]) * 2.f; q[3] = (r[2][1] - r[1][2]) / s; q[0] = 0.25f * s; q[1] = (r[0][1] + r[1][0]) / s; q[2] = (r[0][2] + r[2][0]) / s; }
+    else if (r[1][1] > r[2][2]) { const float s = sqrtf(1.f + r[1][1] - r[0][0] - r[2][2]) * 2.f; q[3] = (r[0][2] - r[2][0]) / s; q[0] = (r[0][1] + r[1][0]) / s; q[1] = 0.25f * s; q[2] = (r[1][2] + r[2][1]) / s; }
+    else { const float s = sqrtf(1.f + r[2][2] - r[0][0] - r[1][1]) * 2.f; q[3] = (r[1][0] - r[0][1]) / s; q[0] = (r[0][2] + r[2][0]) / s; q[1] = (r[1][2] + r[2][1]) / s; q[2] = 0.25f * s; }
+}
+static int bone_blend(const float *p, const float *c, float a, float *o)   /* 0: not a plain turn - left to the straight blend */
+{
+    float rp[3][3], rc[3][3], sp[3], sc[3];
+    for (int i = 0; i < 3; i++) {                         /* each row's length is its size; the rows divided by it: the turn */
+        sp[i] = sqrtf(p[4 * i] * p[4 * i] + p[4 * i + 1] * p[4 * i + 1] + p[4 * i + 2] * p[4 * i + 2]);
+        sc[i] = sqrtf(c[4 * i] * c[4 * i] + c[4 * i + 1] * c[4 * i + 1] + c[4 * i + 2] * c[4 * i + 2]);
+        if (!(sp[i] > 1e-6f) || !(sc[i] > 1e-6f) || !isfinite(sp[i]) || !isfinite(sc[i])) return 0;
+        for (int j = 0; j < 3; j++) { rp[i][j] = p[4 * i + j] / sp[i]; rc[i][j] = c[4 * i + j] / sc[i]; }
+    }
+    {   /* a mirrored or sheared bone: not a turn */
+        const float dp = rp[0][0] * (rp[1][1] * rp[2][2] - rp[1][2] * rp[2][1]) - rp[0][1] * (rp[1][0] * rp[2][2] - rp[1][2] * rp[2][0]) + rp[0][2] * (rp[1][0] * rp[2][1] - rp[1][1] * rp[2][0]);
+        const float dc = rc[0][0] * (rc[1][1] * rc[2][2] - rc[1][2] * rc[2][1]) - rc[0][1] * (rc[1][0] * rc[2][2] - rc[1][2] * rc[2][0]) + rc[0][2] * (rc[1][0] * rc[2][1] - rc[1][1] * rc[2][0]);
+        if (fabsf(dp - 1.f) > 0.05f || fabsf(dc - 1.f) > 0.05f) return 0;
+    }
+    float qp[4], qc[4], q[4];
+    bone_quat(rp, qp); bone_quat(rc, qc);
+    float dot = qp[0] * qc[0] + qp[1] * qc[1] + qp[2] * qc[2] + qp[3] * qc[3];
+    if (dot < 0.f) { dot = -dot; for (int i = 0; i < 4; i++) qc[i] = -qc[i]; }   /* (the short way round) */
+    float wp = 1.f - a, wc = a;
+    if (dot < 0.9995f) {
+        const float th = acosf(dot > 1.f ? 1.f : dot), st = sinf(th);
+        wp = sinf((1.f - a) * th) / st; wc = sinf(a * th) / st;
+    }
+    float n = 0;
+    for (int i = 0; i < 4; i++) { q[i] = wp * qp[i] + wc * qc[i]; n += q[i] * q[i]; }
+    n = sqrtf(n);
+    if (!(n > 1e-6f) || !isfinite(n)) return 0;
+    for (int i = 0; i < 4; i++) q[i] /= n;
+    const float x = q[0], y = q[1], z = q[2], w = q[3];
+    const float r[3][3] = {{1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)},
+                           {2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)},
+                           {2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)}};
+    for (int i = 0; i < 3; i++) {
+        const float sz = (1.f - a) * sp[i] + a * sc[i];
+        for (int j = 0; j < 3; j++) o[4 * i + j] = r[i][j] * sz;
+        o[4 * i + 3] = c[4 * i + 3];
+    }
+    for (int j = 0; j < 3; j++) o[12 + j] = (1.f - a) * p[12 + j] + a * c[12 + j];
+    o[15] = c[15];
+    return 1;
+}
+void rt_pose_src(CPUContext *ctx) { pose_src(ctx, ctx->r[5]); }
+void rt_pose_src2(CPUContext *ctx) { pose_src(ctx, ctx->r[3]); }
+static void pose_src(CPUContext *ctx, uint32_t m)
+{
+    (void)ctx;
+    if (!fps_above_30()) return;   /* only with the frame rate above 30 */
+    if (!ram_ok(m, 8)) return;
+    const uint32_t arr = MEM_READ32(m + 4u);
+    if (!ram_ok(arr, 64)) return;
+    /* how many bones: up to the next block the model data points to (+12), each a 4x4 with its 4th words 0 */
+    uint32_t lim = PB_BONES;
+    { const uint32_t nx = MEM_READ32(m + 12u); if (nx > arr && (nx - arr) / 64u < lim) lim = (nx - arr) / 64u; }
+    int n = 0;
+    while ((uint32_t)n < lim && ram_ok(arr + 64u * (uint32_t)n, 64)) {
+        const uint32_t b = arr + 64u * (uint32_t)n;
+        if (MEM_READ32(b + 12) || MEM_READ32(b + 28) || MEM_READ32(b + 44) || MEM_READ32(b + 60)) break;
+        n++;
+    }
+    if (n < 4) return;          /* (a prop - a lightsaber hilt: left with the game's pose, so its blade stays on it) */
+    const uint64_t now_t = tb_now();
+    {   /* the time between pictures on the screen (tb ticks), on average: the blend runs one picture ahead (below) */
+        static unsigned long long pic_was; static uint64_t pic_t;
+        if (gx_presents != pic_was) {
+            if (pic_t && now_t > pic_t) { const float one = (float)(double)(now_t - pic_t); pose_pic_iv = pose_pic_iv <= 0.f ? one : 0.9f * pose_pic_iv + 0.1f * (one < 6075000.f ? one : 6075000.f); }
+            pic_was = gx_presents; pic_t = now_t;
+        }
+    }
+    SrcBlend *e = 0, *freep = 0;
+    for (int i = 0; i < SB_N; i++) {
+        if (sb[i].arr == arr && sb[i].n == n) { e = &sb[i]; break; }
+        if (!freep && (!sb[i].arr || now_t - sb[i].used > 60750000ull * 2ull)) freep = &sb[i];
+    }
+    float now[PB_BONES * 16];
+    for (int k = 0; k < n * 16; k++) { const uint32_t w = MEM_READ32(arr + 4u * (uint32_t)k); memcpy(&now[k], &w, 4); }
+    if (!e) {
+        if (!freep) return;
+        e = freep; memset(e, 0, sizeof *e);
+        e->arr = arr; e->n = n; e->used = now_t;
+        for (int bn = 0; bn < n; bn++) e->bt[bn].t_prev = e->bt[bn].t_cur = now_t;
+        memcpy(e->prev, now, (size_t)n * 64u); memcpy(e->cur, now, (size_t)n * 64u);
+        return;
+    }
+    e->used = now_t;
+    /* a cut: most of the bones that have a new pose jump at once (far more than their usual step) - the animation went on to
+       another move. Then they go to it at once; a single limb's fast move (Starkiller's hands to his neck) is blended. */
+    int cut = 0;
+    {   int moved = 0, jumped = 0;
+        for (int bn = 0; bn < n; bn++) {
+            const BoneT *t = &e->bt[bn];
+            const float *nw = now + 16 * bn, *cu = e->cur + 16 * bn, *wr = e->wrote + 16 * bn;
+            int fresh = 1;
+            if (t->wrote) { fresh = 0; for (int k = 0; k < 16; k++) if (nw[k] != wr[k]) { fresh = 1; break; } }
+            if (!fresh) continue;
+            float d = 0; for (int k = 0; k < 16; k++) d += fabsf(nw[k] - cu[k]);
+            if (!(d > 1e-6f)) continue;
+            moved++;
+            if (t->d_avg > 0.f && d > 4.f * t->d_avg && d > 0.5f) jumped++;
+        }
+        cut = moved >= 8 && jumped * 5 >= moved * 2;     /* (40%: Vader's cut moved the half of him the animation steps; the half it moves every picture, less) */
+    }
+    for (int bn = 0; bn < n; bn++) {
+        BoneT *t = &e->bt[bn];
+        float *nw = now + 16 * bn, *pv = e->prev + 16 * bn, *cu = e->cur + 16 * bn, *wr = e->wrote + 16 * bn;
+        int fresh;                                         /* did the game write this bone since we last touched it? */
+        if (t->wrote) { fresh = 0; for (int k = 0; k < 16; k++) if (nw[k] != wr[k]) { fresh = 1; break; } }
+        else fresh = 1;
+        if (fresh) {
+            float d = 0; for (int k = 0; k < 16; k++) d += fabsf(nw[k] - cu[k]);
+            /* A bone's lone jump (not the whole of him: a cut) is held back one step: the game now and then hands over a
+               stray pose - Starkiller's leg, held up by Vader, 5 units out for one step and straight back (native_poselog
+               S lines, picture 2539). Back near where it was next step: the stray one is dropped. Going on from it: it was
+               a real jump, shown one step late. */
+            int hold = 0;
+            if (t->has_pend) {
+                float dj = 0; for (int k = 0; k < 16; k++) dj += fabsf(nw[k] - t->pend[k]);
+                if (dj <= 1e-6f) {                        /* still the held pose (written again) */
+                    hold = 1;
+                    if ((double)now_t - (double)t->pend_t > 3.0 * (double)(t->iv_avg > 0.f ? t->iv_avg : 2025000.f)) {   /* and nothing after it: it stays */
+                        memcpy(pv, t->pend, 64); memcpy(cu, t->pend, 64); t->has_pend = 0; t->t_cur = now_t;
+                    }
+                } else {
+                    t->has_pend = 0;
+                    if (!(d < 0.5f * dj)) { memcpy(cu, t->pend, 64); d = dj; }   /* real: from the held pose on */
+                }
+            } else if (!cut && t->d_avg > 0.f && d > 4.f * t->d_avg && d > 0.5f) {
+                memcpy(t->pend, nw, 64); t->has_pend = 1; t->pend_t = now_t; hold = 1;
+            }
+            if (d > 1e-6f && !hold) {                      /* a new pose for this bone */
+                memcpy(pv, cu, 64); memcpy(cu, nw, 64);
+                /* a jump - far more than its usual step (the animation went on to another move: Vader at the start of
+                   Kamino) - is not blended: blended, one picture was half way between two poses, like neither */
+                if (cut) memcpy(pv, cu, 64);                  /* (all of it: only the bones that jumped, the rest of him was a step behind - his foot bent) */
+                else t->d_avg = t->d_avg <= 0.f ? d : 0.8f * t->d_avg + 0.2f * d;
+                /* the time between its poses, on average, from when they came (one 1 loop after the last, the next 2 after:
+                   at 50 loops a second that is still 30 a second) */
+                const float one = t->t_arr ? (float)(double)(now_t - t->t_arr) : 0.f, cap = 60750000.f * 0.1f;
+                if (one > 0.f) t->iv_avg = t->iv_avg <= 0.f ? one : 0.75f * t->iv_avg + 0.25f * (one < cap ? one : cap);
+                t->t_arr = now_t;
+                /* ... but each pose counted from a steady beat, one step after the last, unless it came far off it: the game
+                   hands them over 2, 1 and 3 pictures apart (the cutscene's clock right on a frame's edge - Starkiller held
+                   up by Vader, Kamino), and counted from when each came the blend went in fits and stood still each sixth
+                   picture (native_poselog: 10 stops in 66 pictures; on the beat, 1) */
+                t->t_prev = t->t_cur;
+                {   const uint64_t beat = t->t_cur + (uint64_t)(t->iv_avg > 0.f ? t->iv_avg : 0.f);
+                    const double off = (double)now_t - (double)beat;
+                    /* (and drawn a quarter of the way to when it really came, so the beat settles on their average: kept
+                       exactly on its own beat it sat 12 ms off them, and the blend stood still a picture) */
+                    t->t_cur = t->iv_avg > 0.f && t->t_cur && fabs(off) < 0.75 * (double)t->iv_avg ? (uint64_t)((double)beat + 0.25 * off) : now_t; }
+            }
+            t->wrote = 0;
+        }
+        const float iv = t->iv_avg;
+        if (iv < 60750000.f / 40.f || iv > 60750000.f * 7.f / 100.f || (float)((double)now_t - (double)t->t_cur) > 2.f * iv) {
+            if (t->wrote) { for (int k = 0; k < 16; k++) { uint32_t w; memcpy(&w, &cu[k], 4); MEM_WRITE32(arr + 64u * (uint32_t)bn + 4u * (uint32_t)k, w); } t->wrote = 0; }
+            continue;                                      /* not 30-a-second steps (or stopped): the game's pose */
+        }
+        /* one picture ahead: the last picture before the next pose shows this pose itself, so the smoothed bones keep up
+           with those the game moves every picture (half of Vader's and Starkiller's); behind by a step, the two halves
+           came apart whenever the animation changed */
+        float a = ((float)((double)now_t - (double)t->t_cur) + (pose_pic_iv > 0.f ? 0.72f * pose_pic_iv : 0.f)) / iv;   /* (0.72 of a
+                                                             picture ahead: the smoothest of those tried on native_poselog's poses) */
+        if (a > 1.f) a = 1.f;
+        if (a < 0.f) a = 0.f;
+        const float b = 1.f - a;
+        float bl[16];
+        if (!bone_blend(pv, cu, a, bl))
+            for (int k = 0; k < 16; k++) bl[k] = (k % 4 == 3) ? cu[k] : b * pv[k] + a * cu[k];
+        for (int k = 0; k < 16; k++) {
+            const float v = bl[k];
+            wr[k] = v;
+            uint32_t w; memcpy(&w, &v, 4); MEM_WRITE32(arr + 64u * (uint32_t)bn + 4u * (uint32_t)k, w);
+        }
+        t->wrote = 1;
+    }
+}
+
+void rt_cam_eye_in(CPUContext *ctx)
+{
+    const uint32_t view = ctx->r[3];
+    if (cam_eye_set || !view || view != cam_last_view || tb_now() - cam_last_t > 60750000u / 10) return;
+    const float ex = cam_f(view + 104u), ey = cam_f(view + 108u), ez = cam_f(view + 112u);
+    const float ox = cam_last_pos[0], oy = cam_last_pos[1], oz = cam_last_pos[2];
+    if (!isfinite(ex) || !isfinite(ey) || !isfinite(ez) || !isfinite(ox) || !isfinite(oy) || !isfinite(oz) ||
+        fabsf(ex - ox) > 40.f || fabsf(ey - oy) > 40.f || fabsf(ez - oz) > 40.f) return;
+    for (int i = 0; i < 3; i++) cam_saved_eye[i] = MEM_READ32(view + 104u + 4u * (uint32_t)i);
+    cam_eye_view = view;
+    cam_w(view + 104u, ox); cam_w(view + 108u, oy); cam_w(view + 112u, oz);
+    cam_eye_set = 1;
+}
+void rt_cam_eye_back(CPUContext *ctx)
+{
+    (void)ctx;
+    if (!cam_eye_set) return;
+    for (int i = 0; i < 3; i++) MEM_WRITE32(cam_eye_view + 104u + 4u * (uint32_t)i, cam_saved_eye[i]);
+    cam_eye_set = 0;
+}
 void rt_cam_done(CPUContext *ctx)
 {
     (void)ctx;
     const uint32_t view = cam_saved_view;
     if (!view) return;
     for (int i = 0; i < 4; i++) MEM_WRITE32(view + 4u + 4u * (uint32_t)i, cam_saved[i]);
+    if (cam_eye_set) { for (int i = 0; i < 3; i++) MEM_WRITE32(cam_eye_view + 104u + 4u * (uint32_t)i, cam_saved_eye[i]); cam_eye_set = 0; }
     /* left / right: the mouse's camera leaves its own yaw in the view (position and up / down go back as the game had them).
        The player's next steps are worked out from the view's yaw: you go straight where you look, with nothing turned in
        between - the game's camera, catching up behind in bursts with its turn's momentum, had the character wobbling and
@@ -11923,8 +14006,8 @@ static void cam_pitch_input(float mouse_dy, float stick_y, float dt)
     const float sgn = cam_invert ? -1.f : 1.f;
     float a = (isfinite(cam_pitch_add) ? cam_pitch_add : cam_pitch_game) + sgn * (mouse_dy * 0.0025f - stick_y * 1.6f * dt);   /* mouse
                                                              down / stick down: look down */
-    if (a < -1.2f) a = -1.2f;
-    if (a > 1.35f) a = 1.35f;
+    if (a < CAM_PITCH_UP) a = CAM_PITCH_UP;
+    if (a > CAM_PITCH_DOWN) a = CAM_PITCH_DOWN;
     cam_pitch_add = a;
 }
 static void pause_look(void)
@@ -12266,19 +14349,28 @@ static uint16_t input_read_(void)
                 static int grip_was;
                 const int grip_now = st[7] > 80;                  /* (Grip is on RT) */
                 if (grip_now) {
-                    if (!grip_was) {                                  /* a new grip: the pointer starts on the character nearest you
-                                                                 on the screen, or in the middle (what the camera looks at); the
-                                                                 grip itself (C) comes a fifth of a second later, on it */
-                        float tx, ty;
+                    if (!grip_was) {                                  /* a new grip: the pointer starts in the middle, where the camera
+                                                                 looks (the grip itself, C, comes a fifth of a second later). With
+                                                                 the pointer hidden the game picks what has an icon by itself (see
+                                                                 rt_aim_pointing); things without one, by what the pointer is on -
+                                                                 started on the nearest character, it missed the platforms */
                         pad_px = pad_py = 0.f;
-                        if (aim_nearest(&tx, &ty)) { pad_px = tx; pad_py = ty; }
+                        if (!ptr_hide_play) { float tx, ty; if (aim_nearest(&tx, &ty)) { pad_px = tx; pad_py = ty; } }
                     }
                     float fx = (rx > 7849 || rx < -7849) ? (float)rx / 32768.f : 0.f;
                     float fy = (ry > 7849 || ry < -7849) ? (float)ry / 32768.f : 0.f;
                     pad_px += fx * 1.6f * (float)dt; pad_py -= fy * 1.6f * (float)dt;
+                    {   /* turning while gripping: only once what you hold is at the screen's side and the stick still pushes
+                           that way, firmly (more than 60%), for a fifth of a second - not by the game's own edge turn (off) */
+                        static uint64_t pinned_since;
+                        const int out = (pad_px >= 1.f && fx > 0.6f) ? 1 : (pad_px <= -1.f && fx < -0.6f) ? -1 : 0;
+                        const uint64_t tn3 = tb_now();
+                        if (!out || out != pad_grip_turn_way) { pinned_since = out ? tn3 : 0; pad_grip_turn_way = out; }
+                        pad_grip_turn = out && tn3 - pinned_since >= 60750000u / 5 ? out : 0;
+                    }
                     if (pad_px < -1.f) pad_px = -1.f; if (pad_px > 1.f) pad_px = 1.f;
                     if (pad_py < -1.f) pad_py = -1.f; if (pad_py > 1.f) pad_py = 1.f;
-                } else pad_px = pad_py = 0.f;
+                } else { pad_px = pad_py = 0.f; pad_grip_turn = pad_grip_turn_way = 0; }
                 grip_was = grip_now;
                 cam_grip_py = pad_py; cam_gripping = grip_now; cam_grip_us = host_us();   /* (the camera's up / down follows what you hold: rt_cam_pos) */
                 pad_ptr_on = 1; kp_on = 0;
@@ -12466,7 +14558,9 @@ static uint16_t input_read_(void)
                         const float fy = (ry > 7849 || ry < -7849) ? (float)ry / 32768.f : 0.f;
                         if (fy != 0.f) cam_pitch_input(0.f, fy, (float)dt);
                     }
-                    if (grip && kb_vpad && cam_grip_turn) b |= cam_grip_turn > 0 ? WB_PLUS : WB_MINUS;   /* the story's mouse: what you grip at
+                    if (grip && kb_vpad && cam_grip_turn) b |= cam_grip_turn > 0 ? WB_PLUS : WB_MINUS;
+                    if (grip && !kb_vpad && pad_grip_turn) b |= pad_grip_turn > 0 ? WB_PLUS : WB_MINUS;   /* the right stick: what you grip
+                                                                                 pushed on past the screen's side turns the camera */   /* the story's mouse: what you grip at
                                                                                  the screen's side turns the camera */
                     if (!grip) {                                              /* right stick left / right: turn the camera (- and +, TFU2's look left / right) */
                         const int cam = rx < -12000 ? -1 : rx > 12000 ? 1 : 0;
@@ -12711,9 +14805,21 @@ static uint16_t input_read_(void)
             hide = strncmp(w, "show", 4) != 0;            /* (hidden unless the launcher says "show") */
         }
         const int gripping = (pad_slot >= 0 && lock_pad[7] > 80) || (kb_story && key_raw(0x02));
+        /* Gripping (the game's Aim camera, 802C2BD0), the game turns the character by itself once the pointer is past
+           Aim_DeadZoneX (0.5 in the program, 0.4 from the game's tweaks in play; full speed, Aim_MaxRotate, at 0.8): the Wii's way to turn while
+           holding something, and far too easy to do by accident. Past the screen's side (1.05) it never does: the port turns
+           only on a deliberate push at the very edge (cam_grip_turn, the mouse; pad_grip_turn, the right stick). Set again
+           whenever it is under 1 (the game could load its tweaks again). */
+        if (TFU2_PAD && MEM_READ32(0x802C3630u) == 0xC06D8F9Cu) {   /* (the game's tweaks set it: 0.4 in play, not 0.5) */
+            const uint32_t dz = MEM_READ32(0x80703E7Cu);
+            float dzf; memcpy(&dzf, &dz, 4);
+            if (isfinite(dzf) && dzf >= 0.f && dzf < 1.f) MEM_WRITE32(0x80703E7Cu, 0x3F866666u);
+        }
         ptr_hide_play = hide && TFU2_PAD && in_fight && !game_paused;
         if (ptr_hide_play && !gripping && tb_now() >= tfu2_aim_until) wm_ptr_vis = 0;
-        ptr_ring_hide = hide && TFU2_PAD && in_fight;     /* the ring: never, with the pointer hidden (auto aim does the aiming) */
+        ptr_ring_hide = hide && TFU2_PAD && in_fight && !game_paused;   /* the ring: never, with the pointer hidden (auto aim does the
+                                                             aiming); paused, nothing is hidden: the menus' own 64 x 64 pictures (the
+                                                             crystals, their cursor, the colour swatches) look just like it */
     }
     {   /* the help bar follows the way this screen is played */
         static uint64_t since;
@@ -14994,7 +17100,7 @@ static void aud_hand_out(void)
 }
 static unsigned long __stdcall aud_thread(void *arg)
 {
-    thr_name = "the sound";
+    thr_name = "the sound"; thr_sign_in(THR_SOUND);
     void *bell = CreateEventA(NULL, 0, 0, NULL);
     SetThreadPriority(GetCurrentThread(), 15);            /* it has next to nothing to do, but that at once */
     aud_bell = bell;
@@ -15534,6 +17640,13 @@ static void deliver(CPUContext *ctx, int exc)
     if (!handler || !c || !rt_has_function(handler)) return;
     if (!g_irqs++) out("  cpu: first interrupt goes to the game's handler %08X\n", handler);
     ctx_store(ctx, c);
+    /* The interrupted thread's floating-point registers are now kept in its state block, and that copy is the one that
+       counts: what the handler does with them afterwards is not that thread's. Left as their owner, they were stored
+       again over it when the handler switched to another thread (a picture finished wakes the drawing thread) - with
+       the handler's values in them. The interrupted thread then went on with wrong numbers in its saved registers
+       (f14-f31 of the functions below it): now and then a point of the saber glow far off (the white wedge), the
+       character or the level flickering. On the Wii the handler runs with the FPU off, so the thread's own stay. */
+    g_fpu_owner = 0;
     MEM_WRITE32(c + OSC_SRR0, vec);
     MEM_WRITE32(c + OSC_SRR1, ctx->msr);
     MEM_WRITE16(c + OSC_STATE, MEM_READ16(c + OSC_STATE) | 2);   /* saved by an interrupt */
@@ -16168,11 +18281,12 @@ static void rt_stop(const char *fmt, ...)
         double lit; unsigned ncol;
         gx_picture_stats(&lit, &ncol);
         out("Picture: %llu triangles, %llu pixels drawn, %llu pictures shown%s, %llu skipped to keep full speed;\n"
-            "         drawing took %.1f ms per picture (%d helper threads)\n",
+            "         drawing took %.1f ms per picture (%d helper threads)\n"
+            "         pictures the game sent without its scene, left out (the one before shown instead): %llu\n",
             gx_tris, gx_pixels, gx_presents, gx_hwnd ? " in the window" : "", gx_skipped,
-            gx_presents ? (double)gx_render_us / 1000.0 / (double)gx_presents : 0.0, gx_nw);
+            gx_presents ? (double)gx_render_us / 1000.0 / (double)gx_presents : 0.0, gx_nw, gx_thin_left_out);
         out("         cut at the nearest or farthest distance: %llu triangles; very wide ones cut to size: %llu; distance limits %s\n",
-            gx_cut_near, gx_cut_wide, xf_reg[5] & 1 ? "switched off by the game" : "on");
+            gx_cut_near, gx_cut_wide, xf_reg[5] & 1 ? "the farthest switched off by the game" : "on");
         out("         last picture %dx%d: %.0f%% not black, %u different colours (saved as native_screen.bmp)\n",
             gx_shown_w, gx_shown_h, lit, ncol);
         out("         texture formats used:");
@@ -17010,9 +19124,27 @@ int main(int argc, char **argv)
        chosen at 80100068 while the "lock" byte is set; unlocked it asks 1024). Its step time is measured each picture
        and kept between 1/60 and 1/30 s, so the game itself copes with 60: only that 30 becomes 60. The display stays
        at 60 interrupts a second (the picture waits for one of them, so no more than 60). */
-    if (fps && fps[0] == '6' && fps[1] == '0') {
-        if (MEM_READ32(0x807086A8u) == 0x41F00000u) { MEM_WRITE32(0x807086A8u, 0x42700000u); printf("Frame rate: 60 (experimental)\n"); }
-        else printf("Frame rate: 60 asked for, but this isn't the game's limiter as known: left at 30\n");
+    /* 120 and 240 (experimental) go further: the display then interrupts that often (the picture waits for one), and the
+       shortest step the game's world takes (801B7DB0 keeps it between 1/60 and 1/30 s: the float at 80709644) goes down
+       to 1/300 s - left at 1/60, the game ran 2 or 4 times too fast. (The limiter waits in whole milliseconds: 8 and 4,
+       about 125 and 250 a second, and the steps are the real time taken.) */
+    const int fps_n = fps ? atoi(fps) : 30;
+    if (fps_n == 60 || fps_n == 120 || fps_n == 240) {
+        if (MEM_READ32(0x807086A8u) == 0x41F00000u) {
+            const float lim = (float)fps_n;
+            uint32_t lw; memcpy(&lw, &lim, 4);
+            MEM_WRITE32(0x807086A8u, lw);
+            if (fps_n > 60) {
+                if (MEM_READ32(0x80709644u) == 0x3C888889u) {
+                    const float step = 1.f / 300.f;
+                    uint32_t sw; memcpy(&sw, &step, 4);
+                    MEM_WRITE32(0x80709644u, sw);
+                    vi_hz = (unsigned)fps_n;
+                    printf("Frame rate: %d (experimental)\n", fps_n);
+                } else { MEM_WRITE32(0x807086A8u, 0x42700000u); printf("Frame rate: %d asked for, but the game's shortest step isn't as known: 60 instead\n", fps_n); }
+            } else printf("Frame rate: 60 (experimental)\n");
+        }
+        else printf("Frame rate: %d asked for, but this isn't the game's limiter as known: left at 30\n", fps_n);
     }
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
     if (res && sscanf(res, "%dx%d", &res_w, &res_h) == 2 && res_w >= 320 && res_h >= 240 && res_w <= 7680 && res_h <= 4320) {
@@ -17030,6 +19162,7 @@ int main(int argc, char **argv)
     g_ctx = &ctx;
     ctx.msr = 0x00002030u;      /* floating point on, memory mapping on */
     ctx.r[1] = 0x816FFFF0u;     /* a stack until the game sets its own */
+    thr_sign_in(THR_GAME);
     printf("Running the game's code from %08X (Ctrl+C stops and writes the report)\n\n", g_entry_point);
     call_indirect(&ctx, g_entry_point);
     rt_stop("the game's start function returned, which a real game never does");
