@@ -2622,8 +2622,10 @@ int gpu_peek(uint32_t *colour, uint32_t *z) { return 0; }
 static const char hlsl_draw[] =
 "cbuffer C : register(b0) { float4 vp0, vp1; int4 m0, m1; int4 reg[4]; float4 ts[8]; int4 st[32]; int4 ind; int4 iref[4]; int4 icmd[4]; int4 imtx[6]; int4 su[8]; int4 tsz[8]; };\n"
 "struct VI { float4 p:P; float4 c0:C0; float4 c1:C1; float3 t0:T0; float3 t1:T1; float3 t2:T2; float3 t3:T3; float3 t4:T4; float3 t5:T5; float3 t6:T6; float3 t7:T7; };\n"
-"struct VO { float4 p:SV_Position; float4 c0:C0; float4 c1:C1; float3 t0:T0; float3 t1:T1; float3 t2:T2; float3 t3:T3; float3 t4:T4; float3 t5:T5; float3 t6:T6; float3 t7:T7; };\n"
+"struct VO { float4 p:SV_Position; float4 c0:C0; float4 c1:C1; float3 t0:T0; float3 t1:T1; float3 t2:T2; float3 t3:T3; float3 t4:T4; float3 t5:T5; float3 t6:T6; float3 t7:T7; float3 cd:SV_ClipDistance0; };\n"
+/* cd: a 3D draw is cut where the chip cuts (gx_side): behind the camera, nearer than the nearest, beyond the farthest */
 "VO vs(VI v) { VO o; float w = v.p.w; float sx = v.p.x * vp0.x + vp0.z * w, sy = v.p.y * vp0.y + vp0.w * w;\n"
+" o.cd = float3(1, 1, 1); if (ind.w & 4) { o.cd.x = v.p.z + w * 1.000001 + 2e-6; o.cd.z = w - 1e-5; if (ind.w & 8) o.cd.y = 2e-6 - v.p.z; }\n"
 " o.p = float4(sx * (2.0 / 640.0) - w, w - sy * (2.0 / 528.0), (v.p.z * vp1.x + vp1.y * w) / 16777215.0, w);\n"
 " o.c0 = v.c0; o.c1 = v.c1; o.t0 = v.t0; o.t1 = v.t1; o.t2 = v.t2; o.t3 = v.t3; o.t4 = v.t4; o.t5 = v.t5; o.t6 = v.t6; o.t7 = v.t7; return o; }\n"
 "Texture2D T0:register(t0); Texture2D T1:register(t1); Texture2D T2:register(t2); Texture2D T3:register(t3); Texture2D T4:register(t4); Texture2D T5:register(t5); Texture2D T6:register(t6); Texture2D T7:register(t7);\n"
@@ -2814,7 +2816,7 @@ static ID3D11PixelShader *ps_draw, *ps_one, *ps_fill, *ps_copy, *ps_show;   /* p
 static ID3D11InputLayout *layout;
 static ID3D11Buffer *cb_draw, *cb_rest, *vb, *ib;
 static size_t vb_n, ib_n;
-static ID3D11RasterizerState *rast, *rast_box;
+static ID3D11RasterizerState *rast, *rast_box, *rast_cull[2];   /* rast_cull: backs, fronts turned away (with the box) */
 static ID3D11BlendState *blends[4096], *masks[16];
 static ID3D11DepthStencilState *depths[32];
 static ID3D11SamplerState *samplers[36], *soft;
@@ -3039,6 +3041,12 @@ int gpu_start(int scale, char *note, size_t n)
     if (FAILED(ID3D11Device_CreateRasterizerState(D, &rd, &rast))) return 0;
     rd.ScissorEnable = TRUE;
     if (FAILED(ID3D11Device_CreateRasterizerState(D, &rd, &rast_box))) return 0;
+    /* the chip's "back": its corners anticlockwise on the screen (gx_tri_front: area < 0) - the card's back with clockwise
+       in front (its picture is the right way up: see vs) */
+    rd.CullMode = D3D11_CULL_BACK;
+    if (FAILED(ID3D11Device_CreateRasterizerState(D, &rd, &rast_cull[0]))) return 0;
+    rd.CullMode = D3D11_CULL_FRONT;
+    if (FAILED(ID3D11Device_CreateRasterizerState(D, &rd, &rast_cull[1]))) return 0;
     float black[4] = {0, 0, 0, 0};
     ID3D11DeviceContext_ClearRenderTargetView(X, ec_r, black);
     ID3D11DeviceContext_ClearDepthStencilView(X, ez_d, D3D11_CLEAR_DEPTH, 0, 0);
@@ -3297,6 +3305,10 @@ void gpu_ready(void)
 void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const int *box)
 {
     to_draw();
+    {
+        const int cu = d->ind[3] & 3;
+        ID3D11DeviceContext_RSSetState(X, cu == 1 ? rast_cull[0] : cu == 2 ? rast_cull[1] : rast_box);
+    }
     {
         static ID3D11PixelShader *now;
         ID3D11PixelShader *want = spec_get(d);
@@ -4531,10 +4543,11 @@ static const uint8_t *gx_tex_mem(uint32_t ph, uint32_t n, int *copied)
    only worked out (and handed to the helpers) again after a setting really changed. */
 static int gx_dirty = 1;
 static int gx_drop;                                       /* this picture will not be drawn: don't record it */
+static unsigned lt_ver = 1;                               /* goes up when a light or a colour channel's setting changes (gx_lt_get) */
 static void xf_write(uint32_t a, uint32_t v)
 {
-    if (a < 0x1000) xf_raw[a] = v;                        /* matrices and lights: read fresh for every vertex */
-    else if (a < 0x1100 && xf_reg[a - 0x1000] != v) { xf_reg[a - 0x1000] = v; gx_dirty = 1; }
+    if (a < 0x1000) { if (a >= 0x600 && a < 0x680 && xf_raw[a] != v) lt_ver++; xf_raw[a] = v; }   /* matrices and lights */
+    else if (a < 0x1100 && xf_reg[a - 0x1000] != v) { xf_reg[a - 0x1000] = v; gx_dirty = 1; lt_ver++; }
 }
 /* For the report: the texture matrices many draws share (30: the first one, 60: "no change", and the same for the
    second step). In one run in four every texture was a single colour: one of them was all 0. The last loads of each. */
@@ -4594,6 +4607,63 @@ static float gx_clamp1(float v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
 /* The game's lights (up to 8, kept at 0x600 in the transform unit, 16 words each: colour, angle fade
    a0 a1 a2, distance fade k0 k1 k2, position, direction), added onto the ambient like the chip does.
    ctl: one channel's settings; alpha: 0 = add to red/green/blue, 1 = add to alpha. */
+/* The lights and colour-channel settings as numbers ready to use, worked out once when they change (they were read and
+   turned into numbers again for every point: a quarter of the chip thread's drawing time). The same sums as before. */
+typedef struct { float col[4], a[3], k[3], kn[3], pos[3], dir[3]; } GxLightF;
+static struct { unsigned ver; GxLightF l[8]; float mat[2][4], amb[2][4], P[6]; } gx_lt;
+static void gx_lt_get(void)
+{
+    if (gx_lt.ver == lt_ver) return;
+    for (int i = 0; i < 8; i++) {
+        const unsigned b = 0x600 + (unsigned)i * 16;
+        GxLightF *L = &gx_lt.l[i];
+        const uint32_t col = xf_raw[b + 3];
+        for (int c = 0; c < 3; c++) L->col[c] = (float)((col >> (24 - 8 * c)) & 255);
+        L->col[3] = (float)(col & 255);
+        for (int j = 0; j < 3; j++) { L->a[j] = xff(b + 4 + j); L->k[j] = xff(b + 7 + j); L->pos[j] = xff(b + 10 + j); L->dir[j] = xff(b + 13 + j); }
+        float k0 = L->k[0], k1 = L->k[1], k2 = L->k[2];
+        const float kl = sqrtf(k0 * k0 + k1 * k1 + k2 * k2);
+        if (kl > 0) { k0 /= kl; k1 /= kl; k2 /= kl; }
+        L->kn[0] = k0; L->kn[1] = k1; L->kn[2] = k2;
+    }
+    for (int k = 0; k < 2; k++) {
+        const uint32_t mat = xf_reg[0x0C + k], amb = xf_reg[0x0A + k];
+        for (int i = 0; i < 4; i++) { gx_lt.mat[k][i] = (float)((mat >> (24 - 8 * i)) & 255) / 255.f; gx_lt.amb[k][i] = (float)((amb >> (24 - 8 * i)) & 255) / 255.f; }
+    }
+    for (int i = 0; i < 6; i++) gx_lt.P[i] = f_of(xf_reg[0x20 + i]);
+    gx_lt.ver = lt_ver;
+}
+static void gx_lights_f(uint32_t ctl, const float *pos, const float *n, float *acc, int alpha)
+{
+    uint32_t mask = ((ctl >> 2) & 15) | ((ctl >> 7) & 0xF0);
+    if (!(ctl & 2) || !mask) return;
+    int dif = (ctl >> 7) & 3, att = (ctl >> 9) & 3;
+    for (int i = 0; i < 8; i++) {
+        if (!(mask >> i & 1)) continue;
+        const GxLightF *Lt = &gx_lt.l[i];
+        float L[3] = {Lt->pos[0] - pos[0], Lt->pos[1] - pos[1], Lt->pos[2] - pos[2]};
+        const float *D = Lt->dir;
+        float d2 = L[0] * L[0] + L[1] * L[1] + L[2] * L[2], d = sqrtf(d2), a = 1;
+        if (d > 0) { L[0] /= d; L[1] /= d; L[2] /= d; } else { L[0] = n[0]; L[1] = n[1]; L[2] = n[2]; }
+        float nl = L[0] * n[0] + L[1] * n[1] + L[2] * n[2];
+        if (att == 1) {                                   /* shiny highlight */
+            float h = nl >= 0 ? D[0] * n[0] + D[1] * n[1] + D[2] * n[2] : 0;
+            if (h < 0) h = 0;
+            const float *K = dif ? Lt->kn : Lt->k;
+            float top = Lt->a[0] + Lt->a[1] * h + Lt->a[2] * h * h, bot = K[0] + K[1] * h + K[2] * h * h;
+            a = top <= 0 || bot == 0 ? 0 : top / bot;
+        } else if (att == 3) {                            /* spot light with distance fade */
+            float c = L[0] * D[0] + L[1] * D[1] + L[2] * D[2];
+            if (c < 0) c = 0;
+            float top = Lt->a[0] + Lt->a[1] * c + Lt->a[2] * c * c, bot = Lt->k[0] + Lt->k[1] * d + Lt->k[2] * d2;
+            a = top <= 0 || bot == 0 ? 0 : top / bot;
+        }
+        if (dif == 1) a *= nl;
+        else if (dif == 2) a *= nl > 0 ? nl : 0;
+        if (alpha) acc[3] += a * Lt->col[3] / 255.f;
+        else for (int c2 = 0; c2 < 3; c2++) acc[c2] += a * Lt->col[c2] / 255.f;
+    }
+}
 static void gx_lights(uint32_t ctl, const float *pos, const float *n, float *acc, int alpha)
 {
     uint32_t mask = ((ctl >> 2) & 15) | ((ctl >> 7) & 0xF0);
@@ -4690,6 +4760,8 @@ static inline void gx_mixr_put(float *r, float a, float b)
     if (a < r[0]) r[0] = a; if (a > r[1]) r[1] = a;
     if (b < r[2]) r[2] = b; if (b > r[3]) r[3] = b;
 }
+static __thread int ct_on;                                /* the chip's own thread (gx_draw: shares big draws' points with helpers) */
+static __thread int gx_no_mix;                            /* (a decode helper: the report's texture ranges are left to the chip's thread) */
 static void gx_decode(const uint8_t *p, GxVert *v)
 {
     int pm = gx_pl.pm, tm[8];
@@ -4725,8 +4797,8 @@ static void gx_decode(const uint8_t *p, GxVert *v)
     float vx = xff(b) * pos[0] + xff(b + 1) * pos[1] + xff(b + 2) * pos[2] + xff(b + 3);
     float vy = xff(b + 4) * pos[0] + xff(b + 5) * pos[1] + xff(b + 6) * pos[2] + xff(b + 7);
     float vz = xff(b + 8) * pos[0] + xff(b + 9) * pos[1] + xff(b + 10) * pos[2] + xff(b + 11);
-    float P[6];
-    for (int i = 0; i < 6; i++) P[i] = f_of(xf_reg[0x20 + i]);
+    gx_lt_get();
+    const float *P = gx_lt.P;
     if (xf_reg[0x26] == 0) {                              /* perspective */
         v->p[0] = (P[0] * vx + P[1] * vz) * shape_more; v->p[1] = P[2] * vy + P[3] * vz;
         v->p[2] = P[4] * vz + P[5];      v->p[3] = -vz;
@@ -4745,13 +4817,12 @@ static void gx_decode(const uint8_t *p, GxVert *v)
     float vpos[3] = {vx, vy, vz};
     for (int k = 0; k < 2; k++) {                         /* colour channels: material x (ambient + lights) */
         if (!gx_need_ras[k]) continue;
-        uint32_t cc = xf_reg[0x0E + k], ac = xf_reg[0x10 + k], mat = xf_reg[0x0C + k], amb = xf_reg[0x0A + k];
-        float mc[4] = {(float)(mat >> 24) / 255.f, (float)((mat >> 16) & 255) / 255.f, (float)((mat >> 8) & 255) / 255.f, (float)(mat & 255) / 255.f};
-        float am[4] = {(float)(amb >> 24) / 255.f, (float)((amb >> 16) & 255) / 255.f, (float)((amb >> 8) & 255) / 255.f, (float)(amb & 255) / 255.f};
+        uint32_t cc = xf_reg[0x0E + k], ac = xf_reg[0x10 + k];
+        const float *mc = gx_lt.mat[k], *am = gx_lt.amb[k];
         float lit[4];
         for (int i = 0; i < 4; i++) lit[i] = (((i < 3 ? cc : ac) >> 6) & 1) ? vc[k][i] : am[i];
-        gx_lights(cc, vpos, vn, lit, 0);
-        gx_lights(ac, vpos, vn, lit, 1);
+        gx_lights_f(cc, vpos, vn, lit, 0);
+        gx_lights_f(ac, vpos, vn, lit, 1);
         for (int i = 0; i < 3; i++) {
             float base = (cc & 1) ? vc[k][i] : mc[i];
             if (cc & 2) base *= gx_clamp1(lit[i]);
@@ -4788,7 +4859,7 @@ static void gx_decode(const uint8_t *p, GxVert *v)
             s = s2; u = u2; q = (g >> 1) & 1 ? q2 : 1;
         }
         v->t[t][0] = s; v->t[t][1] = u; v->t[t][2] = q;
-        if (gx_mix_at >= 0 && t < 4) {
+        if (gx_mix_at >= 0 && t < 4 && !gx_no_mix) {
             float *r = gx_mixr_cur[gx_mix_at][t];
             gx_mixr_put(r, in[0], in[1]);
             gx_mixr_put(r + 4, q != 0 ? s / q : s, q != 0 ? u / q : u);
@@ -5238,6 +5309,7 @@ typedef struct {
     float wd, ht, zr, xo, yo, fz, offx, offy;
     int eight, blade;                                     /* blade: a lightsaber is drawn (see saber_tint); 8 pixels at once: yes/no (not for the compare modes) */
     int fast, sf0, sf1, df0, df1;                         /* fast lane: yes/no; blend factors as f0 + f1 * source alpha */
+    int persp, farcut;                                    /* a 3D (perspective) draw; the farthest distance cuts too (see gx_tri) */
 } GxState;
 static _Thread_local GxState G;
 
@@ -5248,6 +5320,7 @@ static void gx_setup(void)
     int tex_done[8] = {0};
     G.nst = (int)((gen >> 10) & 15) + 1;
     G.cull = (int)(gen >> 14) & 3;                        /* 1 = leave out backs, 2 = fronts, 3 = all */
+    G.persp = xf_reg[0x26] == 0; G.farcut = !(xf_reg[5] & 1);
     memset(G.coord_used, 0, sizeof G.coord_used);
     G.need_ras[0] = G.need_ras[1] = 0;
     for (int s = 0; s < G.nst; s++) {
@@ -6039,6 +6112,7 @@ typedef struct {
     GxCopy *cp; int ncp, ccp;
     uint8_t *pool; size_t npool, cpool;
     int sx, sy, sw, sh;
+    int raw;                                              /* triangles left for the card to cut and turn away (gx_tri_card): the processor can't draw it */
 } GxFrame;
 static GxFrame gx_fr[3];                                  /* one is being recorded, one may wait, one is being drawn */
 static int gx_rec, gx_busy, gx_left, gx_ren;
@@ -6150,7 +6224,7 @@ static void gx_frame_reset(GxFrame *f, int keep_tables)  /* a dropped picture st
 {
     int k = 0;
     if (keep_tables) for (int j = 0; j < f->nj; j++) if (f->job[j].kind == 4) f->job[k++] = f->job[j];
-    f->nj = k; f->nst = 0; f->ntri = 0; f->nv = 0; f->nclr = 0; f->ncp = 0;
+    f->nj = k; f->nst = 0; f->ntri = 0; f->nv = 0; f->nclr = 0; f->ncp = 0; f->raw = 0;
     gx_dirty = 1;                                         /* the new picture needs its first set-up */
     if (!keep_tables) { f->ntl = 0; f->npool = 0; }
 }
@@ -6355,6 +6429,13 @@ static int gx_next[GX_PARTS];                             /* the next free slice
 static int gx_equal;                                      /* (for tests) 1: equal shares, as before */
 static void gx_run_frame(const GxFrame *f)
 {
+    if (f->raw) {                                         /* (made for the card, which just stopped: only its colour tables) */
+        for (int j = 0; j < f->nj; j++) if (f->job[j].kind == 4) {
+            const GxTlut *t = &f->tl[f->job[j].idx];
+            if (t->dst + t->n <= sizeof tmem) memcpy(tmem_cur + t->dst, f->pool + t->off, t->n);
+        }
+        return;
+    }
     gx_have = NULL;                                       /* (the list of set-ups is used again for every picture) */
     if (gx_band_n <= 1 || f->ntl || f->ncp >= GX_PARTS || gx_equal) {   /* colour tables must be loaded in order: equal shares */
         gx_run_jobs(f, 0, f->nj, NULL);
@@ -6581,6 +6662,7 @@ static void gpu_apply(const GxState *g)                   /* a recorded set-up, 
     }
     /* a pixel that blending leaves as it was (alpha 0 with source-alpha blending, or nothing at all when adding) is not
        drawn: the same picture, much less for the card where sparks and smoke pile up (no depth written, no fixed alpha) */
+    d.ind[3] = (g->cull & 3) | (g->persp ? 4 : 0) | (g->farcut ? 8 : 0);   /* the card turns away (cull) and cuts 3D (see gx_tri_card) */
     if (g->blend == 1 && !g->bsub && g->const_alpha < 0 && !(g->zon && g->zupd))
         d.ind[2] = g->sfac == 4 && (g->dfac == 1 || g->dfac == 5) ? 1 : g->sfac == 1 && g->dfac == 1 ? 2 : 0;
     int box[4] = {g->x0, g->y0, g->x1, g->y1};
@@ -6963,6 +7045,31 @@ static void gx_tri(const GxVert *a, const GxVert *b, const GxVert *c)
     for (int k = 1; k + 1 < np; k++) gx_tri_front(&poly[0], &poly[k], &poly[k + 1]);
 }
 
+/* A 3D triangle for the card: it cuts at the nearest and farthest distance itself (its clip distances, the same limits as
+   gx_side) and turns away backs and fronts itself (by the set-up's cull) - the processor's part of each triangle (cutting,
+   its corners on the screen, turning away, the box it covers) was two fifths of the chip thread's drawing time. Thin ones
+   are still left out as before where the processor would (3D scenery that isn't a character, see gx_fine_now). */
+static void gx_tri_card(const GxVert *a, const GxVert *b, const GxVert *c)
+{
+    if (G.cull == 3) return;
+    if (!gx_fine_now) {
+        const GxVert *in[3] = {a, b, c};
+        float x[3], y[3];
+        for (int i = 0; i < 3; i++) {
+            if (!(in[i]->p[3] > 1e-5f)) { gx_tri(a, b, c); return; }   /* (behind the camera: cut as before) */
+            const float iw = 1.0f / in[i]->p[3];
+            x[i] = in[i]->p[0] * iw * G.wd + G.xo - G.offx;
+            y[i] = in[i]->p[1] * iw * G.ht + G.yo - G.offy;
+        }
+        const float fx0 = fminf(x[0], fminf(x[1], x[2])), fx1 = fmaxf(x[0], fmaxf(x[1], x[2]));
+        const float fy0 = fminf(y[0], fminf(y[1], y[2])), fy1 = fmaxf(y[0], fmaxf(y[1], y[2]));
+        if ((fx1 - fx0 < 1 || fy1 - fy0 < 1) && (floorf(fx1 - 0.499f) < ceilf(fx0 - 0.501f) || floorf(fy1 - 0.499f) < ceilf(fy0 - 0.501f))) { gx_tris++; shape_tris[shape_now]++; return; }
+    }
+    gx_tris++;
+    shape_tris[shape_now]++;
+    gx_fr[gx_rec].raw = 1;
+    gx_rec_tri(a, b, c, G.y0, G.y1);
+}
 /* Lines and points: the chip draws them as thin rectangles, a set number of pixels wide.
    A line that is more across than up gets its width up and down, otherwise left and right. */
 static void gx_quad_px(const GxVert *a, const GxVert *b, float ax, float ay, float bx, float by)
@@ -7341,6 +7448,70 @@ static volatile int ptr_ring_hide;                         /* the launcher's poi
                                                               pointer ring (a flat 64 x 64 picture drawn with depth, the blue ring it puts
                                                               where the Remote points) is left out */
 static unsigned long long ptr_rings_hidden;
+/* Helpers for the points of a big draw: each point is worked out from the same settings, alone, so the new points of a
+   draw (those not already seen) are shared out between the chip's thread and these, 64 at a time; the triangles are then
+   put together in order as before. The same points, worked out by more cores. (TFU2_ONE_DECODE=1: the chip's thread alone.) */
+typedef struct { const uint8_t *src; GxVert *dst; } DecJob;
+static DecJob *dec_job; static unsigned dec_cap;
+static volatile uint64_t dec_tk;                          /* the next 64 to take: this round's number (high half), where (low half) */
+static volatile unsigned dec_ng[2], dec_done, dec_gen;   /* how many in each round (by its number's last bit); done this round */
+static int dec_helpers;                                   /* 0: none (few cores, or switched off) */
+static volatile int dec_sleep[4];
+static void *dec_bell[4];
+static void dec_work(void)
+{
+    for (;;) {
+        /* (a ticket names its round: a helper late from the last round takes from this one, with this one's count) */
+        const uint64_t t = __atomic_fetch_add(&dec_tk, 64u, __ATOMIC_ACQ_REL);
+        const unsigned a = (unsigned)t, n = __atomic_load_n(&dec_ng[(t >> 32) & 1], __ATOMIC_ACQUIRE);
+        if (a >= n) return;
+        const unsigned b = a + 64u < n ? a + 64u : n;
+        for (unsigned i = a; i < b; i++) gx_decode(dec_job[i].src, dec_job[i].dst);
+        __atomic_fetch_add(&dec_done, b - a, __ATOMIC_ACQ_REL);
+    }
+}
+static unsigned long __stdcall dec_thread(void *arg)
+{
+    const int me = (int)(intptr_t)arg;
+    thr_name = "a point helper"; thr_sign_in(THR_UNPACK);
+    gx_no_mix = 1;
+    unsigned seen = 0;
+    for (;;) {
+        int i = 0;
+        while (__atomic_load_n(&dec_gen, __ATOMIC_ACQUIRE) == seen) {
+            if (++i < 4000) { __builtin_ia32_pause(); continue; }
+            __atomic_store_n(&dec_sleep[me], 1, __ATOMIC_SEQ_CST);
+            if (__atomic_load_n(&dec_gen, __ATOMIC_SEQ_CST) == seen) WaitForSingleObject(dec_bell[me], 2);
+            __atomic_store_n(&dec_sleep[me], 0, __ATOMIC_SEQ_CST);
+            i = 0;
+        }
+        seen = __atomic_load_n(&dec_gen, __ATOMIC_ACQUIRE);
+        dec_work();
+    }
+    return 0;
+}
+static void dec_init(void)
+{
+    if (getenv("TFU2_ONE_DECODE")) return;
+    const unsigned long cores = GetActiveProcessorCount(0xFFFF);
+    int k = cores >= 8 ? 3 : cores >= 6 ? 2 : cores >= 4 ? 1 : 0;
+    for (int i = 0; i < k; i++) {
+        if (!(dec_bell[i] = CreateEventA(NULL, 0, 0, NULL))) break;
+        if (!CreateThread(NULL, 0, dec_thread, (void *)(intptr_t)i, 0, NULL)) break;
+        dec_helpers = i + 1;
+    }
+}
+static void dec_run(unsigned n)                           /* dec_job[0..n): worked out by everyone, back when all are done */
+{
+    const unsigned g = dec_gen + 1u;
+    __atomic_store_n(&dec_done, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&dec_ng[g & 1], n, __ATOMIC_RELEASE);
+    __atomic_store_n(&dec_tk, (uint64_t)g << 32, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&dec_gen, g, __ATOMIC_SEQ_CST);
+    for (int i = 0; i < dec_helpers; i++) if (__atomic_load_n(&dec_sleep[i], __ATOMIC_SEQ_CST)) SetEvent(dec_bell[i]);
+    dec_work();
+    while (__atomic_load_n(&dec_done, __ATOMIC_ACQUIRE) < n) __builtin_ia32_pause();
+}
 static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
 {
     int f = op & 7, type = (op >> 3) & 7;               /* quads, quads, triangles, strip, fan, lines, line strip, points */
@@ -7351,6 +7522,11 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         gx_setup();
         if (gx_nw) gx_rec_state();
         gx_dirty = 0;
+    }
+    if (gx_nw && type >= 5 && G.cull && G.cull != 3) {
+        /* lines and points are never turned away (gx_quad_px) - and the card now turns away by the set-up's cull: their
+           rectangles get a set-up without it (the next draw makes its own again) */
+        G.cull = 0; gx_rec_state(); gx_dirty = 1;
     }
     if (ptr_ring_hide && TFU2_PAD && xf_reg[0x26] == 1 && G.blend && G.tex[0].fmt == 6 && G.tex[0].w == 64 && G.tex[0].h == 64 && !G.tex[0].copied) {
         /* anything of this kind - the pointer's ring (a quad drawn with depth), the ring and cursor a grip shows (two triangles
@@ -7453,7 +7629,45 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
             }
         }
     }
+    /* 3D triangles for the card: it cuts and turns them away itself (gx_tri_card). Not for what is changed or looked at on
+       the way (the HUD's bar caps, the picture being written for F2, the screen notes), nor with the card switched off
+       (TFU2_CPU_CUT=1: the old way, to compare). */
+    static int card_cut_off = -1;
+    if (card_cut_off < 0) card_cut_off = getenv("TFU2_CPU_CUT") != NULL;
+    const int card_cuts = !card_cut_off && gx_nw && gpu_want && __atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE) && G.persp && type <= 4 && !cap_fix && !scr_look && !bar_all && !dlook;
+    /* a big draw with helpers: first every point found (seen already) or given its place (new), then the new ones worked out
+       together (dec_run), then the loop below as before, with every point at hand */
+    static __thread const GxVert **pre; static __thread unsigned pre_cap;
+    int pre_on = 0;
+    if (dec_helpers && gx_nw && ct_on && n >= 256 && !cap_fix) {
+        if (pre_cap < n) { free(pre); pre_cap = n + 1024; pre = malloc(pre_cap * sizeof *pre); if (!pre) pre_cap = 0; }
+        if (dec_cap < n) { free(dec_job); dec_cap = n + 1024; dec_job = malloc(dec_cap * sizeof *dec_job); if (!dec_job) dec_cap = 0; }
+        if (pre && dec_job && pre_cap >= n && dec_cap >= n) {
+            unsigned nd = 0;
+            const uint8_t *pp = p;
+            for (unsigned i = 0; i < n; i++, pp += vs) {
+                GxSeen *c = NULL;
+                if (vs <= 16) {
+                    uint64_t k[2] = {0, 0};
+                    memcpy(k, pp, vs);
+                    c = &gx_vc[(k[0] * 0x9E3779B97F4A7C15ull ^ k[1] * 0xC2B2AE3D27D4EB4Full) >> 56];
+                    if (c->when == gx_vc_new && c->key[0] == k[0] && c->key[1] == k[1]) { pre[i] = c->v; gx_vc_hits++; continue; }
+                    c->key[0] = k[0]; c->key[1] = k[1]; c->when = gx_vc_new;
+                }
+                GxVert *w = gx_vnew(fr);
+                w->kept = fr->nv;
+                dec_job[nd].src = pp; dec_job[nd].dst = w; nd++;
+                pre[i] = w;
+                if (c) c->v = w;
+            }
+            gx_lt_get();                                  /* (worked out before the helpers read it) */
+            if (nd >= 128) dec_run(nd);
+            else for (unsigned i = 0; i < nd; i++) gx_decode(dec_job[i].src, dec_job[i].dst);
+            pre_on = 1;
+        }
+    }
     for (unsigned i = 0; i < n; i++, p += vs) {
+        if (pre_on) { v = pre[i]; goto have; }
         /* neighbouring strips share many points: the same bytes (with nothing else changed in
            between) give the same point */
         GxSeen *c = NULL;
@@ -7483,13 +7697,15 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
             bvx += v->p[0]; bvy += v->p[1]; bvz += v->p[3]; bsx += sx; bsy += sy; bn++;
         }
         if (scr_look) { if (type < 2) scr_vert(v, (i & 3) == 0, (i & 3) == 3); else scr_vert(v, i == 0, i == n - 1); }
+        #define TRI(a_, b_, c_) (card_cuts ? gx_tri_card(a_, b_, c_) : gx_tri(a_, b_, c_))
         switch (type) {
-        case 0: case 1: q[i & 3] = v; if ((i & 3) == 3) { gx_tri(q[0], q[1], q[2]); gx_tri(q[0], q[2], q[3]); } break;
-        case 2: q[i % 3] = v; if (i % 3 == 2) gx_tri(q[0], q[1], q[2]); break;
+        case 0: case 1: q[i & 3] = v; if ((i & 3) == 3) { TRI(q[0], q[1], q[2]); TRI(q[0], q[2], q[3]); } break;
+        case 2: q[i % 3] = v; if (i % 3 == 2) TRI(q[0], q[1], q[2]); break;
         case 3:                                           /* every second one runs the other way round */
-            if (i >= 2) { if (i & 1) gx_tri(q[1], q[0], v); else gx_tri(q[0], q[1], v); q[0] = q[1]; q[1] = v; } else q[i] = v;
+            if (i >= 2) { if (i & 1) TRI(q[1], q[0], v); else TRI(q[0], q[1], v); q[0] = q[1]; q[1] = v; } else q[i] = v;
             break;
-        case 4: if (i >= 2) gx_tri(q[0], q[1], v); if (i == 0) q[0] = v; else q[1] = v; break;
+        case 4: if (i >= 2) TRI(q[0], q[1], v); if (i == 0) q[0] = v; else q[1] = v; break;
+        #undef TRI
         case 5: if (i & 1) gx_line(q[0], v); else q[0] = v; break;
         case 6: if (i) gx_line(q[0], v); q[0] = v; break;
         default: gx_point(v); break;
@@ -7821,6 +8037,7 @@ static unsigned long __stdcall chip_thread(void *arg)
     { uint64_t hi; __asm__ volatile("movq %%gs:8, %0" : "=r"(hi)); frz_chip_hi = hi; frz_chip = OpenThread(0x4A, 0, GetCurrentThreadId()); }
     (void)arg;
     SetThreadPriority(GetCurrentThread(), 1);             /* before the drawing helpers: they wait for its work */
+    ct_on = 1;                                            /* (gx_draw: the big draws' points shared with helpers) */
     for (;;) {
         if (gxk_late && cp_blocks < 200 && cp_ready()) Sleep(60);   /* test: the chip wakes up late at the start */
         __atomic_store_n(&chip_busy, 1, __ATOMIC_SEQ_CST);
@@ -7847,6 +8064,7 @@ static void chip_init(void)
     if (!gx_nw || !(chip_bell = CreateEventA(NULL, 0, 0, NULL))) return;   /* only together with the drawing helpers */
     chip_on = 1;
     if (!CreateThread(NULL, 0, chip_thread, NULL, 0, NULL)) chip_on = 0;
+    if (chip_on) dec_init();
 }
 
 /* The graphics chip reads what is waiting, 32 bytes at a time (without a thread of its own). */
