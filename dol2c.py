@@ -1108,6 +1108,7 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x80183290: "rt_cam_eye_back",   # ... its eye read (8025AFC0), the first thing after: the game's eye back
              0x801BD810: "rt_cin_frame",      # Frame rate above 30: an in-engine cutscene's frame number (time x 30) - how far into the frame
              0x801BD990: "rt_cin_elem",       # ... each element (camera, actor) placed from its 30-a-second frame: smoothed
+             0x802219F0: "rt_cin_bone_at", 0x80221B00: "rt_cin_bone_turn",   # ... each bone of a character in it given its place (r5), its turn
              0x8021EF30: "rt_pose_src",       # ... a character about to be drawn: its bones smoothed between 30-a-second poses
              0x8021F330: "rt_pose_src2",      # (the way the game usually enters it: r3 = the model data)
              0x802EE660: "rt_pause_set", 0x8033F860: "rt_pause_set",   # the pause screen (story / multiplayer) pauses (r4 1) or
@@ -1119,7 +1120,19 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x8017B320: "rt_xml_read",       # ... reading it (from 802D3FC0: read, then changed - see xml_change)
              0x801E5500: "rt_aim_pointing",   # targeting asks "is the Remote pointing at the screen?": not, with the pointer hidden
              0x80223390: "rt_tag_frame",      # Frame rate above 30: a tag's place (a hand, a grapple point) at the animation's exact frame
+             0x801B7DB0: "rt_cape_in",        # Frame rate above 30: capes and other hanging bones, one step (r3 them, f1 the step): made for its length
              0x80100050: "rt_step_in",        # Frame rate above 30: the picture's step measured (in whole milliseconds): made exact after it
+             0x802DFFC0: "rt_ul_costumes",   # Cheats: the costume screen asks whether things are unlocked
+             0x803309F0: "rt_ul_crystals", 0x80330C10: "rt_ul_crystals", 0x80331750: "rt_ul_crystals", 0x80332000: "rt_ul_crystals",   # Cheats: the lightsaber colour and power crystals asks whether things are unlocked
+             0x802FFED0: "rt_ul_powers", 0x803003D0: "rt_ul_powers", 0x803006A0: "rt_ul_powers", 0x803283C0: "rt_ul_powers",   # Cheats: the Force Upgrades screen asks whether things are unlocked
+             0x802E47C0: "rt_ul_levels", 0x802E4CE0: "rt_ul_levels", 0x802E4FA0: "rt_ul_levels",   # Cheats: the Replay Level screen asks whether things are unlocked
+             0x802E5D70: "rt_ul_unleashed", 0x802E61A0: "rt_ul_unleashed",   # Cheats: the difficulty screen asks whether things are unlocked
+             0x802DF680: "rt_ul_cheats",   # Cheats: the game's own Cheats screen asks whether things are unlocked
+             0x803691B0: "rt_ul_help",   # Cheats: the Help screen asks whether things are unlocked
+             0x800B4590: "rt_repulse",        # the player's input, each step (r3): Force Repulse asked for by its button
+             0x802DE6F0: "rt_aim_commit",     # a move takes the aim it goes by (r3 the aim, r4 1 the pointer's): Force Push never backwards
+             0x802DE5E0: "rt_aim_side",       # ... and which side that is on (his animation: forward, left, right, back): the same aim's
+             0x802AFC50: "rt_push_in",        # Force Push takes the point it goes towards (r3, +84)
              0x80225C50: "rt_look_in",        # Frame rate above 30: a head turned to look at someone, faded in and out (r3 it, f1 the step)
              0x80222240: "rt_pkt_in",         # Frame rate above 30: a character's draw packet: its bones copied from the character's own (+B0)
              0x805256E4: "rt_memmove",        # the game's memmove (dest, source, count): the PC's own, where both lie in memory
@@ -1149,7 +1162,7 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
 QTE_SIGN = ((0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
-            (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x80222240, 0x9421FFB0), (0x80223390, 0x9421FE70), (0x802233F0, 0x7CFF3B78), (0x80223440, 0x48301CAD), (0x801000E4, 0xD03E01B8), (0x801000E8, 0xD02DAD90), (0x8010014C, 0xD03E01AC), (0x80100158, 0xD00DB178), (0x801F27F0, 0xD01E01B0), (0x801F27C4, 0x90BE01B4), (0x80225C50, 0xC0030020), (0x80225C64, 0xC0030024), (0x80225C98, 0xEC23082A), (0x80225CB4, 0xC002A3FC), (0x80225CC4, 0xD0030020), (0x8021AAE0, 0x9421FEF0), (0x8021ABC4, 0x7C7FD214), (0x80222438, 0x809300B0), (0x8022243C, 0x483032A9), (0x805256E4, 0x9421FFF0), (0x805256E8, 0x7C032040), (0x80525720, 0x8C66FFFF), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
+            (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x80222240, 0x9421FFB0), (0x80223390, 0x9421FE70), (0x802233F0, 0x7CFF3B78), (0x80223440, 0x48301CAD), (0x801B7E08, 0xC0029B84), (0x801B5968, 0xC0390040), (0x801B5A48, 0xC0390048), (0x801B5A8C, 0xC039003C), (0x801B5974, 0xC0390044), (0x801B6C64, 0xC0390054), (0x801BDE0C, 0x48063BE5), (0x801BDE2C, 0x48063CD5), (0x801BDCE0, 0x8017002C), (0x801000E4, 0xD03E01B8), (0x801000E8, 0xD02DAD90), (0x8010014C, 0xD03E01AC), (0x80100158, 0xD00DB178), (0x801F27F0, 0xD01E01B0), (0x801F27C4, 0x90BE01B4), (0x80225C50, 0xC0030020), (0x80225C64, 0xC0030024), (0x80225C98, 0xEC23082A), (0x80225CB4, 0xC002A3FC), (0x80225CC4, 0xD0030020), (0x8021AAE0, 0x9421FEF0), (0x8021ABC4, 0x7C7FD214), (0x80222438, 0x809300B0), (0x8022243C, 0x483032A9), (0x805256E4, 0x9421FFF0), (0x805256E8, 0x7C032040), (0x80525720, 0x8C66FFFF), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
@@ -1159,7 +1172,7 @@ QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80
 
 # called again once the game's function is done (after QTE_HOOKS' own): a character drawn - its bones given back as the game
 # left them, so what the game reads of them next isn't our in-between pose (the Gorog's head shook while it held you)
-QTE_AFTER = {0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
+QTE_AFTER = {0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
 # (rt_pose_after: off - the game places what a character holds by its bones, so given back the game's own pose,
                  # the held one ran a step ahead of the smoothed hand holding it: Starkiller in the Gorog's grip)
 
@@ -1587,6 +1600,9 @@ void rt_cin_elem(CPUContext *ctx);                              /* ... each elem
 void rt_tag_frame(CPUContext *ctx);                             /* ... a tag's place at the animation's exact frame */
 void rt_look_in(CPUContext *ctx);                              /* ... a head's turn to look at someone, faded in and out */
 void rt_look_out(CPUContext *ctx);
+void rt_cin_bone_at(CPUContext *ctx); void rt_cin_bone_turn(CPUContext *ctx);   /* ... and each bone of a character in it */
+void rt_repulse(CPUContext *ctx); void rt_aim_commit(CPUContext *ctx); void rt_aim_side(CPUContext *ctx); void rt_push_in(CPUContext *ctx); void rt_push_out(CPUContext *ctx);   /* Force Repulse, Force Push */
+void rt_cape_in(CPUContext *ctx); void rt_cape_out(CPUContext *ctx);   /* ... capes and other hanging bones */
 void rt_step_in(CPUContext *ctx); void rt_step_out(CPUContext *ctx);   /* ... each picture's step, exact */
 void rt_pose_src(CPUContext *ctx);                              /* ... a character drawn: its bones smoothed between poses */
 void rt_pose_src2(CPUContext *ctx);
@@ -1594,6 +1610,7 @@ void rt_pose_after(void);                                       /* ... and drawn
 void rt_pkt_in(CPUContext *ctx); void rt_pkt_out(CPUContext *ctx);   /* ... whose each draw packet is */
 void rt_cam_eye_back(CPUContext *ctx);
 void rt_cam_done(CPUContext *ctx);                              /* the pause screen pauses / resumes the game */                            /* ... moves its cursors: a mouse player's goes where the mouse is */
+void rt_ul_costumes(CPUContext *ctx); void rt_ul_crystals(CPUContext *ctx); void rt_ul_powers(CPUContext *ctx); void rt_ul_levels(CPUContext *ctx); void rt_ul_unleashed(CPUContext *ctx); void rt_ul_cheats(CPUContext *ctx); void rt_ul_help(CPUContext *ctx); void rt_ul_done(CPUContext *ctx);   /* Cheats: a screen asks what is unlocked */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
 void rt_mind_event(CPUContext *ctx);                             /* the player's input events: Mind Trick (action 33) */
 int rt_strap_make(CPUContext *ctx);                              /* the Wii strap screen is made: 1 = left out (native_strap.txt "skip") */
@@ -12785,8 +12802,8 @@ static void input_help(void)
            "  that isn't translated yet, it closes, the launcher translates and builds it, and starts the game again.\n"
            "  When a newer version is waiting and nobody has pressed anything for 15 minutes, the same happens.\n"
            "  So it is normal that the window closes and comes back. Just leave the launcher open.\n\n"
-           "For testing, everything the game lets you earn is unlocked (characters, arenas, costumes, crystals, cheats).\n"
-           "  To play with only what you have earned, write off in DATA/native_unlock.txt.\n\n");
+           "Costumes, crystals, levels, multiplayer characters and more can be opened without earning them:\n"
+           "  in the launcher, Settings, Cheats. All off unless you choose them.\n\n");
     fflush(stdout);
 }
 /* Your own presses, for the report: which button, and how much new game code ran afterwards
@@ -13108,7 +13125,7 @@ static uint8_t lock_pad[16];                              /* (defined below: the
    character), whether a controller counted as in use, and the controller and Wii side just then. */
 static struct { double t; uint32_t slot; uint8_t owns, refused; uint16_t pad, wb; int16_t lx, ly; } pyes[48];
 static unsigned pyes_n;
-static volatile uint64_t pw_rep_until;
+static volatile uint64_t pw_rep_until;                    /* a Repulse asked for (LT + B): tried until then (rt_repulse) */
 static volatile uint64_t pw_st_until;                     /* a Saber Throw (LT + X) is running until then */                    /* a Repulse (LT + B) is running until then: its shake may pass Push's check */
 void rt_gate_probe(CPUContext *ctx, uint32_t lr, uint32_t who, int gate)
 {
@@ -13150,7 +13167,7 @@ void rt_leaf_gate(CPUContext *ctx, uint32_t lr, uint32_t slot, int power)
     if (i < 32) { lg[i].asks++; if (ctx->r[3]) lg[i].yes++; }
     if (slot != 0 || (!forced && !owns)) return;
     if (forced) { if (!ctx->r[3]) { ctx->r[3] = 1; if (i < 32) lg[i].forced++; } return; }
-    if (ctx->r[3] && !(power == 0 && tb_now() < pw_rep_until)) { ctx->r[3] = 0; if (i < 32) lg[i].refused++; }   /* (Repulse may shake) */
+    if (ctx->r[3]) { ctx->r[3] = 0; if (i < 32) lg[i].refused++; }
 }
 /* Every call through a method table into 800B0000-800B1FFF (the input manager's checks): by method and caller,
    how often and how often it answered 1; and the last times an answer turned from 0 to 1 (a gesture seen). */
@@ -13549,7 +13566,12 @@ void rt_cam_pos(CPUContext *ctx)
         const float along = vx * sy_ + vz * cy_, side = fabsf(vx * cy_ - vz * sy_);
         const float line_y = cp > 0.05f ? py - sinf(pitch) / cp * along : py;
         const int follows = along > 2.f && along < 40.f && side < 2.5f && line_y > fy - 2.f && line_y < fy + 10.f;
-        const int cin = cin_seen && now - cin_seen < 60750000u / 4;
+        /* The game's camera says so itself when it is on a scripted shot (SwiftCamera +AE4, its mode now: 4 following him, 7
+           fixed to something by a script - every quick-time event's shots - 3 looking at something, 10 the like). Told only by
+           how the shot looks, a long quick-time event (KAM2_QTE40, 19 s with no prompt up) had shots enough like following
+           him that ours cut in for a moment: the camera skipped. */
+        const uint32_t sw = MEM_READ32(0x807059F8u), mode = qte_addr_ok(sw) ? MEM_READ32(sw + 0xAE4u) : 0;
+        const int cin = (cin_seen && now - cin_seen < 60750000u / 4) || mode == 7 || mode == 3 || mode == 10;
         if (!follows || cin) { follow_since = 0; scripted = 1; }
         else if (!follow_since) follow_since = now;
         if (scripted && follow_since && now - follow_since > 60750000u / 3) {
@@ -13719,6 +13741,8 @@ static int fps_above_30(void) { const uint32_t w = MEM_READ32(0x807086A8u); floa
 typedef struct { uint32_t key; int mod; uint64_t t_new; float last_a, last_d, this_d; uint8_t prev[20], cur[20], mid[20]; } CinElem;
 static CinElem ce[96];
 static float ce_frac;                                     /* how far into the cutscene frame the time is (0..1) */
+static int ce_end;                                        /* its last frame: it ends right after, so nothing waits any more */
+static int ce_n; static uint32_t ce_c;                   /* its frame number now, and which cutscene */
 static int16_t ce_s16(const uint8_t *b, int o) { return (int16_t)((uint16_t)b[o] << 8 | b[o + 1]); }
 /* ---- Costumes in the pause menu (Customize) ----
    The game's menus are XML files (ui\*.xml in COMMON.POD). The front end's profile screen has a Costumes button that
@@ -14017,13 +14041,17 @@ static int cos_reload(CPUContext *ctx)                   /* the level again from
     ctx->r[1] = sp;
     MEM_WRITE32(sp + 0x10u, MEM_READ32(r13 - 0x3E08u));
     const uint32_t entry = cos_call(ctx, 0x80298F80u, mgr, sp + 0x10u, 0, 0);
-    const uint32_t name = cos_call(ctx, MEM_READ32(MEM_READ32(sv) + 0x14u), sv, 0, 0, 0);   /* the saved game's level */
+    /* The save object keeps two: the story's furthest level and its checkpoint (+4, +2C; its number in the list of levels, +1C)
+       and the one being played (+8, +24, +18). They differ while an earlier level is replayed: that one is loaded again then,
+       not the story's. */
+    const int replay = (int)MEM_READ32(sv + 0x18u) >= 0 && MEM_READ32(sv + 0x18u) != MEM_READ32(sv + 0x1Cu) && nat_str(MEM_READ32(sv + 8u)) && MEM_READ8(MEM_READ32(sv + 8u));
+    const uint32_t name = replay ? MEM_READ32(sv + 8u) : cos_call(ctx, MEM_READ32(MEM_READ32(sv) + 0x14u), sv, 0, 0, 0);
     if (!entry || !nat_str(name) || !MEM_READ8(name)) return 0;
     const uint32_t lv = cos_call(ctx, 0x80385080u, entry, name, 0, 0);
     if (!nat_str(lv)) return 0;
     const uint32_t level = MEM_READ32(lv + 8u);
-    const uint32_t cp = cos_call(ctx, MEM_READ32(MEM_READ32(sv) + 0x34u), sv, 0, 0, 0);       /* its checkpoint */
-    printf("Menus: new costume - the level again from checkpoint %d\n", (int)cp);
+    const uint32_t cp = replay ? MEM_READ32(sv + 0x24u) : cos_call(ctx, MEM_READ32(MEM_READ32(sv) + 0x34u), sv, 0, 0, 0);       /* its checkpoint */
+    printf("Menus: new costume - the level%s again from checkpoint %d\n", replay ? " being replayed" : "", (int)cp);
     fflush(stdout);
     cos_call(ctx, 0x800FD7C0u, game, level, cp, 0);
     return 1;
@@ -14111,16 +14139,158 @@ void rt_cin_frame(CPUContext *ctx)
     const float x = t * f;
     if (!isfinite(x) || x < 0.f) return;
     ce_frac = x - floorf(x);
+    ce_n = (int)floorf(x); ce_c = c;
+    /* The last frame is given as it is. One frame back, anyone it puts somewhere else (vadr_lock030_outro moves everyone
+       for play to go on from) would have been left at the old place: the cutscene is over before the frame's time is up. */
+    const int all = (int)MEM_READ32(c + 0x4Cu);
+    ce_end = all > 0 && ce_n >= all - 1;
     cin_seen = tb_now();
 }
+/* The characters in an in-engine cutscene: each frame of it (30 a second) gives every bone a place and a turn, from which the
+   game poses the character each picture (801BD990: 802219F0 the place, 80221B00 the turn). Here, above 30 a second, each is
+   given part way from the frame before to this one, one frame back, by the cutscene's own clock - as the camera and the
+   objects are (rt_cin_elem). Before, only the finished bones were smoothed (pose_src), each by how often it changed: one that
+   moved gently, changing only every second or third frame, was taken for something else and left in steps (PROXY in
+   reb1_020, and someone in most of the game's 68 cutscenes).
+   A cut to another pose isn't blended: the old one stays until its frame is over, then the new one comes whole. Told by the
+   bones' average move: over 0.1 and three times the frame before's, or over 3 and twice it (tried on all 68: 274 of 285 cuts
+   found, and 174 fast moves in 99,562 frames taken for one - those stand still for one frame). */
+#define CB_BONES 160
+typedef struct { uint32_t k; int n, bones; uint64_t used, t_new, sk_n; int late, cut; float d_was, a; uint8_t have[CB_BONES];
+                 float rec[CB_BONES][3], at[2][CB_BONES][3], turn[2][CB_BONES][4]; } CinBody;
+static CinBody cbody[16];
+static CinBody *cb_now;                                   /* the character being posed now */
+static struct { uint32_t sk; uint64_t t; } cin_sk[16];    /* skeletons posed so, and when (pose_src leaves them alone) */
+static int cin_posed(uint32_t sk)
+{
+    if (!sk) return 0;
+    const uint64_t t = tb_now();
+    for (int i = 0; i < 16; i++) if ((cin_sk[i].sk == sk || cin_sk[i].sk + 0x620u == sk) && t - cin_sk[i].t < 60750000u / 10u) return 1;   /* (+620: his second model) */
+    return 0;
+}
+static int cb_jump(float d, float was) { return (d > 3.f && d > 2.f * was) || (d > 0.1f && d > 3.f * (was > 0.03f ? was : 0.03f)); }
+static void cin_body(uint32_t k)                          /* before a character's bones are given: which frame, and is it a cut? */
+{
+    cb_now = NULL;
+    static int none = -1;
+    if (none < 0) none = getenv("TFU2_NO_POSE") != NULL;  /* (the launcher's Character animation smoothing: Off) */
+    if (none) return;
+    const int nb = (int)MEM_READ32(k + 0x28u);
+    const uint32_t arr = MEM_READ32(k + 0x2Cu);
+    if (nb <= 0 || nb > CB_BONES || !ram_ok(arr, 28u * (uint32_t)nb)) return;
+    const uint64_t t = tb_now();
+    CinBody *b = NULL, *old = &cbody[0];
+    for (int i = 0; i < 16; i++) { if (cbody[i].k == k && cbody[i].bones == nb) { b = &cbody[i]; break; } if (cbody[i].used < old->used) old = &cbody[i]; }
+    int fresh = 0;
+    if (!b || t - b->used > 60750000u / 2u) { if (!b) b = old; memset(b, 0, sizeof *b); b->k = k; b->bones = nb; b->n = ce_n; b->t_new = t; fresh = 1; }
+    b->used = t;
+    float d = 0; int bad = 0;                             /* the bones' average move since what is kept */
+    for (int i = 0; i < nb; i++) {
+        float m = 0;
+        for (int j = 0; j < 3; j++) { const float v = cam_f(arr + 28u * (uint32_t)i + 8u + 4u * (uint32_t)j); if (!isfinite(v)) { bad = 1; break; } const float e = v - b->rec[i][j]; m += e * e; b->rec[i][j] = v; }
+        d += sqrtf(m);
+    }
+    if (bad) { b->k = 0; return; }
+    d /= (float)nb;
+    if (fresh) d = 0;
+    if (ce_n != b->n) {                                   /* the next frame */
+        const int gap = ce_n - b->n;
+        for (int i = 0; i < CB_BONES; i++) if (b->have[i]) { memcpy(b->at[0][i], b->at[1][i], 12); memcpy(b->turn[0][i], b->turn[1][i], 16); }
+        b->n = ce_n; b->t_new = t; b->a = -1.f; b->cut = 0; b->late = 0;
+        if (gap < 0 || gap > 3) memset(b->have, 0, sizeof b->have);   /* (another place in it, or not shown for a while: from here) */
+        else {
+            if (cb_jump(d, b->d_was)) b->cut = 1;
+            b->d_was = d;
+        }
+    } else if (d > 1e-6f && !b->late) {                   /* (this frame's bones came only now: read from the disc a little late) */
+        if (cb_jump(d, b->d_was)) b->cut = 1;
+        b->d_was = d; b->late = 1;
+    }
+    cb_now = b;
+}
+static float cb_part(const CinBody *b)                    /* how far from the frame before (0) to this one (1) */
+{
+    if (ce_end || tb_now() - b->t_new > 60750000ull / 20ull) return 1.f;   /* (paused, or the end) */
+    if (b->cut) return 0.f;
+    return ce_frac < 0.f ? 0.f : ce_frac > 1.f ? 1.f : ce_frac;
+}
+void rt_cin_bone_at(CPUContext *ctx)
+{
+    CinBody *b = cb_now;
+    const uint32_t i = ctx->r[4], p = ctx->r[5];
+    if (!b || ctx->lr != 0x801BDE10u || i >= CB_BONES || !ram_ok(p, 12)) return;
+    float v[3]; for (int j = 0; j < 3; j++) v[j] = cam_f(p + 4u * (uint32_t)j);
+    if (!isfinite(v[0]) || !isfinite(v[1]) || !isfinite(v[2])) return;
+    if (b->sk_n != b->used) {                             /* (once a picture: whose skeleton, r3) */
+        const uint32_t sk = ctx->r[3];
+        int at = 0;
+        for (int j = 0; j < 16; j++) { if (cin_sk[j].sk == sk) { at = j; break; } if (cin_sk[j].t < cin_sk[at].t) at = j; }
+        cin_sk[at].sk = sk; cin_sk[at].t = b->sk_n = b->used;
+    }
+    memcpy(b->at[1][i], v, 12);
+    if (!b->have[i]) { memcpy(b->at[0][i], v, 12); return; }   /* (its turn, just after, makes it known) */
+    const float a = cb_part(b);
+    for (int j = 0; j < 3; j++) cam_w(p + 4u * (uint32_t)j, (1.f - a) * b->at[0][i][j] + a * v[j]);
+}
+void rt_cin_bone_turn(CPUContext *ctx)
+{
+    CinBody *b = cb_now;
+    const uint32_t i = ctx->r[4], p = ctx->r[5];
+    if (!b || ctx->lr != 0x801BDE30u || i >= CB_BONES || !ram_ok(p, 16)) return;
+    float c[4], q[4], n = 0; for (int j = 0; j < 4; j++) { c[j] = cam_f(p + 4u * (uint32_t)j); if (!isfinite(c[j])) return; }
+    memcpy(b->turn[1][i], c, 16);
+    if (!b->have[i]) { memcpy(b->turn[0][i], c, 16); b->have[i] = 1; return; }
+    const float a = cb_part(b), *o = b->turn[0][i];
+    float dot = o[0] * c[0] + o[1] * c[1] + o[2] * c[2] + o[3] * c[3], wo = 1.f - a, wc = a;
+    const float sg = dot < 0.f ? -1.f : 1.f;              /* (the short way round) */
+    dot *= sg;
+    if (dot < 0.9995f) { const float th = acosf(dot), st = sinf(th); wo = sinf((1.f - a) * th) / st; wc = sinf(a * th) / st; }
+    for (int j = 0; j < 4; j++) { q[j] = wo * o[j] + wc * sg * c[j]; n += q[j] * q[j]; }
+    n = sqrtf(n);
+    if (!(n > 1e-6f)) return;
+    for (int j = 0; j < 4; j++) cam_w(p + 4u * (uint32_t)j, q[j] / n);
+}
+/* The cutscene's zoom (+AC, put into the view as 18 x it each picture) and which rooms are shown (+C8, a bit each) also come with
+   each frame. The zoom goes part way like the camera's place. When the camera stays on the old shot for that last frame, the old
+   zoom and the old shot's rooms stay with it (they changed at once: one frame of the old shot with the new one's zoom). */
+static void cin_zoom(int held)
+{
+    static uint32_t c; static int n; static float z[2]; static uint8_t room[2][64];
+    const uint32_t k = ce_c, view = MEM_READ32(0x807059F8u);
+    if (!ram_ok(k + 0xACu, 0x60) || !ram_ok(view + 0x1Cu, 4)) return;
+    const float now = cam_f(k + 0xACu), was = cam_f(view + 0x1Cu);
+    if (!isfinite(now) || now <= 0.f || fabsf(was - 18.f * now) > 0.01f * was) return;
+    uint8_t rm[64]; for (int i = 0; i < 64; i++) rm[i] = MEM_READ8(k + 0xC8u + (uint32_t)i);
+    if (c != k || ce_n < n || ce_n > n + 3) { c = k; n = ce_n; z[0] = z[1] = now; memcpy(room[0], rm, 64); memcpy(room[1], rm, 64); return; }
+    if (ce_n != n) { n = ce_n; z[0] = z[1]; memcpy(room[0], room[1], 64); }
+    z[1] = now; memcpy(room[1], rm, 64);
+    const float a = ce_end ? 1.f : held || fabsf(z[1] - z[0]) > 0.1f ? 0.f : ce_frac < 0.f ? 0.f : ce_frac > 1.f ? 1.f : ce_frac;
+    cam_w(view + 0x1Cu, 18.f * ((1.f - a) * z[0] + a * z[1]));
+    if (!held || !memcmp(room[0], room[1], 64)) return;
+    const uint32_t sc = MEM_READ32(0x80705F50u);
+    if (!ram_ok(sc + 0x80u, 4)) return;
+    const uint32_t nr = MEM_READ32(sc + 0x80u);
+    for (uint32_t i = 0; i < nr && i < 512u; i++)
+        if (room[0][i >> 3] & (1u << (i & 7u))) { const uint32_t r = MEM_READ32(sc + 0x84u + 4u * i); if (ram_ok(r + 0xB31u, 1)) MEM_WRITE8(r + 0xB31u, 1); }
+}
+static int cin_elem(uint32_t k);
 void rt_cin_elem(CPUContext *ctx)
 {
     if (!fps_above_30()) return;   /* only with the frame rate above 30 */
     static int off = -1;
     if (off < 0) off = getenv("TFU2_NO_CINELEM") != NULL;   /* (TFU2_NO_CINELEM=1: cutscene elements as the game gives them) */
+    cb_now = NULL;
     if (off) return;
     const uint32_t k = ctx->r[3];
-    if (!ram_ok(k + 48u, 20)) return;
+    if (!ram_ok(k, 0x58)) return;
+    const uint32_t kind = MEM_READ32(k);                  /* 1 the camera, 2 a character, 5 an object */
+    if (kind == 2) cin_body(k);
+    const int held = cin_elem(k);                         /* its place */
+    if (cb_now && held && tb_now() - cb_now->t_new <= 60750000ull / 20ull) cb_now->cut = 1;   /* (he stands elsewhere: the pose waits too) */
+    if (kind == 1) cin_zoom(held);
+}
+static int cin_elem(uint32_t k)                           /* 1: a cut - held on the frame before */
+{
     CinElem *e = 0, *fe = 0;
     for (int i = 0; i < 96; i++) { if (ce[i].key == k) { e = &ce[i]; break; } if (!fe && !ce[i].key) fe = &ce[i]; }
     uint8_t now[20];
@@ -14128,7 +14298,7 @@ void rt_cin_elem(CPUContext *ctx)
     if (!e) {
         if (!fe) { memset(ce, 0, sizeof ce); fe = &ce[0]; }
         e = fe; e->key = k; e->mod = 0; memcpy(e->prev, now, 20); memcpy(e->cur, now, 20);
-        return;
+        return 0;
     }
     const int ours = e->mod && !memcmp(now, e->mid, 18);   /* still what we left: the same frame */
     if (!ours) {
@@ -14140,11 +14310,11 @@ void rt_cin_elem(CPUContext *ctx)
                 e->last_d = e->this_d; e->this_d = isfinite(dd) ? dd : 0.f; }
             memcpy(e->prev, e->cur, 20); memcpy(e->cur, now, 20);
             e->t_new = tb_now(); e->last_a = -1.f;
-        } else if (!memcmp(e->prev, e->cur, 18)) return;   /* standing still */
+        } else if (!memcmp(e->prev, e->cur, 18)) return 0;   /* standing still */
     }
     /* no new frame for longer than a frame and a half (the cutscene paused, ended, or this element not in it any more),
        or the time within the frame going backwards (another cutscene's clock): the frame as it is */
-    if (tb_now() - e->t_new > 60750000ull / 20ull || ce_frac < e->last_a) goto as_is;
+    if (ce_end || tb_now() - e->t_new > 60750000ull / 20ull || ce_frac < e->last_a) goto as_is;
     e->last_a = ce_frac;
     /* shown: one cutscene frame back, moving from the frame before to this one as the time goes through the frame */
     const float a = ce_frac < 0.f ? 0.f : ce_frac > 1.f ? 1.f : ce_frac, b = 1.f - a;
@@ -14158,7 +14328,8 @@ void rt_cin_elem(CPUContext *ctx)
         d += fabsf(fb - fa);
         const float v = b * fa + a * fb; uint32_t w; memcpy(&w, &v, 4); w = __builtin_bswap32(w); memcpy(mid + 4 * i, &w, 4);
     }
-    if (d > 2.0f || (d > 0.3f && e->last_d > 0.f && d > 4.f * e->last_d)) goto hold;    /* a cut to another shot, or a jump */
+    if ((d > 2.0f && d > 2.f * e->last_d) || (d > 0.3f && e->last_d > 0.f && d > 4.f * e->last_d)) goto hold;    /* a cut to another shot, or a jump */
+    if (cb_now && cb_now->k == k && cb_now->cut) goto hold;   /* (his pose is held: his place too) */
     for (int i = 0; i < 3; i++) {
         const int16_t pa = ce_s16(e->prev, 12 + 2 * i), pb = ce_s16(e->cur, 12 + 2 * i);
         const int dd = (int)(int16_t)(pb - pa);
@@ -14168,17 +14339,18 @@ void rt_cin_elem(CPUContext *ctx)
     }
     for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, mid[i]);
     memcpy(e->mid, mid, 20); e->mod = 1;
-    return;
+    return 0;
 hold:
     /* a cut (or a jump): not smoothed, but still one frame back like everything else - the frame before stays until this
        frame's time is up, then the new one comes in whole. (Shown at once, the new shot came a frame early and then stood
        still for a frame: a stutter at the cut.) */
     for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, e->prev[i]);
     memcpy(e->mid, e->prev, 20); e->mod = 1;
-    return;
+    return 1;
 as_is:
     if (ours) for (int i = 0; i < 18; i++) MEM_WRITE8(k + 48u + (uint32_t)i, e->cur[i]);
     memcpy(e->prev, e->cur, 20); e->mod = 0;
+    return 0;
 }
 /* The characters' bones (64 bytes each, 4x4, the place at +48) are drawn from an array the model points to (+4 of the
    model data 8021EF30 gets in r5). In in-engine cutscenes the animation writes a new pose there 30 times a second. Here,
@@ -14254,25 +14426,25 @@ void rt_pkt_in(CPUContext *ctx) { if (pkt_sp < 16) pkt_obj[pkt_sp] = ctx->r[3]; 
    by the place, and when the Gorog's packet moved its head was blended with someone else's pose for a picture or two: its
    head snapping to another pose now and then (seen in a video, frame by frame), and Starkiller off it. Now by the
    character's own bones (+B0), which stay put. */
-static struct { uint32_t pk, who; } pkt_map[256];
-static void pkt_map_put(uint32_t pk, uint32_t who)
+static struct { uint32_t pk, who, obj; } pkt_map[256];
+static void pkt_map_put(uint32_t pk, uint32_t who, uint32_t obj)
 {
     uint32_t h = (pk >> 4) * 2654435761u >> 24;
-    for (int k = 0; k < 256; k++, h = (h + 1) & 255u) if (!pkt_map[h].pk || pkt_map[h].pk == pk) { pkt_map[h].pk = pk; pkt_map[h].who = who; return; }
+    for (int k = 0; k < 256; k++, h = (h + 1) & 255u) if (!pkt_map[h].pk || pkt_map[h].pk == pk) { pkt_map[h].pk = pk; pkt_map[h].who = who; pkt_map[h].obj = obj; return; }
     memset(pkt_map, 0, sizeof pkt_map);                   /* (full: start over) */
-    pkt_map[(pk >> 4) * 2654435761u >> 24].pk = pk; pkt_map[(pk >> 4) * 2654435761u >> 24].who = who;
+    pkt_map[(pk >> 4) * 2654435761u >> 24].pk = pk; pkt_map[(pk >> 4) * 2654435761u >> 24].who = who; pkt_map[(pk >> 4) * 2654435761u >> 24].obj = obj;
 }
-static uint32_t pkt_who(uint32_t pk)
+static uint32_t pkt_who(uint32_t pk, uint32_t *obj)
 {
     uint32_t h = (pk >> 4) * 2654435761u >> 24;
-    for (int k = 0; k < 256 && pkt_map[h].pk; k++, h = (h + 1) & 255u) if (pkt_map[h].pk == pk) return pkt_map[h].who;
+    for (int k = 0; k < 256 && pkt_map[h].pk; k++, h = (h + 1) & 255u) if (pkt_map[h].pk == pk) { *obj = pkt_map[h].obj; return pkt_map[h].who; }
     return 0;
 }
 void rt_pkt_out(CPUContext *ctx)
 {
     if (pkt_sp <= 0) return;
     const uint32_t obj = --pkt_sp < 16 ? pkt_obj[pkt_sp] : 0, pk = ctx->r[3];
-    if (pk && ram_ok(obj + 0xB0u, 4)) pkt_map_put(pk, MEM_READ32(obj + 0xB0u) ^ (obj << 1));   /* (the character, by its bones and itself) */
+    if (pk && ram_ok(obj + 0xB0u, 4)) pkt_map_put(pk, MEM_READ32(obj + 0xB0u) ^ (obj << 1), obj);   /* (the character, by its bones and itself) */
 }
 static SrcBlend *pose_last, *pose_stk[16];
 static int pose_sp;
@@ -14285,14 +14457,117 @@ static void pose_push(void) { if (pose_sp < 16) pose_stk[pose_sp] = pose_last; p
    held put on the tag of frame 10 - Starkiller beside the Gorog's head in its quick-time sequence. Here, above 30 a second:
    the exact frame, as in slow motion. */
 void rt_tag_frame(CPUContext *ctx) { if (fps_above_30()) ctx->r[7] = 0; }
+/* Capes, robes, anything that hangs (801B7DB0: one step of all of a character's hanging bones, 244 bytes each). Its numbers
+   were made for the game's own 30 pictures a second - one step a picture, or two (then 60 a second): each step a bone keeps a
+   share of its speed (+40: 0.75, say), gets a push from its wearer's moving (+48, by speed, not by time) and, lying on the
+   ground, keeps a share again (+54). At 240 a second that came eight times as often: a cape lost its speed before it could
+   swing, was dragged along behind, and moved as if in water. Its step was also never let under 1/60 (or 1/300) s, so
+   those of two steps a picture ran at another speed than the game. Here, above 30 a second: for a step a share s as long as
+   the one they were made for, the shares kept are to the power of s, the push is s of it, and the pulls (gravity +44, the
+   spring to its pose +3C, the push) are made so that a falling cape ends at the same speed. Put back after the step. */
+#define CAPE_N 128
+static uint32_t cape_b, cape_min; static int cape_n;
+static uint32_t cape_was[CAPE_N][5];
+static const uint8_t cape_at[5] = {0x3C, 0x40, 0x44, 0x48, 0x54};
+void rt_cape_in(CPUContext *ctx)
+{
+    cape_n = 0;
+    if (!fps_above_30()) return;
+    const uint32_t c = ctx->r[3];
+    const float h = (float)ctx->f[1];
+    if (!ram_ok(c + 0x10u, 8) || !isfinite(h) || !(h > 1e-5f)) return;
+    const int n = (int)MEM_READ32(c + 0x10u);
+    const uint32_t b = MEM_READ32(c + 0x14u);
+    if (n <= 0 || n > CAPE_N || !ram_ok(b, 0xF4u * (uint32_t)n)) return;
+    /* made for one step a picture (called from 800DC280, 800C3638 and the two for things) or two (the others) */
+    const uint32_t lr = ctx->lr;
+    const int two = lr == 0x801B7D5Cu || lr == 0x800DC2ACu || lr == 0x800DC2D0u || lr == 0x800C3664u || lr == 0x800C3688u;
+    const float s = h * (two ? 60.f : 30.f);
+    if (s >= 0.999f) return;                              /* (a slow picture: as long as theirs, or longer - as it was) */
+    for (int i = 0; i < n; i++) {
+        const uint32_t k = b + 0xF4u * (uint32_t)i;
+        float v[5];
+        for (int j = 0; j < 5; j++) { cape_was[i][j] = MEM_READ32(k + cape_at[j]); memcpy(&v[j], &cape_was[i][j], 4); }
+        const float keep = v[1] > 0.f && v[1] < 1.f ? powf(v[1], s) : v[1];
+        const float pull = v[1] >= 0.f && v[1] < 0.999f ? (1.f - keep) / (s * (1.f - v[1])) : 1.f;   /* (the same speed in the end) */
+        const float to[5] = {v[0] * pull, keep, v[2] * pull, v[3] * s * pull, v[4] > 0.f && v[4] < 1.f ? powf(v[4], s) : v[4]};
+        for (int j = 0; j < 5; j++) if (isfinite(to[j])) cam_w(k + cape_at[j], to[j]);
+    }
+    cape_b = b; cape_n = n;
+    cape_min = MEM_READ32(0x80709644u);                   /* the shortest step it takes: this one, whatever it is */
+    cam_w(0x80709644u, 1e-6f);
+}
+void rt_cape_out(CPUContext *ctx)
+{
+    (void)ctx;
+    if (!cape_n) return;
+    for (int i = 0; i < cape_n; i++) for (int j = 0; j < 5; j++) MEM_WRITE32(cape_b + 0xF4u * (uint32_t)i + cape_at[j], cape_was[i][j]);
+    MEM_WRITE32(0x80709644u, cape_min);
+    cape_n = 0;
+}
 /* Each picture's step (80100050, once a picture: how long since the last one, which everything then moves by). The game counts
    it in whole milliseconds, and in slow motion rounds it down once more. At 30 a second that is nothing; at 240 a picture
    lasts 4.17: the steps came 4 4 4 4 5 - a quarter more now and then - and all that moves shook a little. Here, above 30 a
    second: the same time, not rounded. The whole-millisecond clocks stay as they are. */
 static uint32_t step_lv; static uint64_t step_last;
-void rt_step_in(CPUContext *ctx) { step_lv = ctx->r[3]; }
-void rt_step_out(CPUContext *ctx)
+/* The levels' own scripts (the .dante files) mostly move things by the step. Of all 28, two loops don't: they add a fixed
+   amount each picture, which was right only at 30 a second.
+   - Rebel1_3, _FalElv_Elevator_Fall: the falling lift stands still, and three pieces of its shaft scroll up past it, 8 units
+     a picture (10 at the end). A trigger takes each one that has gone by back to the bottom. At 240 pictures a second they
+     went 8 times too fast, the pieces got away from it, and the lift was left in open space.
+   - Cato_Boss_1, Boss_FollowHandWPs: what follows the Gorog's hands, 10 units a picture.
+   Here those amounts are made for the picture's length, each picture. Found in the scripts loaded now (their code from
+   [80705EB8] to [80705EBC], then their data up to [80705EC0]: 16-bit words, addresses filled in) by the code around them. */
+static uint32_t sc_at(uint32_t a) { return (uint32_t)MEM_READ16(a) << 16 | MEM_READ16(a + 2u); }
+static float sc_f(uint32_t a) { const uint32_t w = sc_at(a); float f; memcpy(&f, &w, 4); return f; }
+static int sc_lift(uint32_t p)                            /* the lift's two loops: 'height += speed', 97 words apart */
 {
+    if (MEM_READ16(p) != 0xB692 || MEM_READ16(p + 194u) != 0xB692 || MEM_READ16(p + 14u) != 0x1586 || MEM_READ16(p + 208u) != 0x1586) return 0;
+    const uint32_t y = sc_at(p + 2u);
+    return sc_at(p + 6u) == y && sc_at(p + 196u) == y && sc_at(p + 200u) == y && sc_at(p + 10u) != sc_at(p + 204u);
+}
+static int sc_hands(uint32_t p)                           /* the hands': 1186 0024 <10.0>, twice, after 'distance x 0.17' */
+{
+    return sc_at(p) == 0x11860024u && sc_at(p + 40u) == 0x11860024u && sc_at(p - 40u) == 0x8D990018u && sc_at(p - 34u) == 0x3E2E147Bu;
+}
+static void script_pace(void)
+{
+    static uint32_t at; static int kind; static uint64_t next;
+    static float left[2];                                 /* what we left there */
+    const uint32_t c0 = MEM_READ32(0x80705EB8u), c1 = MEM_READ32(0x80705EBCu), d1 = MEM_READ32(0x80705EC0u);
+    if (c0 < 0x80000000u || c1 <= c0 + 400u || c1 - c0 > 0x100000u || d1 < c1 || !ram_ok(c0, c1 - c0) || !ram_ok(c1, d1 - c1 + 4u)) { at = 0; return; }
+    if (at && !(at >= c0 + 40u && at + 212u < c1 && (kind == 1 ? sc_lift(at) : sc_hands(at)))) at = 0;
+    if (!at) {                                            /* (another level: looked for twice a second) */
+        const uint64_t t = tb_now();
+        if (t < next && next - t < 60750000u) return;
+        next = t + 60750000u / 2u;
+        for (uint32_t p = (c0 + 41u) & ~1u; p + 212u < c1; p += 2u) {
+            const uint16_t w = MEM_READ16(p);
+            if (w == 0xB692 && sc_lift(p)) { at = p; kind = 1; break; }
+            if (w == 0x1186 && sc_hands(p)) { at = p; kind = 2; break; }
+        }
+        if (!at) return;
+        left[0] = left[1] = 0;
+    }
+    const float st = cam_f(0x80705C70u) * 30.f;           /* the picture's length in theirs; a slow one: as it was */
+    const float s = !fps_above_30() || !isfinite(st) || st >= 1.f ? 1.f : st < 0.01f ? 0.01f : st;
+    for (int i = 0; i < 2; i++) {
+        const float own = kind == 1 && i == 0 ? 8.f : 10.f;
+        const uint32_t a = kind == 1 ? sc_at(at + (i ? 204u : 10u)) : at + 4u + 40u * (uint32_t)i;
+        if (kind == 1 && (a < c1 || a >= d1)) continue;
+        const float is = sc_f(a);
+        if (is != own && is != left[i]) continue;         /* (not set yet, or not what we know) */
+        left[i] = own * s;
+        uint32_t w; memcpy(&w, &left[i], 4);
+        MEM_WRITE16(a, (uint16_t)(w >> 16)); MEM_WRITE16(a + 2u, (uint16_t)w);
+    }
+}
+static void step_exact(void *c);
+void rt_step_in(CPUContext *ctx) { step_lv = ctx->r[3]; }
+void rt_step_out(CPUContext *ctx) { step_exact(ctx); script_pace(); }
+static void step_exact(void *c)
+{
+    CPUContext *ctx = c;
     const uint64_t now = tb_now(), was = step_last;
     step_last = now;
     const uint32_t L = step_lv;
@@ -14311,6 +14586,98 @@ void rt_step_out(CPUContext *ctx)
     const float st = (float)ex, ga = (float)(ex * sc);
     cam_w(L + 0x1B0u, st); cam_w(L + 0x1B8u, st); cam_w(0x80705C70u, st);
     cam_w(L + 0x1ACu, ga); cam_w(0x80706058u, tot - old + ga);
+}
+/* Force Repulse (LT + B). The Wii's way - Z and A held a while, then both shaken - was played with fixed times: the shake 0.3 s
+   after the press. The game takes the shake only once the charging has begun, which came a few hundredths of a second before
+   it at best (native_report: 'Loop' at 2109.23, 'Release' at 2109.26); a little later, and the shake was lost and no Repulse
+   came. Nor did one in the middle of a saber swing. Here: the game's own two commands (22 charge, 42 release) as its own
+   input code sends them, the first until it charges, the second until it let go - and no motions. (800B4590: the player's
+   input object, r3, each step; its +EC: Z held, without which the charging is stopped.) */
+static uint32_t rep_ask(CPUContext *ctx, uint32_t fn, uint32_t r3, uint32_t r4)
+{
+    ctx->r[3] = r3; ctx->r[4] = r4; ctx->r[5] = 0; ctx->lr = 0x800B4590u;
+    call_indirect(ctx, fn);
+    return ctx->r[3];
+}
+void rt_repulse(CPUContext *ctx)
+{
+    static uint64_t was; static int began;
+    const uint64_t until = pw_rep_until;
+    if (tb_now() >= until) { was = 0; began = 0; return; }
+    const uint32_t in = ctx->r[3], who = qte_addr_ok(in) ? MEM_READ32(in + 0x18u) : 0;
+    if (!qte_addr_ok(who) || MEM_READ32(who + 0x1100u) != 0 || game_paused) return;   /* (the first player's) */
+    const uint32_t pc = MEM_READ32(who + 0x1378u);
+    if (!qte_addr_ok(pc) || !qte_addr_ok(MEM_READ32(pc))) return;
+    if (until != was) { was = until; began = 0; }         /* (a new press) */
+    static CPUContext save;
+    save = *ctx;
+    ctx->r[1] = (save.r[1] - 128u) & ~15u;                /* room below the game's stack */
+    MEM_WRITE32(ctx->r[1], save.r[1]);
+    const int charging = rep_ask(ctx, 0x80086310u, pc, 0) != 0;
+    if (began && !charging) pw_rep_until = 0;             /* let go: done */
+    else if (charging || MEM_READ8(in + 0xECu)) {
+        const uint32_t m = rep_ask(ctx, MEM_READ32(MEM_READ32(pc) + 0xBCu), pc, 0);
+        if (qte_addr_ok(m)) rep_ask(ctx, MEM_READ32(MEM_READ32(m) + 0x10u), m, charging ? 42 : 22);
+        if (charging) {                                   /* (Z stays held until it is let go, however late it began) */
+            began = 1;
+            const uint64_t more = tb_now() + 60750000u / 4u;
+            if (until < more) { was = more; pw_rep_until = more; }
+        }
+    }
+    *ctx = save;
+}
+/* Force Push goes from his chest towards a point that is set as it begins: the enemy picked, else a point 7 units off where the
+   stick points or he faces - or, for some moves, where the Wii Remote's pointer is. Three ways it went backwards: an enemy up
+   to 5 units BEHIND him can be picked; the pointer is put away in play, and what the game made of that lay between him and the
+   camera; and by the time the push goes off, a step or a lunge may have taken him past the point. Here: never the pointer;
+   someone behind him is left out (that is: behind where the stick points, else where he faces); and the point is moved 20
+   units out along the same line. */
+void rt_aim_commit(CPUContext *ctx)
+{
+    const uint32_t c = ctx->r[3], mv = ctx->r[30];
+    if (ctx->lr != 0x800A2E18u || !qte_addr_ok(c) || !qte_addr_ok(mv) || !(MEM_READ32(mv + 0xD4u) & 0x60u)) return;   /* (a move that pushes) */
+    const uint32_t who = MEM_READ32(c + 4u);
+    if (who != MEM_READ32(0x80605088u + 4u) || !qte_addr_ok(who)) return;
+    const uint32_t target = MEM_READ32(c + 0x100u);
+    ctx->r[4] = 0;                                        /* not the pointer's */
+    if (!target) return;
+    uint32_t kept[5]; for (int i = 0; i < 5; i++) kept[i] = MEM_READ32(c + 0x104u + 4u * (uint32_t)i);
+    const float dx = cam_f(c + 0x10Cu) - cam_f(who + 0x3Cu), dz = cam_f(c + 0x114u) - cam_f(who + 0x44u);
+    MEM_WRITE32(c + 0x100u, 0);                           /* where it would go without him: the game's own way (802DDE80) */
+    static CPUContext save;
+    save = *ctx;
+    ctx->r[1] = (save.r[1] - 128u) & ~15u;
+    MEM_WRITE32(ctx->r[1], save.r[1]);
+    rep_ask(ctx, 0x802DDE80u, c, 0);
+    *ctx = save;
+    const float wx = cam_f(c + 0x10Cu) - cam_f(who + 0x3Cu), wz = cam_f(c + 0x114u) - cam_f(who + 0x44u);
+    const float l = sqrtf((dx * dx + dz * dz) * (wx * wx + wz * wz));
+    if (l > 1e-3f && dx * wx + dz * wz < 0.17f * l) return;   /* more than 80 degrees off: without him */
+    MEM_WRITE32(c + 0x100u, target);
+    for (int i = 0; i < 5; i++) MEM_WRITE32(c + 0x104u + 4u * (uint32_t)i, kept[i]);
+}
+/* Which of the push's animations (Force_PushF, L, R, B) is asked for just after (r4 1: by the pointer again): by the aim taken
+   above. Left the pointer's, the push went forward while he turned his arm behind him. */
+void rt_aim_side(CPUContext *ctx)
+{
+    const uint32_t c = ctx->r[3], mv = ctx->r[30];
+    if (ctx->lr != 0x800A2E40u || !qte_addr_ok(c) || !qte_addr_ok(mv) || !(MEM_READ32(mv + 0xD4u) & 0x60u)) return;
+    if (MEM_READ32(c + 4u) == MEM_READ32(0x80605088u + 4u)) ctx->r[4] = 0;
+}
+static uint32_t push_c;
+void rt_push_in(CPUContext *ctx) { push_c = ctx->r[3]; }
+void rt_push_out(CPUContext *ctx)
+{
+    (void)ctx;
+    const uint32_t c = push_c, who = qte_addr_ok(c) ? MEM_READ32(c + 4u) : 0;
+    push_c = 0;
+    if (!qte_addr_ok(who) || who != MEM_READ32(0x80605088u + 4u)) return;
+    /* (its line, 802B0488: from the chest + 2 up to the point + 3 up) */
+    float o[3], v[3];
+    for (int i = 0; i < 3; i++) { o[i] = cam_f(who + 0xC4u + 4u * (uint32_t)i) + (i == 1 ? 2.f : 0.f); v[i] = cam_f(c + 0x84u + 4u * (uint32_t)i) + (i == 1 ? 3.f : 0.f) - o[i]; }
+    const float l = sqrtf(v[0] * v[0] + v[2] * v[2]);
+    if (!isfinite(l) || !isfinite(v[1]) || l < 0.05f || l >= 20.f) return;
+    for (int i = 0; i < 3; i++) cam_w(c + 0x84u + 4u * (uint32_t)i, o[i] + v[i] * (20.f / l) - (i == 1 ? 3.f : 0.f));
 }
 /* Heads that turn to look at someone (80225C50: how much, +0x20, goes towards what is wanted, +0x24, by step / 0.5 of the way
    that is left). The game then rounds: under 0.01 it is off, over 0.95 fully on - whichever way it was going. Letting go
@@ -14381,7 +14748,8 @@ static void pose_src(CPUContext *ctx, uint32_t m)
         }
     }
     SrcBlend *e = 0, *freep = 0;
-    uint32_t who = pkt_who(m);                            /* the character (rt_pkt_out), not the packet's place */
+    uint32_t obj = 0, who = pkt_who(m, &obj);             /* the character (rt_pkt_out), not the packet's place */
+    if (cin_posed(obj)) return;                           /* (a cutscene poses him, already smoothed: rt_cin_bone_at) */
     if (!who) who = arr;
     for (int i = 0; i < SB_N; i++) {
         if (sb[i].arr == who && sb[i].n == n) { e = &sb[i]; break; }
@@ -14991,7 +15359,7 @@ static uint16_t input_read_(void)
                     /* LT: block, and with it the combo powers: LT + B Repulse, LT + X Saber Throw, LT + Y Mind Trick.
                        While LT is held, B, X and Y do only those (no Push, attack or Lightning). */
                     const int l2 = st[6] > 30 && !kb_duel, r2 = st[7] > 80, back = (x & 0x0020) != 0;   /* (a duel: LT is the Force, below) */
-                    static uint64_t rep_at, left_until, left_from, push_until;
+                    static uint64_t left_until, left_from, push_until;
                     const uint64_t shake = T * 2 / 5 + T / 20;        /* a Nunchuk shake, and a little more: Z or A stay held that long */
                     if ((x & 0x1000)) b |= WB_B;                              /* A / Cross: jump (B) */
                     if ((x & 0x4000) && !l2) b |= WB_A;
@@ -15009,7 +15377,7 @@ static uint16_t input_read_(void)
                     pad_was_r2 = r2;
                     if (x & 0x0100) b |= WB_DOWN;                             /* LB / L1: Force Dash (the Remote's D-pad down) */
                     if ((edge & 0x0100) && !back) TFU2_LOG(14);
-                    const int combo_busy = now < za_until || now < z_until || (rep_at && now < rep_at + shake) || now < left_until || now < tfu2_aim_until;
+                    const int combo_busy = now < za_until || now < z_until || now < pw_rep_until || now < left_until || now < tfu2_aim_until;
                                                                               /* (Mind Trick too: with the Remote on its side - blocking - the game
                                                                                  takes no aimed power; the reticle was on the enemy and nothing came) */
                     {
@@ -15033,7 +15401,11 @@ static uint16_t input_read_(void)
                         if (edge & 0x2000) { wm_swing(1, 1); nc_swing_t0 = now; nc_swings++; pw_fake_until = now + shake + T / 5; TFU2_LOG(4); back_used = 1; }   /* Back + B: shake both */
                         if (x & 0xF3D0 & ~0x2000) back_used = 1;
                     } else if (l2) {                                          /* LT held: the combo powers */
-                        if ((edge & 0x2000) && !combo_busy) { rep_at = now + T * 3 / 10; pw_rep_until = rep_at + shake + T / 5; TFU2_LOG(3); }   /* LT + B: Force Repulse (Z + A held, then shake both) */
+                        if (edge & 0x2000) {                                  /* LT + B: Force Repulse. Z held (it charges only while Z is), the rest
+                                                                                 done on the game's side (rt_repulse) for up to a second: in the middle of
+                                                                                 a saber swing it comes as soon as that is over */
+                            pw_rep_until = now + T; z_until = swing_at = left_until = tfu2_aim_until = 0; TFU2_LOG(3);
+                        }
                         if ((edge & 0x4000) && !combo_busy) { z_until = now + T / 2; swing_at = now + T / 10; pw_st_until = now + T * 7 / 10; TFU2_LOG(2); }
                                                                               /* LT + X: Saber Throw: Z held, then A (the game's AltAttack1, event 8;
                                                                                  shown as GripAttack1, 12, to Force_SaberThrow1 - see rt_move_event) */
@@ -15047,7 +15419,7 @@ static uint16_t input_read_(void)
                             mt_force_until = now + T * 2;
                             TFU2_LOG(15);
                         }
-                    } else if ((edge & 0x2000) && now >= z_until && now >= za_until && !(rep_at && now < rep_at + shake)) {   /* B / Circle: Force Push: the game's
+                    } else if ((edge & 0x2000) && now >= z_until && now >= za_until && now >= pw_rep_until) {   /* B / Circle: Force Push: the game's
                                                                                  own Push check says yes for a quarter of a second (no shake; see rt_gate_probe) */
                         if (x_at && now - x_at < T) {                         /* saber, saber, B: the special attack. On the Wii that's a
                                                                                  Nunchuk shake during a saber chain (the game's own AltAttackTap2):
@@ -15057,15 +15429,7 @@ static uint16_t input_read_(void)
                         } else { push_until = now + T / 4; TFU2_LOG(0); }
                     }
                     pad_force[0] = now < push_until;
-                    if (rep_at) {                                             /* Repulse: Z + A held for 0.3 s, then both shaken, Z + A held through it */
-                        if (now < rep_at + shake) { cz |= 1; if (now + T / 5 >= rep_at) b |= WB_A; }   /* Z first, A a tenth of a second later:
-                                                                                 Z and A together read as a saber attack */
-                        static int rep_sw;                                    /* the Remote shaken: three swings, right left right, 0.15 s apart */
-                        if (now >= rep_at && !za_until) { wm_swing(1, 1); rep_sw = 1; nc_swing_t0 = now; nc_swings++; za_until = now + shake; pw_fake_until = now + shake + T / 5; }
-                        if (rep_sw == 1 && now >= rep_at + T * 3 / 20) { wm_swing(1, -1); rep_sw = 2; }
-                        if (rep_sw == 2 && now >= rep_at + T * 3 / 10) { wm_swing(1, 1); rep_sw = 3; }
-                        if (now >= rep_at + shake) { rep_at = 0; za_until = 0; }
-                    }
+                    if (now < pw_rep_until) cz |= 1;                          /* Repulse: Z */
                     if (now >= left_from && now < left_until) b |= WB_LEFT;   /* Mind Trick: the Remote's Left (D-pad) */
                     static int back_was;
                     if (back_was && !back) { if (!back_used) { two_until = now + T / 7; TFU2_LOG(12); } back_used = 0; }   /* a plain tap of Back: 2 */
@@ -15848,7 +16212,6 @@ typedef struct {
 } BotMind;
 static BotMind bot_m[WM_DEVS];
 static unsigned long long bot_reports, bot_acts[6], bot_chase;
-static int unlock_on;                                     /* (further down) everything unlocked */
 static uint32_t bot_rand(BotMind *m) { m->rng = m->rng * 1664525u + 1013904223u; return m->rng >> 8; }
 static int ram_ok(uint32_t a, uint32_t n);
 /* Where fighter k stands: the game's hero table (script getHero) at 80605088, 12 bytes each, the actor
@@ -16719,35 +17082,55 @@ static void sysconf_make(const char *path)
     sysconf_patched = 2;
 }
 
-/* ---- Everything unlocked, for play tests.
-   The game has a switch of its own for this, "Remove Cheat Locks" in its debug settings: a byte at 80706700
-   (r13 - 47E0). The menus ask it for costumes, lightsaber crystals, cheats, databank and gallery. Multiplayer
-   characters and arenas have a list of their own (cMultiplayerUnlockData), which that switch doesn't reach: the two
-   functions that look something up in it are answered with yes (rt_unlock_ask). Nothing is written into the list,
-   so the save files keep what was really earned. "off" in native_unlock.txt (or the launcher's box) leaves all alone. */
+/* ---- Cheats (the launcher's Settings, Cheats; native_cheats.txt): things opened without earning them. All off by default.
+   The game has a switch of its own for this, "Remove Cheat Locks" in its debug settings: a byte at 80706700 (r13 - 47E0).
+   Seven of its screens ask it, in 16 places, so each can have a switch of its own: it is set just while the function that asks
+   runs, then put back (the debug menu's own still works). Multiplayer characters and arenas have a list of their own
+   (cMultiplayerUnlockData), which that byte doesn't reach: the two functions that look something up in it are answered with
+   yes (rt_unlock_ask). Off again, what was really earned is what there is - but for two, by the game's own doing: opening the
+   crystal screens makes every crystal owned, and the Force Upgrades screen gives points, and both are saved.
+   (native_unlock.txt, one switch for all and on by default, is no longer read.) */
 #define UNLOCK_BYTE 0x80706700u
-static int unlock_on = -1;                                /* -1: native_unlock.txt not read yet */
-static void unlock_read_switch(void)
+enum { UL_COSTUMES, UL_CRYSTALS, UL_POWERS, UL_LEVELS, UL_UNLEASHED, UL_CHEATS, UL_HELP, UL_DUEL, UL_N };
+static const char *const ul_name[UL_N] = {"costumes", "crystals", "powers", "levels", "unleashed", "cheats", "help", "multiplayer"};
+static uint8_t ul_on[UL_N]; static volatile int ul_read;
+static void unlock_read(void)
 {
-    char path[1200], word[16] = "";
-    snprintf(path, sizeof path, "%s/../native_unlock.txt", nand_root);
+    char path[1200], t[2000] = "";
+    snprintf(path, sizeof path, "%s/../native_cheats.txt", nand_root);
     FILE *f = fopen(path, "r");
-    if (f) { if (fscanf(f, "%15s", word) != 1) word[0] = 0; fclose(f); }
-    else if ((f = fopen(path, "w"))) {
-        fputs("on\n\nThe first word switches it: on = everything is unlocked for testing, off = only what you have earned.\n", f);
-        fclose(f);
+    if (f) { const size_t n = fread(t, 1, sizeof t - 1, f); t[n] = 0; fclose(f); }
+    printf("Cheats:");
+    int any = 0;
+    for (int i = 0; i < UL_N; i++) {
+        char k[32]; const int l = snprintf(k, sizeof k, "%s=on", ul_name[i]);
+        const char *p = t;
+        while ((p = strstr(p, k)) && p != t && p[-1] != '\n') p += l;
+        ul_on[i] = p != NULL;
+        if (p) { printf(" %s", ul_name[i]); any = 1; }
     }
-    unlock_on = !(word[0] == 'o' && word[1] == 'f') && !(word[0] == 'O' && (word[1] == 'f' || word[1] == 'F'));
+    printf("%s (native_cheats.txt)\n", any ? "" : " none");
+    fflush(stdout);
+    ul_read = 1;
 }
-static void unlock_tick(void)                             /* 100 times a second: the game clears it while starting up */
+static void unlock_tick(void) { if (!ul_read && nand_root[0]) unlock_read(); }   /* (once, as soon as the folder is known) */
+static int ul_depth; static uint8_t ul_was;
+static void ul_ask(int what)
 {
-    if (!nand_root[0]) return;
-    if (unlock_on < 0) { unlock_read_switch(); printf("Everything unlocked for testing: %s (native_unlock.txt)\n", unlock_on ? "on" : "off"); fflush(stdout); }
-    if (unlock_on && !MEM_READ8(UNLOCK_BYTE)) MEM_WRITE8(UNLOCK_BYTE, 1);
+    if (!ul_depth++) ul_was = MEM_READ8(UNLOCK_BYTE);
+    if (ul_on[what]) MEM_WRITE8(UNLOCK_BYTE, 1);
 }
+void rt_ul_done(CPUContext *ctx) { (void)ctx; if (ul_depth > 0 && !--ul_depth) MEM_WRITE8(UNLOCK_BYTE, ul_was); }
+void rt_ul_costumes(CPUContext *ctx) { (void)ctx; ul_ask(UL_COSTUMES); }
+void rt_ul_crystals(CPUContext *ctx) { (void)ctx; ul_ask(UL_CRYSTALS); }
+void rt_ul_powers(CPUContext *ctx) { (void)ctx; ul_ask(UL_POWERS); }
+void rt_ul_levels(CPUContext *ctx) { (void)ctx; ul_ask(UL_LEVELS); }
+void rt_ul_unleashed(CPUContext *ctx) { (void)ctx; ul_ask(UL_UNLEASHED); }
+void rt_ul_cheats(CPUContext *ctx) { (void)ctx; ul_ask(UL_CHEATS); }
+void rt_ul_help(CPUContext *ctx) { (void)ctx; ul_ask(UL_HELP); }
 int rt_unlock_ask(CPUContext *ctx)
 {
-    if (unlock_on <= 0) return 0;
+    if (!ul_on[UL_DUEL]) return 0;
     ctx->r[3] = 1;
     return 1;
 }
@@ -18464,7 +18847,7 @@ static void rt_stop(const char *fmt, ...)
     out("Threads: %d, thread switches: %llu, interrupts: %llu (timer: %llu), video frames: %llu, slots of ended threads reused: %llu\n",
         g_fib_n, g_switches, g_irqs, dec_fires, vi_frames, g_fib_reused);
     out("Timer: came at most %.1f ms late; waits of over 20 s that ran to their very end: %llu\n", (double)dec_late_max / 60750.0, dec_long_n);
-    if (unlock_on >= 0) out("Unlock everything for testing: %s\n", unlock_on ? "on" : "off");
+    { int any = 0; out("Cheats (unlocked without earning):"); for (int i = 0; i < UL_N; i++) if (ul_on[i]) { out(" %s", ul_name[i]); any = 1; } out("%s\n", any ? "" : " none"); }
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
     if (frz_nsig) {
         static char t[4400];
@@ -19650,7 +20033,7 @@ int main(int argc, char **argv)
         if (!shape && (q = strstr(menu, "shape="))) shape = q + 6;
         if (!res && (q = strstr(menu, "res="))) res = q + 4;
     }
-    const char *fps = getenv("LSD_FPS");                  /* Frame Rate: 30 (default) or 60 (experimental) */
+    const char *fps = getenv("LSD_FPS");                  /* Frame Rate: 30 (default) or 60 */
     if (!fps) { const char *q = strstr(menu, "fps="); if (q) fps = q + 4; }
     if (!fps && !menu[0]) {                               /* (started from the launcher window: its file was not read above) */
         char mp[1200];
@@ -19682,7 +20065,7 @@ int main(int argc, char **argv)
                     vi_hz = (unsigned)fps_n;
                     printf("Frame rate: %d (experimental)\n", fps_n);
                 } else { MEM_WRITE32(0x807086A8u, 0x42700000u); printf("Frame rate: %d asked for, but the game's shortest step isn't as known: 60 instead\n", fps_n); }
-            } else printf("Frame rate: 60 (experimental)\n");
+            } else printf("Frame rate: 60\n");
         }
         else printf("Frame rate: %d asked for, but this isn't the game's limiter as known: left at 30\n", fps_n);
     }
