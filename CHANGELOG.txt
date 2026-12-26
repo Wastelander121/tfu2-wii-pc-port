@@ -5,7 +5,7 @@ Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0)
 
 ## 0.1.4
 
-Mostly by Wastelander121 (pull requests 3 and 4).
+Mostly by Wastelander121 (pull requests 3, 4 and 5).
 
 **Multiplayer** (by Wastelander121)
 - Several players on one PC: join with Back + Start together on a controller, or left click + Space on the keyboard and
@@ -27,6 +27,18 @@ Mostly by Wastelander121 (pull requests 3 and 4).
 - New code no longer stops the game: it runs at once, and is built in when you close the game. (by Wastelander121)
 - Fewer short freezes: the report isn't written any more while you play. (by Wastelander121)
 - The health and Force bars no longer show up as a big rectangle. (by Wastelander121)
+- Costumes can be changed in the pause menu, under Customize. The level then starts again from its checkpoint. In an
+  earlier level you replay, it goes to the latest story checkpoint instead. (by Wastelander121)
+- Fixed: flickering, black pictures now and then, the lightsaber screen with the pointer hidden, spinning during Force
+  grip, and the fan in level 1 at 60 frames a second. (by Wastelander121)
+- Fixed: the game could crash with a texture pack, for example while a level loads.
+
+**Picture and speed** (by Wastelander121)
+- Anti-aliasing (FXAA, SMAA, MSAA 2x, 4x and 8x) and anisotropic filtering, when the graphics card draws.
+- Faster drawing and loading.
+- Smoother cutscenes above 30 frames a second. 120 and 240 are there as an experiment.
+- Known: at 60 and more some cutscenes can skip pictures, and characters can stand with their arms out for a moment
+  when a level starts.
 
 **Launcher** (all by Wastelander121)
 - Settings has four pages now: General, Graphics, Debug and Experimental.

@@ -41,7 +41,7 @@ last run). The game files themselves are never changed.
 CREDITS: Wastelander121 (github.com/Wastelander121/tfu2-wii-pc-port) made the saves and movies work, and made the Xbox 360
 controller layout, several players on one PC, the new camera and the launcher's logo, help bar and debug menu settings. The launcher window's look (side bar, LAUNCH button, controller hints), the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y
 version numbers follow xbenjames' Star Wars Battlefront III PC port (github.com/xbenjames/SWBF3-PC); no code from it is
-used. Thanks also to the Dolphin emulator project (for TFU2PC_font_western.bin and the Wii hardware notes), Zig (the C compiler the exe carries, MIT licence: ZIG_LICENSE.txt) and PyInstaller.
+used. Thanks also to the Dolphin emulator project (for TFU2PC_font_western.bin and the Wii hardware notes), SMAA (anti-aliasing, by Jorge Jimenez and others, MIT licence, text in dol2c.py), Zig (the C compiler the exe carries, MIT licence: ZIG_LICENSE.txt) and PyInstaller.
 
 LEGAL: not affiliated with, endorsed by or sponsored by Lucasfilm, LucasArts, Disney, Nintendo or any other rights
 holder. Star Wars, The Force Unleashed and all related names and marks belong to their owners. Wii is a trademark of
