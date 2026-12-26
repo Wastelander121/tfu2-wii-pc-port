@@ -5145,6 +5145,8 @@ static void gx_texinfo(int m, GxTex *t)
     t->palfmt = (int)(tl >> 10) & 3;
     gx_tex_fmts |= 1ull << t->fmt;
     t->px = NULL; t->done = NULL;
+    t->raw = NULL;                                        /* (or a picture not kept - from a texture pack, copied, with a colour table - would
+                                                             still point to the last one's copy, given back long ago: a crash now and then) */
     if (!copied) { gx_pack_find(t, size); gx_tc_find(t, size); }   /* a copied picture changes all the time: not kept */
 }
 static void gx_pal(const GxTex *t, unsigned i, int *c)
