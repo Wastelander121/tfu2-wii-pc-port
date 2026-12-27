@@ -1471,7 +1471,8 @@ static void page_settings(HDC dc)
         if (gpu_crashed) wcscat(n, L"The last run stopped while the graphics card was drawing: the CPU draws now.\n");
         if (gpu_sel == 0) wcscat(n, L"The CPU draws in the Wii's own size: Render Resolution sets the window's size. Anti-Aliasing and Anisotropic filtering need the graphics card.\n");
         if (gpu_sel == 2) wcscat(n, L"NVIDIA / AMD: only with a stable graphics driver - a bad one can stop the whole PC.\n");
-        if (gpu_sel && vulkan_sel) wcscat(n, L"Vulkan is new: if something looks wrong or runs badly, choose Direct3D 11. If this PC can't use Vulkan, the game uses Direct3D 11 by itself.\n");
+        if (gpu_sel && vulkan_sel) wcscat(n, L"Vulkan is new: if something looks wrong or runs badly, choose Direct3D 11. If this PC can't use Vulkan, the game uses Direct3D 11 by itself.\n"
+                                               L"The first start with Vulkan builds what it needs, which can take a few minutes.\n");
         if (gpu_sel && aa_sel == 5) wcscat(n, L"MSAA 8x smooths edges best but costs the most: at a high Render Resolution it needs a strong card.\n");
         text(dc, MX, OPT_Y0 + 4 * OPT_ROW, 700, 120, n, 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else if (stab == 2) {

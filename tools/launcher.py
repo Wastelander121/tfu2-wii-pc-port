@@ -28,6 +28,11 @@ import time
 import zipfile, lzma
 import argparse, bisect, collections, marshal, re, struct, types, base64, zlib   # (for the translator, which is loaded from its file)
 
+try:
+    import make_glslang                      # (TFU2: the compiler for the Vulkan shaders)
+except ImportError:
+    make_glslang = None
+
 GAMES = (   # (folder prefix, game exe, name)
     ("TFU2PC", "TFU2Native.exe", "Star Wars: The Force Unleashed II"),
     ("LightsaberDuelsPC", "LightsaberDuelsNative.exe", "Star Wars: The Clone Wars - Lightsaber Duels"),
@@ -160,7 +165,8 @@ TRANSLATOR, RECOMP, BUILD = U("dol2c.py"), J(PREFIX + "_recomp"), J(PREFIX + "_b
 STATE, LEARNED, MODULES = os.path.join(BUILD, "state.json"), J("native_learned.txt"), J("native_modules")
 
 
-UPDATE_FILES = ("dol2c.py", "VERSION.txt", "glslang.exe", "GLSLANG_LICENSE.txt", "VULKAN_LICENSE.txt")   # (they belong in the update folder)
+GLSLANG_SOURCE = "glslang-16.0.0-source.tar.xz"
+UPDATE_FILES = ("dol2c.py", "VERSION.txt", GLSLANG_SOURCE, "GLSLANG_LICENSE.txt", "VULKAN_LICENSE.txt")   # (they belong in the update folder)
 
 
 def unpack_bundled():
@@ -403,37 +409,57 @@ def translator():
     return tr
 
 
+def vulkan_chosen():
+    """The launcher window's Renderer says Vulkan and a graphics card draws: "on" or "intel" (which card); None: no."""
+    def first(name):                         # (where the game looks: the disc's folder, then where it writes)
+        for d in (DISC, BASE):
+            try:
+                with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
+                    return [line.strip() for line in f]
+            except OSError:
+                pass
+        return [""]
+    card = first("native_gpu.txt")[0] if "api=vulkan" in first("native_graphics.txt") else ""
+    return "intel" if card.startswith("intel") else "on" if card.startswith("on") else None
+
+
 def make_compiler():
-    """From the source: glslang.exe is built once (tools/make_glslang.py, its source beside it; nothing is downloaded)."""
-    maker = os.path.join(here(), "make_glslang.py")
-    if getattr(sys, "frozen", False) or not os.path.isfile(maker):
+    """glslang.exe in the update folder: built once from its source with Zig, nothing is downloaded (make_glslang.py)."""
+    if os.path.isfile(U("glslang.exe")) or make_glslang is None:
         return
-    spec = importlib.util.spec_from_file_location("make_glslang", maker)
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    m.make(UPDATE, [find_zig()])
+    source = U(GLSLANG_SOURCE) if getattr(sys, "frozen", False) else os.path.join(here(), GLSLANG_SOURCE)
+    try:
+        make_glslang.make(UPDATE, [find_zig()], source, **({"creationflags": BELOW_NORMAL} if os.name == "nt" else {}))
+    except (Exception, SystemExit) as e:     # (vk_shaders may still find the Vulkan SDK's)
+        say(f"Vulkan: the shader compiler could not be built: {e}")
 
 
 def vulkan_shaders():
-    """Vulkan chosen in the launcher window: the shaders it needs are made on this PC, once (and after an update that
-    changes them), with the glslang.exe a release brings, or the Vulkan SDK's. If that isn't possible, the game draws with Direct3D 11."""
-    for d in (DISC, BASE):
-        try:
-            with open(os.path.join(d, "native_graphics.txt"), encoding="ascii", errors="replace") as f:
-                chosen = any(line.strip() == "api=vulkan" for line in f)
-            break
-        except OSError:
-            chosen = False
-    if not chosen:
+    """Before the game starts, when Vulkan is chosen: the shaders it needs are made on this PC, once (and after an update
+    that changes them) - if the game itself says that this PC's graphics card can do Vulkan. The compiler for them is built
+    first if it isn't there yet. Whatever isn't possible here, the game draws with Direct3D 11 then."""
+    card = vulkan_chosen()
+    if not card:
         return
     try:
-        tr = translator()
-        if hasattr(tr, "vk_shaders"):
-            if not tr.vk_compiler():
-                make_compiler()
-            tr.vk_shaders([DISC, BASE], say)
+        tr, folders = translator(), [DISC, BASE]
+        if not hasattr(tr, "vk_shaders"):
+            return
+        path = next((p for p in (os.path.join(d, "native_vulkan.bin") for d in folders) if os.path.isfile(p)), "")
+        if path and tr.vk_ready(path):
+            return
+        say("Vulkan is chosen, but its shaders aren't made yet. Asking the graphics card first...")
+        p = subprocess.run([J(EXE), "--vulkan-check", card], cwd=BASE, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           text=True, errors="replace", timeout=60)
+        answer = next((line for line in p.stdout.splitlines() if line.startswith("vulkan-check: ")), "")
+        if not answer.startswith("vulkan-check: yes: ") or p.returncode:
+            say("    No Vulkan here, Direct3D 11 draws: " + (answer[len("vulkan-check: no: "):] or f"the check ended with code {p.returncode & 0xFFFFFFFF:08X}"))
+            return
+        say("    " + answer[len("vulkan-check: yes: "):] + " can do it.")
+        make_compiler()
+        tr.vk_shaders(folders, say)
     except (Exception, SystemExit) as e:     # (never a reason not to play)
-        say(f"Vulkan: its shaders could not be made: {e}")
+        say(f"Vulkan: its shaders could not be made, Direct3D 11 draws: {e}")
 
 
 def closed_by_you():

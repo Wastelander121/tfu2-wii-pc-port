@@ -1515,9 +1515,6 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
         for op, count in stats["missing"].most_common(8):
             log(f"    opcode {op:2d}: {count}")
     log(f"C files: {len(files)}, changed this time: {changed}  ({os.path.abspath(outdir)})")
-    folder, made = os.path.split(os.path.abspath(outdir))
-    if made.lower().endswith("_recomp") and vk_compiler():   # (a real build: the Vulkan shaders along with it)
-        vk_shaders([folder], log)
     return stats
 
 
@@ -2623,6 +2620,7 @@ extern int gpu_soft;                                      /* 1: Windows' own sof
 extern int gpu_api;                                       /* the launcher's Renderer: 1 Vulkan (see recomp_vk.c), 0 Direct3D 11 */
 extern int gpu_vk;                                        /* 1: it is Vulkan that draws */
 extern char gpu_vk_file[1100];                            /* where native_vulkan.bin is */
+int vkr_check(char *note, size_t n);                      /* 1: this PC's card can draw the game through Vulkan (gpu_chip says which card) */
 extern int gpu_aa, gpu_aniso;
                                                                                       /* the launcher's Anti-Aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x) and
                                                              Anisotropic filtering (4, 8, 16); native_graphics.txt, read before gpu_start */
@@ -2643,8 +2641,8 @@ extern unsigned long long gpu_made, gpu_bytes;
 
 #@@VK (recomp_vk.c: drawing through Vulkan, an experiment beside Direct3D 11)
 # The card's programs are GPU_C's own (hlsl_draw, hlsl_rest, hlsl_fxaa, hlsl_smaa_*). Vulkan needs them compiled, and the
-# compiled ones are NOT part of this project: they are made on each player's PC (vk_make) with glslang.exe, which a release
-# brings along, into native_vulkan.bin in the game's folder (git leaves native_*.bin out). Without that file Direct3D 11
+# compiled ones are NOT part of this project: they are made on each player's PC (vk_make, asked for by launcher.py)
+# with glslang.exe, which the launcher builds there from its source, into native_vulkan.bin in the game's folder (git leaves native_*.bin out). Without that file Direct3D 11
 # draws. (name, where it starts)
 VK_LIST = [("vs_draw", "vs"), ("ps_draw", "ps"), ("ps_one", "ps"), ("ps_spec", "ps"), ("vs_quad", "vq"), ("ps_fill", "pc"),
            ("ps_copy", "pk"), ("ps_show", "pw"), ("ps_zres", "pz"), ("ps_fxaa", "pf"), ("vs_se", "ve"), ("ps_se", "pe"),
@@ -2669,7 +2667,7 @@ def vk_ready(path):
 
 
 def vk_compiler():
-    """glslang: the one beside this file (a release puts it there), or the Vulkan SDK's; None: neither"""
+    """glslang: the one beside this file (the launcher builds it there), or the Vulkan SDK's; None: neither"""
     import shutil
     dirs, names = [os.path.dirname(os.path.abspath(__file__)), None], ("glslang", "glslangValidator")
     if os.environ.get("VULKAN_SDK"):
@@ -3872,9 +3870,10 @@ static int parts(char *note, size_t n, const char *name)
     else snprintf(note, n, "%s (Vulkan)%s", name, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
     return 1;
 }
+static int only_check;                                    /* (see vkr_check) */
 int vkr_start(int scale, char *note, size_t n)
 {
-    if (!code_load(note, n)) return 0;
+    if (!only_check && !code_load(note, n)) return 0;
     HMODULE m = LoadLibraryA("vulkan-1.dll");
     if (!m) return note_no(note, n, "Vulkan is not installed on this PC");
     PFN_vkGetInstanceProcAddr gip = (PFN_vkGetInstanceProcAddr)(void *)GetProcAddress(m, "vkGetInstanceProcAddr");
@@ -3943,6 +3942,7 @@ int vkr_start(int scale, char *note, size_t n)
     VkDeviceCreateInfo di = {.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO, .pNext = &g2, .queueCreateInfoCount = 1, .pQueueCreateInfos = &qi, .enabledExtensionCount = eds3 ? 1 : 0, .ppEnabledExtensionNames = want};
     const VkResult r = vkCreateDevice(PD, &di, NULL, &D);
     if (r < 0) { snprintf(note, n, "Vulkan on %s did not start (%d)", name, (int)r); return 0; }
+    if (only_check) { snprintf(note, n, "%s", name); return 1; }
 #define F(f) if (!(f = (PFN_##f)vkGetDeviceProcAddr(D, #f))) return note_no(note, n, "Vulkan on this PC lacks " #f);
     VK_DEV(F)
     if (eds3) { F(vkCmdSetColorBlendEnableEXT) F(vkCmdSetColorBlendEquationEXT) F(vkCmdSetColorWriteMaskEXT) }
@@ -3953,6 +3953,9 @@ int vkr_start(int scale, char *note, size_t n)
     snprintf(nm, sizeof nm, "%s", name);
     return parts(note, n, nm);
 }
+/* "TFU2Native.exe --vulkan-check": the launcher asks before it makes the shaders. The very same steps as the real start,
+   up to a working device; the program ends right after. */
+int vkr_check(char *note, size_t n) { only_check = 1; return vkr_start(1, note, n); }
 
 /* ---- one picture ---- */
 static int lists_open(void)
@@ -21595,6 +21598,14 @@ static void set_low_memory(const char *dir)
 int main(int argc, char **argv)
 {
     int code;
+    if (argc > 1 && !strcmp(argv[1], "--vulkan-check")) {   /* the launcher's question: "on" or "intel" (as in native_gpu.txt) */
+        char say[300] = "";
+        gpu_chip = argc > 2 && !strcmp(argv[2], "intel");
+        const int can = vkr_check(say, sizeof say);
+        printf("vulkan-check: %s: %s\n", can ? "yes" : "no", say);
+        fflush(stdout);
+        return can ? 0 : 3;
+    }
     if (fresh_watch(&code)) return code;
     char exe_dir[1024] = ".", dir[1024], dol[1100];
     const char *slash = strrchr(argv[0], '\\');

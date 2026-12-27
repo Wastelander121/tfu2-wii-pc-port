@@ -109,9 +109,7 @@ The pack is made from the game's data: keep it to yourself, and don't share it o
 
 In the launcher, choose Settings > Graphics > Renderer > *Vulkan (Experimental)*, and press LAUNCH. Your graphics driver must support Vulkan 1.3. If something can't work, Direct3D 11 draws instead and `native_report.txt` says why.
 
-Vulkan needs compiled shaders. They aren't included here: the launcher makes them on your PC the first time, in the game's folder (`native_vulkan.bin`), with a small compiler that the release exe brings. Please don't add that file to this repository.
-
-If you build from the source, that compiler is built first, from its own source in `tools`. This takes a few minutes, once. (With the [Vulkan SDK](https://vulkan.lunarg.com) installed, its compiler is used instead.) Nothing is downloaded.
+Vulkan needs compiled shaders. They aren't included here, so your PC makes them, in the game's folder (`native_vulkan.bin`). The first time you press LAUNCH with Vulkan chosen, the launcher checks that your graphics card can do it, builds a small compiler (glslang) from its source, makes the shaders and starts the game. That can take a few minutes, once. Nothing is downloaded. Please don't add that file to this repository.
 
 </details>
 
@@ -162,7 +160,7 @@ What's in `tools/`:
 - **[xbenjames](https://github.com/xbenjames/SWBF3-PC)**: the launcher's look, the release layout and the version numbers follow their Star Wars Battlefront III PC port. No code from it is used.
 - **The Dolphin emulator project**: the documentation of the Wii hardware, and `TFU2PC_font_western.bin`, its free stand-in for the Wii system font.
 - **Zig** (the C compiler that builds the game on your PC; the release exe carries it, MIT licence) and **PyInstaller** (which packs the launcher into an exe).
-- **[glslang](https://github.com/KhronosGroup/glslang)** by the Khronos Group and others: the shader compiler for the Vulkan renderer. The release exe carries it and `tools` holds its source, unchanged but without its tests; its licences are in [GLSLANG_LICENSE.txt](GLSLANG_LICENSE.txt).
+- **[glslang](https://github.com/KhronosGroup/glslang)** by the Khronos Group and others: the shader compiler for the Vulkan renderer. Its source is in `tools` and in the release exe, unchanged but without its tests; its licences are in [GLSLANG_LICENSE.txt](GLSLANG_LICENSE.txt).
 - **[Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers)** by the Khronos Group, Apache License 2.0 ([VULKAN_LICENSE.txt](VULKAN_LICENSE.txt)): `dol2c.py` holds a small part of them, changed.
 
 ## Legal
