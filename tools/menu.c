@@ -181,8 +181,11 @@ static int first_card(void)               /* none chosen before: the Intel chip 
     for (DWORD i = 0; d.cb = sizeof d, EnumDisplayDevicesW(NULL, i, &d, 0); i++) if (wcsstr(d.DeviceString, L"Intel")) return 1;
     return 2;
 }
+static int vulkan_sel;                    /* TFU2: a card draws through Vulkan (an experiment), not Direct3D 11 (api= in native_graphics.txt) */
 static int og_rend(void) { return gpu_sel == 0; }
 static void os_rend(int v) { if (v != og_rend()) os_gpu(v ? 0 : card_sel ? card_sel : first_card()); }
+static int og_rend3(void) { return gpu_sel == 0 ? 2 : vulkan_sel; }
+static void os_rend3(int v) { if (v < 2 && v != vulkan_sel) { vulkan_sel = v; write_graphics(); } os_rend(v == 2); }
 static int og_full(void) { return full_sel; }            static void os_full(int v) { full_sel = v; save_menu(); }
 static int og_shape(void) { return shape_sel == 2; }     static void os_shape(int v) { set_shape(v ? 2 : 1); }
 #define FPS_OF(sel) ((sel) == 3 ? 240 : (sel) == 2 ? 120 : (sel) == 1 ? 60 : 30)   /* fps60_sel: 0 30, 1 60, 2 120, 3 240 */
@@ -221,7 +224,8 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {1, TFU, L"Wii pointer while playing", 2, {L"Show", L"Hide"}, og_ptr, os_ptr},
     {1, 0, L"Help bar in the game", 2, {L"Show", L"Hide"}, og_help, os_help},
     {1, 0, L"This launcher at every start", 2, {L"Show", L"Skip"}, og_menu, os_menu},
-    {2, 0, L"Renderer", 2, {L"Direct3D 11", L"Software (CPU)"}, og_rend, os_rend},
+    {2, LSD, L"Renderer", 2, {L"Direct3D 11", L"Software (CPU)"}, og_rend, os_rend},
+    {2, TFU, L"Renderer", 3, {L"Direct3D 11", L"Vulkan (Experimental)", L"Software (CPU)"}, og_rend3, os_rend3},
     {2, 0, L"Drawn by", 3, {L"CPU", L"Intel graphics", L"NVIDIA / AMD"}, og_gpu, os_gpu},
     {2, 0, L"Screen", 2, {L"Window", L"Full screen"}, og_full, os_full},
     {2, 0, L"Aspect Ratio", 2, {L"4:3", L"16:9"}, og_shape, os_shape},
@@ -554,10 +558,11 @@ static void write_graphics(void)
 {
     static const char *aa[6] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8"};
     char t[700];
-    snprintf(t, sizeof t, "aa=%s\naniso=%d\n\nThis file belongs to %ls (only with the graphics card drawing, not the CPU).\n"
+    snprintf(t, sizeof t, "aa=%s\naniso=%d\napi=%s\n\nThis file belongs to %ls (only with the graphics card drawing, not the CPU).\n"
              "aa: none, fxaa, smaa (smoothing of the finished picture), msaa2, msaa4, msaa8 (several samples per pixel: the\n"
-             "smoothest edges, the most work for the card). aniso: 4, 8 or 16 - how sharp textures stay when seen at an angle.\n",
-             aa[aa_sel < 0 || aa_sel > 5 ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, G_TITLE);
+             "smoothest edges, the most work for the card). aniso: 4, 8 or 16 - how sharp textures stay when seen at an angle.\n"
+             "api: d3d11, or vulkan (an experiment; Direct3D 11 draws if this PC can't do it).\n",
+             aa[aa_sel < 0 || aa_sel > 5 ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, vulkan_sel ? "vulkan" : "d3d11", G_TITLE);
     write_text(L"native_graphics.txt", t);
 }
 
@@ -618,15 +623,16 @@ static void load_settings(void)
     autopress_sel = read_text(L"native_autopress.txt", b, sizeof b) && !strncmp(b, "on", 2);
     caminv_sel = read_text(L"native_camera.txt", b, sizeof b) && strstr(b, "invert=on") != NULL;
     kbcam_off = strstr(b, "kbcam=off") != NULL;
-    aa_sel = 0; aniso_sel = 2;
+    padcam_off = strstr(b, "padcam=off") != NULL;
+    aa_sel = 0; aniso_sel = 2; vulkan_sel = 0;
     if (read_text(L"native_graphics.txt", b, sizeof b)) {
         static const char *aa[6] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8"};
         const char *p = strstr(b, "aa=");
         if (p) for (int i = 0; i < 6; i++) if (!strncmp(p + 3, aa[i], strlen(aa[i]))) aa_sel = i;
         p = strstr(b, "aniso=");
         if (p) aniso_sel = atoi(p + 6) == 4 ? 0 : atoi(p + 6) == 8 ? 1 : 2;
+        vulkan_sel = THIS_GAME == TFU && strstr(b, "api=vulkan") != NULL && strstr(b, "api=vulkan") < strstr(b, "This file");
     }
-    padcam_off = strstr(b, "padcam=off") != NULL;
     ptrhide_sel = !(read_text(L"native_pointer.txt", b, sizeof b) && !strncmp(b, "show", 4));   /* hidden unless chosen otherwise */
     if (read_text(L"native_overlay.txt", b, sizeof b)) {
         ov_fps = !strstr(b, "fps=hide"); ov_cpu = !strstr(b, "cpu=hide"); ov_gpu = !strstr(b, "gpu=hide");
@@ -1465,6 +1471,7 @@ static void page_settings(HDC dc)
         if (gpu_crashed) wcscat(n, L"The last run stopped while the graphics card was drawing: the CPU draws now.\n");
         if (gpu_sel == 0) wcscat(n, L"The CPU draws in the Wii's own size: Render Resolution sets the window's size. Anti-Aliasing and Anisotropic filtering need the graphics card.\n");
         if (gpu_sel == 2) wcscat(n, L"NVIDIA / AMD: only with a stable graphics driver - a bad one can stop the whole PC.\n");
+        if (gpu_sel && vulkan_sel) wcscat(n, L"Vulkan is new: if something looks wrong or runs badly, choose Direct3D 11. If this PC can't use Vulkan, the game uses Direct3D 11 by itself.\n");
         if (gpu_sel && aa_sel == 5) wcscat(n, L"MSAA 8x smooths edges best but costs the most: at a high Render Resolution it needs a strong card.\n");
         text(dc, MX, OPT_Y0 + 4 * OPT_ROW, 700, 120, n, 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else if (stab == 2) {

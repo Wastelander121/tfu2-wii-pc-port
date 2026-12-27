@@ -26,7 +26,7 @@ import subprocess
 import sys
 import time
 import zipfile, lzma
-import argparse, bisect, collections, marshal, re, struct, types   # (for the translator, which is loaded from its file)
+import argparse, bisect, collections, marshal, re, struct, types, base64, zlib   # (for the translator, which is loaded from its file)
 
 GAMES = (   # (folder prefix, game exe, name)
     ("TFU2PC", "TFU2Native.exe", "Star Wars: The Force Unleashed II"),
@@ -160,6 +160,9 @@ TRANSLATOR, RECOMP, BUILD = U("dol2c.py"), J(PREFIX + "_recomp"), J(PREFIX + "_b
 STATE, LEARNED, MODULES = os.path.join(BUILD, "state.json"), J("native_learned.txt"), J("native_modules")
 
 
+UPDATE_FILES = ("dol2c.py", "VERSION.txt", "glslang.exe", "GLSLANG_LICENSE.txt", "VULKAN_LICENSE.txt")   # (they belong in the update folder)
+
+
 def unpack_bundled():
     """The released exe carries the translator (and TFU2's font): it puts them beside the game the first time,
     and again when the exe is a newer version than the files there. Your own newer translator stays."""
@@ -171,7 +174,7 @@ def unpack_bundled():
     for root, _, files in os.walk(src):
         for f in files:
             rel = os.path.relpath(os.path.join(root, f), src)
-            dest = J(PREFIX + "_update", rel) if rel in ("dol2c.py", "VERSION.txt") else J(rel)
+            dest = J(PREFIX + "_update", rel) if rel in UPDATE_FILES else J(rel)
             if fresh or not os.path.isfile(dest):
                 os.makedirs(os.path.dirname(dest), exist_ok=True)
                 shutil.copyfile(os.path.join(root, f), dest)
@@ -298,10 +301,7 @@ def build(clean=False):
     else:
         extra = f" (plus {len(learned)} learned address(es)" + (f", {len(mods)} module(s) the game loaded while running" if mods else "") + ")"
         say("1/3 Translating the game's code to C" + (extra if learned or mods else "") + "...")
-        spec = importlib.util.spec_from_file_location("dol2c_now", TRANSLATOR)
-        tr = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(tr)          # always the translator as it is now
-        out = []
+        tr, out = translator(), []
         tr.write_output(tr.Dol(dol), RECOMP, log=lambda m: out.append(m), extra=learned, modules=mods)
         for m in out[-3:]:
             say("    " + m)
@@ -396,6 +396,46 @@ def build(clean=False):
     return True
 
 
+def translator():
+    spec = importlib.util.spec_from_file_location("dol2c_now", TRANSLATOR)
+    tr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tr)              # always the translator as it is now
+    return tr
+
+
+def make_compiler():
+    """From the source: glslang.exe is built once (tools/make_glslang.py, its source beside it; nothing is downloaded)."""
+    maker = os.path.join(here(), "make_glslang.py")
+    if getattr(sys, "frozen", False) or not os.path.isfile(maker):
+        return
+    spec = importlib.util.spec_from_file_location("make_glslang", maker)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    m.make(UPDATE, [find_zig()])
+
+
+def vulkan_shaders():
+    """Vulkan chosen in the launcher window: the shaders it needs are made on this PC, once (and after an update that
+    changes them), with the glslang.exe a release brings, or the Vulkan SDK's. If that isn't possible, the game draws with Direct3D 11."""
+    for d in (DISC, BASE):
+        try:
+            with open(os.path.join(d, "native_graphics.txt"), encoding="ascii", errors="replace") as f:
+                chosen = any(line.strip() == "api=vulkan" for line in f)
+            break
+        except OSError:
+            chosen = False
+    if not chosen:
+        return
+    try:
+        tr = translator()
+        if hasattr(tr, "vk_shaders"):
+            if not tr.vk_compiler():
+                make_compiler()
+            tr.vk_shaders([DISC, BASE], say)
+    except (Exception, SystemExit) as e:     # (never a reason not to play)
+        say(f"Vulkan: its shaders could not be made: {e}")
+
+
 def closed_by_you():
     """The game's report says you closed it (the window, Alt+F4, the menu)."""
     try:
@@ -414,6 +454,7 @@ def play(args):
             if not os.path.isfile(J(EXE)):
                 return 1
             say("Playing the last working version.")
+        vulkan_shaders()
         before = (read_learned(), [m[2] for m in read_modules()])
         say(f"\n=== {NAME} ===" + (f"  (learning round {rounds})" if rounds else ""))
         env = dict(os.environ, NATIVE_LAUNCHER="1")

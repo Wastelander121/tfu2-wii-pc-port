@@ -105,6 +105,17 @@ The pack is made from the game's data: keep it to yourself, and don't share it o
 </details>
 
 <details>
+<summary><b>Use the Vulkan renderer (experimental)</b></summary>
+
+In the launcher, choose Settings > Graphics > Renderer > *Vulkan (Experimental)*, and press LAUNCH. Your graphics driver must support Vulkan 1.3. If something can't work, Direct3D 11 draws instead and `native_report.txt` says why.
+
+Vulkan needs compiled shaders. They aren't included here: the launcher makes them on your PC the first time, in the game's folder (`native_vulkan.bin`), with a small compiler that the release exe brings. Please don't add that file to this repository.
+
+If you build from the source, that compiler is built first, from its own source in `tools`. This takes a few minutes, once. (With the [Vulkan SDK](https://vulkan.lunarg.com) installed, its compiler is used instead.) Nothing is downloaded.
+
+</details>
+
+<details>
 <summary><b>How it works</b></summary>
 
 This is a static recompilation, not an emulator. `dol2c.py` reads the game's own `main.dol` from **your** extracted disc and translates its PowerPC code into C. It also writes the C code that stands in for the Wii hardware: graphics, sound, the Wii Remote and Nunchuk over emulated Bluetooth, the disc and the save memory. The Zig C compiler turns all of that into a Windows program on your PC.
@@ -132,6 +143,8 @@ What's in `tools/`:
 - `menu.c`: the launcher window for both Wii ports (`-DGAME_TFU2` for this one).
 - `make_release.py`: builds the window and adds the packed `launcher.py`, so a release is one exe.
 - `hdpack.py`: makes an HD texture pack. The Lightsaber Duels port uses it too.
+- `make_glslang.py`: builds the compiler for the Vulkan renderer's shaders from its own source (`glslang-16.0.0-source.tar.xz`).
+- `vk_shaders.py`: makes those shaders by hand, if you ever need to.
 - The other scripts are helpers for bots, button icons and texture atlases. They read your own game files and write only to your own folders.
 
 </details>
@@ -149,6 +162,8 @@ What's in `tools/`:
 - **[xbenjames](https://github.com/xbenjames/SWBF3-PC)**: the launcher's look, the release layout and the version numbers follow their Star Wars Battlefront III PC port. No code from it is used.
 - **The Dolphin emulator project**: the documentation of the Wii hardware, and `TFU2PC_font_western.bin`, its free stand-in for the Wii system font.
 - **Zig** (the C compiler that builds the game on your PC; the release exe carries it, MIT licence) and **PyInstaller** (which packs the launcher into an exe).
+- **[glslang](https://github.com/KhronosGroup/glslang)** by the Khronos Group and others: the shader compiler for the Vulkan renderer. The release exe carries it and `tools` holds its source, unchanged but without its tests; its licences are in [GLSLANG_LICENSE.txt](GLSLANG_LICENSE.txt).
+- **[Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers)** by the Khronos Group, Apache License 2.0 ([VULKAN_LICENSE.txt](VULKAN_LICENSE.txt)): `dol2c.py` holds a small part of them, changed.
 
 ## Legal
 
