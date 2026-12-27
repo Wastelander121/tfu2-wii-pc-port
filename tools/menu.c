@@ -66,7 +66,7 @@ static int stab;                          /* settings: 0 General, 1 Graphics, 2 
 static int ov_fps = 1, ov_cpu = 1, ov_gpu = 1;   /* Debug: what F3 shows in the game (native_overlay.txt) */
 static int autopress_sel;
 static int ptrhide_sel;                         /* General (TFU2): no Wii Remote pointer in play (native_pointer.txt) */
-static int aa_sel, aniso_sel = 2;                /* Graphics: anti-aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x); anisotropic 4x 8x 16x
+static int aa_sel, aniso_sel = 2;                /* Graphics: anti-aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x, 6 TAA); anisotropic 4x 8x 16x
                                                     (native_graphics.txt) */
 static int kbcam_off, padcam_off;                /* Experimental (TFU2): the game's own story camera instead of the port's (native_camera.txt) */
 static int caminv_sel;                          /* General (TFU2): the story camera's up / down inverted (native_camera.txt) */                       /* Debug: the presser that tries buttons by itself (native_autopress.txt) */
@@ -233,7 +233,7 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {2, 0, L"Aspect Ratio", 2, {L"4:3", L"16:9"}, og_shape, os_shape},
     {2, 0, L"Frame Rate", 4, {L"30 (Default)", L"60 FPS (Recommended)", L"120 (Experimental)", L"240 (Experimental)"}, og_fps, os_fps},
     {2, LSD, L"Anti-Aliasing", 6, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x"}, og_aa, os_aa},
-    {2, TFU, L"Anti-Aliasing", 7, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x", L"TAA (Vulkan, Experimental)"}, og_aa, os_aa},
+    {2, TFU, L"Anti-Aliasing", 7, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x", L"TAA (Experimental)"}, og_aa, os_aa},
     {2, 0, L"Anisotropic filtering", 3, {L"4x", L"8x", L"16x"}, og_aniso, os_aniso},
     {4, TFU, L"Keyboard and mouse camera", 2, {L"New", L"Original"}, og_kbcam, os_kbcam},
     {4, TFU, L"Controller camera", 2, {L"New", L"Original"}, og_padcam, os_padcam},
@@ -567,7 +567,7 @@ static void write_graphics(void)
              "smoothest edges, the most work for the card)%s. aniso: 4, 8 or 16 - how sharp textures stay when seen at an angle.\n"
              "api: d3d11, or vulkan (an experiment; Direct3D 11 draws if this PC can't do it).\n",
              aa[aa_sel < 0 || aa_sel > (THIS_GAME == TFU ? 6 : 5) ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, vulkan_sel ? "vulkan" : "d3d11", G_TITLE,
-             THIS_GAME == TFU ? ", taa (smoothed over several pictures: needs vulkan,\nDirect3D 11 uses smaa instead)" : "");
+             THIS_GAME == TFU ? ", taa (smoothed over several pictures)" : "");
     write_text(L"native_graphics.txt", t);
 }
 
@@ -1482,8 +1482,7 @@ static void page_settings(HDC dc)
         if (gpu_sel && vulkan_sel) wcscat(n, L"Vulkan is new: if something looks wrong or runs badly, choose Direct3D 11. If this PC can't use Vulkan, the game uses Direct3D 11 by itself.\n"
                                                L"The first start with Vulkan builds what it needs, which can take a few minutes.\n");
         if (gpu_sel && aa_sel == 5) wcscat(n, L"MSAA 8x smooths edges best but costs the most: at a high Render Resolution it needs a strong card.\n");
-        if (gpu_sel && aa_sel == 6) wcscat(n, vulkan_sel ? L"TAA smooths edges over several pictures. It is new: look for smearing or trails behind moving things.\n"
-                                                         : L"TAA needs the Vulkan renderer: Direct3D 11 uses SMAA instead.\n");
+        if (gpu_sel && aa_sel == 6) wcscat(n, L"TAA smooths edges over several pictures. It is new: look for smearing or trails behind moving things.\n");
         text(dc, MX, OPT_Y0 + 4 * OPT_ROW, 700, 120, n, 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else if (stab == 2) {
         const int ty = OPT_Y0 + opt_rows(3) * OPT_ROW;        /* (under the lists, however many this game has) */

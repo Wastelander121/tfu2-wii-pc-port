@@ -1394,7 +1394,7 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
     tr = Translator(set(entries), save_ctx, load_ctx)
     stats = {"total": 0, "ok": 0, "missing": collections.Counter()}
     files = {"runtime.h": RUNTIME_H, "runtime_main.c": RUNTIME_MAIN_C.replace("@@SELF_SUM@@", "%08X" % SELF_SUM).replace("@@GPU_API@@", GPU_API),
-             "recomp_gpu.c": GPU_C.replace("@@GPU_API@@", GPU_API).replace("@@SMAA@@", smaa_c()),
+             "recomp_gpu.c": GPU_C.replace("@@GPU_API@@", GPU_API).replace("@@SMAA@@", smaa_c()).replace("@@TAA@@", taa_c()),
              "recomp_vk.c": VK_C.replace("@@GPU_API@@", GPU_API).replace("@@VK_CODE@@", vk_code_c())}
 
     funcs_h = ['#pragma once\n#include "runtime.h"\n\n'
@@ -2620,6 +2620,9 @@ extern int gpu_soft;                                      /* 1: Windows' own sof
 extern int gpu_api;                                       /* the launcher's Renderer: 1 Vulkan (see recomp_vk.c), 0 Direct3D 11 */
 extern int gpu_vk;                                        /* 1: it is Vulkan that draws */
 void vkr_scene_end(void);                                 /* the last of the picture's 3D is drawn: flat things (the HUD) follow */
+void gpu_scene_end(void);                                 /* ... whichever of the two draws */
+float *gpu_motion(int nv);                                /* ... see vkr_motion */
+void gpu_times(char *t, size_t n);                        /* for the report: where the card's time goes (vkr_times; Direct3D 11: only with TAA) */
 extern int vkr_place;                                     /* before gpu_show, 0..2: the window's picture may stay where the card put it, one spot for each number; -1: copy it */
 extern uint32_t *vkr_lent;                                /* after gpu_show: there it is, good until the same number is used again (NULL: it was copied) */
 void vkr_times(char *t, size_t n);                        /* for the report: where the card's time goes */
@@ -2630,7 +2633,7 @@ float *vkr_motion(int nv);                                /* after gpu_begin: ro
 extern char gpu_vk_file[1100];                            /* where native_vulkan.bin is */
 int vkr_check(char *note, size_t n);                      /* 1: this PC's card can draw the game through Vulkan (gpu_chip says which card) */
 extern int gpu_aa, gpu_aniso;
-                                                                                      /* the launcher's Anti-Aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x, 6 TAA: Vulkan only) and
+                                                                                      /* the launcher's Anti-Aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x, 6 TAA) and
                                                              Anisotropic filtering (4, 8, 16); native_graphics.txt, read before gpu_start */
 int gpu_start(int scale, char *note, size_t n);           /* 1: the card is ready; note: its name, or why not */
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index);   /* places for this picture's points and triangles */
@@ -2849,6 +2852,16 @@ def vk_shaders(folders, say=print):
     except Exception as e:
         say("Vulkan: its shaders could not be made (Direct3D 11 draws): %s" % e)
         return False
+
+
+def taa_c():
+    """the programs of Direct3D 11's temporal anti-aliasing as C strings, for recomp_gpu.c: the very ones Vulkan uses"""
+    out = []
+    for name, text in (("hlsl_move", next(t for n, _, t in vk_programs() if n == "vs_move")), ("hlsl_taa", TAA_HLSL)):
+        out.append("static const char %s[] =" % name)
+        out += ['"' + ln.replace("\\", "\\\\").replace('"', '\\"') + '\\n"' for ln in text.split("\n") if ln.strip()]
+        out.append(";")
+    return "\n".join(out)
 
 
 def vk_code_c():
@@ -4803,6 +4816,7 @@ static const char hlsl_smaa_tail[] =
 
 typedef struct { uint64_t key; ID3D11ShaderResourceView *v; uint32_t used, size; } Kept;
 typedef struct { uint32_t at; int W, H, fmt; ID3D11Texture2D *t; ID3D11ShaderResourceView *v; ID3D11RenderTargetView *r; uint32_t used; } Copied;
+@@TAA@@
 typedef struct { int w, h; ID3D11Texture2D *t, *back[2]; ID3D11RenderTargetView *r; } Out;   /* (two read-back copies: see gpu_show) */
 static ID3D11Device *D;
 static ID3D11DeviceContext *X;
@@ -4841,6 +4855,15 @@ static ID3D11Texture2D *aa_t, *sm_e, *sm_b;
 static ID3D11RenderTargetView *aa_r, *sm_er, *sm_br;
 static ID3D11ShaderResourceView *aa_v, *sm_ev, *sm_bv, *sm_av, *sm_sv;
 static ID3D11SamplerState *sm_lin, *sm_pt;
+/* TAA (see "temporal anti-aliasing" below). Nothing of it exists, and nothing below asks for it, unless it was chosen. */
+typedef struct { ID3D11Texture2D *t; ID3D11RenderTargetView *r; ID3D11ShaderResourceView *v; } Pic;
+static int taa, velk = 1;                                 /* on; the motion is this many times coarser than the picture (each way) */
+static Pic hist[2], vel, velo, ecn;                       /* the history (two in turn), this picture's motion and the last one's, the game's picture as it comes out */
+static ID3D11Texture2D *velz; static ID3D11DepthStencilView *velz_d; static ID3D11ShaderResourceView *velz_v;
+static ID3D11VertexShader *vs_move; static ID3D11PixelShader *ps_move, *ps_movt, *ps_taa;
+static ID3D11InputLayout *layout_mv; static ID3D11Buffer *mb; static size_t mb_n; static int mb_open;
+static int moving, scene_done, hist_i, hist_ok;
+static float jit[2], jit0[2];                             /* this picture's shift and the last one's, in the Wii's pixels */
 static int wrong(HRESULT h) { if (FAILED(h)) { lost = 1; return 1; } return 0; }
 #define RES(x) ((ID3D11Resource *)(x))
 
@@ -4919,6 +4942,36 @@ static ID3D11VertexShader *vs_from(pD3DCompile comp, const char *src, const char
     ID3D10Blob_Release(b);
     return p;
 }
+static int taa_setup(pD3DCompile comp)                    /* 0: this card or its driver can't: SMAA then */
+{
+    char note[600];
+    velk = S >= 3 || getenv("TFU2_HALFMV") ? 2 : 1;
+    const int W = EW * S, H = EH * S, w = W / velk, h = H / velk;
+    ID3DBlob *b = build(comp, hlsl_move, "vs", "vs_5_0", note, sizeof note);
+    if (!b) return 0;
+    D3D11_INPUT_ELEMENT_DESC ie[12] = {{"P", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0}, {"C", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16}, {"C", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32}};
+    for (int i = 0; i < 8; i++) { D3D11_INPUT_ELEMENT_DESC e = {"T", (UINT)i, DXGI_FORMAT_R32G32B32_FLOAT, 0, 48 + 12 * (UINT)i}; ie[3 + i] = e; }
+    { D3D11_INPUT_ELEMENT_DESC e = {"Q", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0}; ie[11] = e; }   /* (the point's last place: a list of its own) */
+    const int ok = !FAILED(ID3D11Device_CreateVertexShader(D, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &vs_move)) &&
+                   !FAILED(ID3D11Device_CreateInputLayout(D, ie, 12, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), &layout_mv));
+    ID3D10Blob_Release(b);
+    if (!ok || !(ps_move = ps_from(comp, hlsl_move, "pm")) || !(ps_movt = ps_from(comp, hlsl_move, "ps")) || !(ps_taa = ps_from(comp, hlsl_taa, "ps"))) return 0;
+    D3D11_TEXTURE2D_DESC d;
+    memset(&d, 0, sizeof d);
+    d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT;
+    d.Format = DXGI_FORMAT_R24G8_TYPELESS; d.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+    D3D11_DEPTH_STENCIL_VIEW_DESC zd;
+    memset(&zd, 0, sizeof zd);
+    zd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; zd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    D3D11_SHADER_RESOURCE_VIEW_DESC zv;
+    memset(&zv, 0, sizeof zv);
+    zv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; zv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; zv.Texture2D.MipLevels = 1;
+    if (FAILED(ID3D11Device_CreateTexture2D(D, &d, NULL, &velz)) || FAILED(ID3D11Device_CreateDepthStencilView(D, RES(velz), &zd, &velz_d)) ||
+        FAILED(ID3D11Device_CreateShaderResourceView(D, RES(velz), &zv, &velz_v))) return 0;
+    for (int i = 0; i < 2; i++) if (!rt_view(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, &hist[i].t, &hist[i].r, &hist[i].v)) return 0;
+    return rt_view(w, h, DXGI_FORMAT_R32G32_FLOAT, &vel.t, &vel.r, &vel.v) && rt_view(w, h, DXGI_FORMAT_R32G32_FLOAT, &velo.t, &velo.r, &velo.v) &&
+           rt_view(W, H, DXGI_FORMAT_B8G8R8A8_UNORM, &ecn.t, &ecn.r, &ecn.v);
+}
 static void aa_setup(pD3DCompile comp)                    /* what the launcher's Anti-Aliasing asks for, as far as the card can */
 {
     const int W = EW * S, H = EH * S;
@@ -4929,6 +4982,7 @@ static void aa_setup(pD3DCompile comp)                    /* what the launcher's
     if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lin))) return;
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
     if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_pt))) return;
+    if (gpu_aa == 6) { if (taa_setup(comp)) { taa = 1; return; } gpu_aa = 2; }   /* (SMAA is the nearest it has) */
     if (gpu_aa >= 3) {                                    /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
         int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
         for (; want > 1; want >>= 1) {
@@ -4981,7 +5035,6 @@ int gpu_start(int scale, char *note, size_t n)
     if (gpu_api == 1) {                                   /* Vulkan when asked for; if it can't, Direct3D 11 as before, and the note says why */
         if (vkr_start(scale, why, sizeof why)) { snprintf(note, n, "%s", why); return gpu_vk = 1; }
     }
-    if (gpu_aa == 6) gpu_aa = 2;                          /* (TAA is Vulkan's: SMAA is the nearest here) */
     if (!d3d_start(scale, note, n)) return 0;
     if (why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (Direct3D 11 instead of Vulkan: %s)", why); }
     return 1;
@@ -5067,7 +5120,7 @@ static int d3d_start(int scale, char *note, size_t n)
     ID3D11DeviceContext_ClearDepthStencilView(X, ez_d, D3D11_CLEAR_DEPTH, 0, 0);
     aa_setup(comp);
     if (MS > 1) snprintf(note, n, "%ls, MSAA %dx", bd.Description, MS);
-    else snprintf(note, n, "%ls%s", bd.Description, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
+    else snprintf(note, n, "%ls%s", bd.Description, taa ? ", TAA" : post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
     return 1;
 }
 static ID3D11BlendState *blend_of(int b)                  /* 1 on, 2 subtract, 4 colour, 8 alpha, 16 has see-through, 32 fixed alpha, 64.. source factor, 512.. target factor */
@@ -5287,12 +5340,199 @@ static ID3D11ShaderResourceView *post_run(void)           /* FXAA / SMAA over th
     post_pass(vs_sn, ps_sn, aa_r, 0, f, 3);
     return aa_v;
 }
+/* ---- temporal anti-aliasing ----
+   The same as recomp_vk.c's, where it is explained: every picture is drawn a fraction of a pixel aside (jit); what covers
+   it for good is drawn once more into a picture of its own that says how far everything moved; and the picture is mixed
+   into what the ones before added up to, taken from where each pixel was then. All of it only with taa. */
+typedef struct { GpuDraw d; ID3D11ShaderResourceView *v[8]; ID3D11SamplerState *s[8]; int cull, depth, test; int32_t box[4]; } Setup;   /* a set-up to be drawn with again */
+typedef struct { int setup, first, n; uint32_t z; int32_t box[4]; } Again;   /* setup -1: a clear */
+static Setup *setups; static int nsetups, csetups;
+static Again *again; static int nagain, cagain;
+static int mv_take, mv_solid, mv_reset, solid_yet;        /* the set-up in use: wanted, 3D with depth, a clear in disguise */
+/* the card's clock at four places of a picture (only for the report) */
+static struct { ID3D11Query *dis, *t[4]; int marks; } tq[6]; static int tq_i, tq_off;
+static double tq_ms[3]; static unsigned long long tq_n;
+static void mark(int k)
+{
+    if (!taa || tq_off) return;
+    if (!k) {
+        if (!tq[tq_i].dis) {
+            D3D11_QUERY_DESC q = {D3D11_QUERY_TIMESTAMP_DISJOINT, 0}, c = {D3D11_QUERY_TIMESTAMP, 0};
+            if (FAILED(ID3D11Device_CreateQuery(D, &q, &tq[tq_i].dis))) { tq[tq_i].dis = NULL; tq_off = 1; return; }
+            for (int i = 0; i < 4; i++) if (FAILED(ID3D11Device_CreateQuery(D, &c, &tq[tq_i].t[i]))) { tq_off = 1; return; }
+        } else if (tq[tq_i].marks == 15) {                /* what it said six pictures ago; not there yet: left out, nobody waits for it */
+            D3D11_QUERY_DATA_TIMESTAMP_DISJOINT q; UINT64 t[4]; int ok = 1;
+            #define GOT(a_, p_) (ID3D11DeviceContext_GetData(X, (ID3D11Asynchronous *)(a_), p_, sizeof *(p_), D3D11_ASYNC_GETDATA_DONOTFLUSH) == S_OK)
+            ok = GOT(tq[tq_i].dis, &q) && !q.Disjoint && q.Frequency;
+            for (int i = 0; i < 4 && ok; i++) ok = GOT(tq[tq_i].t[i], &t[i]);
+            #undef GOT
+            if (ok) { for (int i = 0; i < 3; i++) if (t[i + 1] > t[i]) tq_ms[i] += (double)(t[i + 1] - t[i]) * 1e3 / (double)q.Frequency; tq_n++; }
+        }
+        tq[tq_i].marks = 0;
+        ID3D11DeviceContext_Begin(X, (ID3D11Asynchronous *)tq[tq_i].dis);
+    }
+    if (!tq[tq_i].dis || (k && !(tq[tq_i].marks & 1))) return;
+    ID3D11DeviceContext_End(X, (ID3D11Asynchronous *)tq[tq_i].t[k]); tq[tq_i].marks |= 1 << k;
+}
+static void mark_end(void)                                /* (the picture is on its way) */
+{
+    if (!taa || tq_off || !(tq[tq_i].marks & 1)) return;
+    ID3D11DeviceContext_End(X, (ID3D11Asynchronous *)tq[tq_i].dis);
+    tq_i = (tq_i + 1) % 6;
+}
+void gpu_times(char *t, size_t n)
+{
+    t[0] = 0;
+    if (gpu_vk) { vkr_times(t, n); return; }
+    if (tq_n) snprintf(t, n, "  Direct3D 11 with TAA, a picture with 3D in it (%llu of them), ms on the card: drawing up to the end of the 3D %.2f, motion %.2f, TAA %.2f\n",
+                       tq_n, tq_ms[0] / (double)tq_n, tq_ms[1] / (double)tq_n, tq_ms[2] / (double)tq_n);
+}
+static void taa_begin(void)
+{
+    static const float at[8][2] = {{0, -.16667f}, {-.25f, .16667f}, {.25f, -.38889f}, {-.375f, -.05556f}, {.125f, .27778f}, {-.125f, -.27778f}, {.375f, .05556f}, {-.4375f, .38889f}};
+    moving = scene_done = solid_yet = mv_take = 0; nagain = nsetups = 0;
+    jit[0] = at[turn & 7][0] / (float)S; jit[1] = at[turn & 7][1] / (float)S;
+}
+static void motion_state(const GpuDraw *d, ID3D11ShaderResourceView **v, ID3D11SamplerState **s, int depth, const int *box)
+{
+    const int persp = d->ind[3] & 4, zon = depth & 1, fn = depth >> 1 & 7, wr = zon && (depth & 16), l = d->m0[1], a0 = d->m0[2], a1 = d->m0[3];
+    mv_solid = persp && wr;
+    mv_reset = !persp && wr && fn == 7;                   /* a flat picture over everything, at a set depth: the game's way to clear */
+    mv_take = wr || (persp && !solid_yet && (!zon || fn == 7));
+    if (!mv_take) return;
+    if (nsetups == csetups) { Setup *p = realloc(setups, (size_t)(csetups + 256) * sizeof *p); if (!p) { mv_take = 0; return; } setups = p; csetups += 256; }
+    Setup *u = &setups[nsetups++];
+    u->d = *d; u->cull = d->ind[3] & 3; u->depth = depth;
+    u->test = !((a0 == 7 && a1 == 7 && l != 2) || (l == 1 && (a0 == 7 || a1 == 7)));   /* (pixels can be left out by their alpha) */
+    memcpy(u->box, box, sizeof u->box);
+    if (u->test) for (int i = 0; i < 8; i++) { u->v[i] = v[i]; u->s[i] = s[i]; if (v[i]) ID3D11ShaderResourceView_AddRef(v[i]); }   /* (held until it was drawn with) */
+}
+static Again *again_new(void)
+{
+    if (nagain == cagain) { Again *a = realloc(again, (size_t)(cagain + 1024) * sizeof *a); if (!a) return NULL; again = a; cagain += 1024; }
+    return &again[nagain++];
+}
+static void motion_draw(int first, int n)
+{
+    if (!mv_take) return;
+    if (mv_solid) solid_yet = 1; else if (mv_reset) solid_yet = 0;
+    Again *a = nagain ? &again[nagain - 1] : NULL;
+    if (a && a->setup == nsetups - 1 && a->first + a->n == first) { a->n += n; return; }
+    if (!(a = again_new())) return;
+    a->setup = nsetups - 1; a->first = first; a->n = n;
+}
+static void motion_drop(void)                             /* the pictures held for it */
+{
+    for (int i = 0; i < nsetups; i++) if (setups[i].test) for (int k = 0; k < 8; k++) if (setups[i].v[k]) ID3D11ShaderResourceView_Release(setups[i].v[k]);
+    nsetups = nagain = 0;
+}
+static void motion_pass(void)
+{
+    const float far_[4] = {10000.f, 10000.f, 0, 0};       /* (all of it unknown, and farthest) */
+    ID3D11ShaderResourceView *none[8] = {NULL};
+    const Pic t = vel; vel = velo; velo = t;
+    scene_done = 1;
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
+    ID3D11DeviceContext_ClearRenderTargetView(X, vel.r, far_);
+    ID3D11DeviceContext_ClearDepthStencilView(X, velz_d, D3D11_CLEAR_DEPTH, 1.f, 0);
+    ID3D11DeviceContext_OMSetRenderTargets(X, 1, &vel.r, velz_d);
+    ID3D11DeviceContext_OMSetBlendState(X, mask_of(15), NULL, 0xFFFFFFFFu);
+    view(EW * S / velk, EH * S / velk);
+    quad_on = 1;
+    int ready = 0, had = -1;
+    for (int i = 0; i < nagain; i++) {
+        const Again *a = &again[i];
+        if (a->setup < 0) {
+            float *c = (float *)&rest[12];
+            memset(rest, 0, sizeof rest);
+            rest[8] = -1; rest[4] = (int32_t)a->z; c[0] = c[1] = 10000.f;
+            to_quad(ps_fill, 1);
+            const D3D11_RECT r = {a->box[0] / velk, a->box[1] / velk, (a->box[2] + velk - 1) / velk, (a->box[3] + velk - 1) / velk};
+            ID3D11DeviceContext_RSSetScissorRects(X, 1, &r);
+            ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(1 | 7 << 1 | 16), 0);
+            ID3D11DeviceContext_Draw(X, 3, 0);
+            ready = 0; had = -1;
+            continue;
+        }
+        if (!ready) {
+            ID3D11Buffer *b[2] = {vb, mb}; const UINT stride[2] = {VERT, 16}, off[2] = {0, 0};
+            ID3D11DeviceContext_IASetInputLayout(X, layout_mv);
+            ID3D11DeviceContext_IASetPrimitiveTopology(X, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            ID3D11DeviceContext_IASetVertexBuffers(X, 0, 2, b, stride, off);
+            ID3D11DeviceContext_IASetIndexBuffer(X, ib, DXGI_FORMAT_R32_UINT, 0);
+            ID3D11DeviceContext_VSSetShader(X, vs_move, NULL, 0);
+            ID3D11DeviceContext_VSSetConstantBuffers(X, 0, 1, &cb_draw);
+            ID3D11DeviceContext_PSSetConstantBuffers(X, 0, 1, &cb_draw);
+            ready = 1;
+        }
+        const Setup *u = &setups[a->setup];
+        if (a->setup != had) {
+            const Setup *w = had < 0 ? NULL : &setups[had];
+            fill(cb_draw, &u->d, sizeof u->d);
+            if (!w || w->test != u->test) ID3D11DeviceContext_PSSetShader(X, u->test ? ps_movt : ps_move, NULL, 0);
+            if (u->test) { ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, u->v); ID3D11DeviceContext_PSSetSamplers(X, 0, 8, u->s); }
+            if (!w || w->cull != u->cull) ID3D11DeviceContext_RSSetState(X, u->cull == 1 ? rast_cull[0] : u->cull == 2 ? rast_cull[1] : rast_box);
+            if (!w || w->depth != u->depth) ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(u->depth), 0);
+            const D3D11_RECT r = {u->box[0] * S / velk, u->box[1] * S / velk, ((u->box[2] + 1) * S + velk - 1) / velk, ((u->box[3] + 1) * S + velk - 1) / velk};
+            ID3D11DeviceContext_RSSetScissorRects(X, 1, &r);
+            had = a->setup;
+        }
+        ID3D11DeviceContext_DrawIndexed(X, (UINT)a->n * 3, (UINT)a->first * 3, 0);
+    }
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
+    motion_drop();
+    quad_on = 1;
+}
+float *gpu_motion(int nv)
+{
+    if (gpu_vk) return vkr_motion(nv);
+    if (!taa || lost) return NULL;
+    const size_t a = (size_t)(nv < 1 ? 1 : nv) * 16;
+    D3D11_MAPPED_SUBRESOURCE m;
+    if (a > mb_n) {
+        if (mb) ID3D11Buffer_Release(mb);
+        mb = NULL; mb_n = a + a / 2;
+        if (mb_n < (1u << 20)) mb_n = 1u << 20;
+        if (!make_buf(mb_n, D3D11_BIND_VERTEX_BUFFER, &mb)) return NULL;
+    }
+    if (wrong(ID3D11DeviceContext_Map(X, RES(mb), 0, D3D11_MAP_WRITE_DISCARD, 0, &m))) return NULL;
+    moving = mb_open = 1;
+    return m.pData;
+}
+void gpu_scene_end(void)
+{
+    if (gpu_vk) { vkr_scene_end(); return; }
+    if (!taa || !moving || lost || scene_done) return;
+    mark(1);
+    motion_pass(); mark(2);
+    const int start = !hist_ok || gpu_cut;
+    ID3D11ShaderResourceView *in[5] = {ec_v, vel.v, velz_v, start ? NULL : hist[hist_i].v, start ? NULL : velo.v}, *none[8] = {NULL};
+    ID3D11RenderTargetView *to[2] = {hist[hist_i ^ 1].r, ecn.r}, *no[2] = {NULL, NULL};
+    memset(rest, 0, sizeof rest);
+    float *c = (float *)&rest[12];
+    c[0] = jit[0]; c[1] = jit[1]; c[2] = (float)S; c[3] = (float)(start + (velk == 2 ? 2 : 0));
+    memcpy(rest, jit0, sizeof jit0); memcpy(jit0, jit, sizeof jit);
+    to_quad(ps_taa, 0);
+    ID3D11DeviceContext_OMSetRenderTargets(X, 2, to, NULL);
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 5, in);
+    ID3D11DeviceContext_PSSetSamplers(X, 0, 1, &sm_lin);
+    ID3D11DeviceContext_OMSetBlendState(X, mask_of(15), NULL, 0xFFFFFFFFu);
+    ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(0), 0);
+    view(EW * S, EH * S);
+    ID3D11DeviceContext_Draw(X, 3, 0);
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
+    ID3D11DeviceContext_OMSetRenderTargets(X, 2, no, NULL);
+    const Pic t = {ec, ec_r, ec_v};                       /* what came out is the game's picture from here on */
+    ec = ecn.t; ec_r = ecn.r; ec_v = ecn.v; ecn = t;
+    hist_i ^= 1; hist_ok = 1; mark(3);
+}
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index)
 {
     if (gpu_vk) return vkr_begin(nv, ntri, verts, index);
     D3D11_MAPPED_SUBRESOURCE m;
     size_t a = (size_t)(nv < 1 ? 1 : nv) * VERT, b = (size_t)(ntri < 1 ? 1 : ntri) * 12;
     turn++;
+    if (taa) { motion_drop(); taa_begin(); mark(0); }
     if (a > vb_n) {
         if (vb) ID3D11Buffer_Release(vb);
         vb = NULL; vb_n = a + a / 2;
@@ -5316,6 +5556,7 @@ void gpu_ready(void)
     if (gpu_vk) { vkr_ready(); return; }
     ID3D11DeviceContext_Unmap(X, RES(vb), 0);
     ID3D11DeviceContext_Unmap(X, RES(ib), 0);
+    if (mb_open) { ID3D11DeviceContext_Unmap(X, RES(mb), 0); mb_open = 0; }
     quad_on = 1;
     to_draw();
 }
@@ -5333,6 +5574,10 @@ void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
         if (!want) want = ps_one && d->m0[0] == 1 && !d->ind[0] ? ps_one : ps_draw;
         if (want != now || quad_was) { ID3D11DeviceContext_PSSetShader(X, want, NULL, 0); now = want; quad_was = 0; }
     }
+    if (moving && !scene_done && (d->ind[3] & 4) && (d->vp0[0] >= 250 || d->vp0[0] <= -250)) {   /* (TAA) 3D of the whole view: a fraction of a pixel aside */
+        static GpuDraw off_d;
+        off_d = *d; off_d.vp0[2] += jit[0]; off_d.vp0[3] += jit[1]; d = &off_d;
+    }
     fill(cb_draw, d, sizeof *d);
     ID3D11ShaderResourceView *v[8];
     ID3D11SamplerState *s[8];
@@ -5343,8 +5588,14 @@ void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
     ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(depth), 0);
     D3D11_RECT r = {box[0] * S, box[1] * S, (box[2] + 1) * S, (box[3] + 1) * S};
     ID3D11DeviceContext_RSSetScissorRects(X, 1, &r);
+    if (moving && !scene_done) motion_state(d, v, s, depth, box); else mv_take = 0;
 }
-void gpu_draw(int first_tri, int n) { if (gpu_vk) vkr_draw(first_tri, n); else ID3D11DeviceContext_DrawIndexed(X, (UINT)n * 3, (UINT)first_tri * 3, 0); }
+void gpu_draw(int first_tri, int n)
+{
+    if (gpu_vk) { vkr_draw(first_tri, n); return; }
+    ID3D11DeviceContext_DrawIndexed(X, (UINT)n * 3, (UINT)first_tri * 3, 0);
+    if (moving && !scene_done) motion_draw(first_tri, n);
+}
 void gpu_clear(int x0, int y0, int w, int h, uint32_t colour, uint32_t keep, int depth_too, uint32_t z)
 {
     if (gpu_vk) { vkr_clear(x0, y0, w, h, colour, keep, depth_too, z); return; }
@@ -5359,6 +5610,11 @@ void gpu_clear(int x0, int y0, int w, int h, uint32_t colour, uint32_t keep, int
     ID3D11DeviceContext_OMSetBlendState(X, mask_of((keep & 0xFFFFFFu ? 0 : 7) | (keep >> 24 ? 0 : 8)), NULL, 0xFFFFFFFFu);
     ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(depth_too ? 1 | 7 << 1 | 16 : 0), 0);
     ID3D11DeviceContext_Draw(X, 3, 0);
+    if (moving && !scene_done && depth_too) {
+        Again *a = again_new();
+        if (a) { a->setup = -1; a->n = 0; a->z = z & 0xFFFFFFu; a->box[0] = x0 * S; a->box[1] = y0 * S; a->box[2] = (x0 + w) * S; a->box[3] = (y0 + h) * S; }
+        if (w >= EW * 3 / 4 && h >= EH * 3 / 4) solid_yet = 0;
+    }
 }
 void *gpu_copied(uint32_t at, int *W, int *H, int *fmt)
 {
@@ -5470,6 +5726,7 @@ int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
         if (wrong(ID3D11Device_CreateSamplerState(D, &d, &soft))) return 0;
     }
     ms_resolve();
+    if (taa && !scene_done) hist_ok = 0;                  /* (a picture without 3D: what comes after it starts anew) */
     ID3D11ShaderResourceView *src = post_run();
     ID3D11ShaderResourceView *none[8] = {NULL};
     ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
@@ -5491,6 +5748,7 @@ int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
         ID3D11DeviceContext_Draw(X, 3, 0);
         ID3D11DeviceContext_CopyResource(X, RES(outs[i].back[cur]), RES(outs[i].t));
     }
+    mark_end();
     ID3D11DeviceContext_Flush(X);
     /* The picture comes back one frame late: the card's copy of THIS picture is left to finish while the game goes on, and the
        one from the frame before (long finished) is read now. Waiting for each picture had the card and the processor take
@@ -8193,14 +8451,14 @@ static void gx_rec_state(void)
     gx_job(1, f->nst++);
 }
 /* ---- motion: where was each point in the last picture? ----
-   (Only with Vulkan, and only when something wants it: gx_moving.) The points of a picture are worked out by the processor,
+   (Only when something wants it: gx_moving.) The points of a picture are worked out by the processor,
    so the places of the last picture are simply kept - what has to be found is which point is which. While recording, each
    3D draw leaves a note: a key (its kind, size, layout and a few of its bytes - the point lists of a mesh are the same in
    every picture, only the matrices and the places they point to change) and which of the picture's points are its own. When
    the picture is drawn, each draw looks for the one with the same key in the picture drawn before (gx_moves), and its
    points are the same in the same order. That holds for the camera, scenery, things and bodies alike. */
 typedef struct GxMove { uint64_t key; int v0, n; float vp[4]; uint16_t pts; uint8_t type; uint32_t vcd, tex; } GxMove;
-static int gx_moving;                                     /* 1: wanted (Vulkan draws and gpu_show_motion) */
+static int gx_moving;                                     /* 1: wanted (TAA, or gpu_show_motion with Vulkan) */
 static unsigned long long mvs_pics, mvs_draws, mvs_found, mvs_pts, mvs_pts_found, mvs_count, mvs_more, mvs_us;   /* (for the report) */
 static double mvs_far;                                    /* the points' way added up, Wii pixels */
 typedef struct { uint64_t key; uint32_t vcd, tex, n; int pts, type, why; } MvMiss;   /* why: 1 no such draw before, 2 its points differ in number, 3 fewer of them before */
@@ -8939,8 +9197,8 @@ static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone
     for (int b = 0, left = f->nv; left > 0; b++, left -= GX_VB)
         memcpy((uint8_t *)v + (size_t)b * GX_VB * sizeof(GxVert), f->vb[b], (size_t)(left < GX_VB ? left : GX_VB) * sizeof(GxVert));
     for (int i = 0; i < f->ntri; i++) for (int j = 0; j < 3; j++) *ix++ = (uint32_t)(f->tri[i][j]->kept - 1);
-    gx_moving = gpu_vk && (gpu_show_motion || gpu_aa == 6);   /* (from the next recorded picture on) */
-    if (gx_moving) { float *mv = vkr_motion(f->nv); if (mv) gx_moves(f, mv); }
+    gx_moving = (gpu_vk && gpu_show_motion) || gpu_aa == 6;   /* (from the next recorded picture on) */
+    if (gx_moving) { float *mv = gpu_motion(f->nv); if (mv) gx_moves(f, mv); }
     gpu_ready();
     const GxState *st = NULL;
     int fresh = 1, last3d = -1;
@@ -8949,7 +9207,7 @@ static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone
         for (int j = 0; j < f->nj; j++) if (f->job[j].kind == 1) q = &f->st[f->job[j].idx]; else if (f->job[j].kind == 2 && q && q->persp && fabsf(q->wd) >= 250) last3d = j;
     }
     for (int j = 0; j < f->nj; j++) {
-        if (last3d >= 0 && j > last3d) { vkr_scene_end(); last3d = -1; fresh = 1; }
+        if (last3d >= 0 && j > last3d) { gpu_scene_end(); last3d = -1; fresh = 1; }
         const GxJob *jb = &f->job[j];
         switch (jb->kind) {
         case 1: st = &f->st[jb->idx]; fresh = 1; break;
@@ -8966,7 +9224,7 @@ static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone
         case 5: gpu_do_copy(&f->cp[jb->idx]); fresh = 1; break;
         }
     }
-    if (last3d >= 0) vkr_scene_end();
+    if (last3d >= 0) gpu_scene_end();
     return 1;
 }
 static void gpu_frame(const GxFrame *f)                   /* one whole picture, into gx_shown and the window's buffer */
@@ -21387,7 +21645,7 @@ static void rt_stop(const char *fmt, ...)
     out("Graphics card: %s%s\n", gpu_note, gpu_have ? gpu_want ? " (it draws the game)" : " (ready, but switched off with F8)" : "");
     if (gpu_pics) out("  %llu pictures at %d x %d, %.1f ms each to hand them over + %.1f ms until they were back; %llu textures made, %llu MB on the card; copies used in an odd way: %llu not known, %llu other size, %llu other format, %llu with colour table, %llu without room\n",
                       gpu_pics, EFB_W * gpu_fine, EFB_H * gpu_fine, (double)gpu_us / 1000.0 / (double)gpu_pics, (double)gpu_wait_us / 1000.0 / (double)gpu_pics, gpu_made, gpu_bytes >> 20, gpu_odd[0], gpu_odd[1], gpu_odd[2], gpu_odd[3], gpu_odd[4]);
-    if (gpu_vk) { char t[900]; vkr_times(t, sizeof t); out("%s", t); }
+    if (gpu_have) { char t[900]; gpu_times(t, sizeof t); out("%s", t); }
     if (mvs_pics) {
         out("  Motion: %llu pictures; of %.1f draws in 3D each %.2f %% were found in the picture before (%.2f %% of their points); %.2f ms a picture to find them; a draw's first point moved %.2f Wii pixels on average\n",
             mvs_pics, (double)mvs_draws / (double)mvs_pics, 100.0 * (double)mvs_found / (double)(mvs_draws ? mvs_draws : 1), 100.0 * (double)mvs_pts_found / (double)(mvs_pts ? mvs_pts : 1),
