@@ -2619,10 +2619,18 @@ int gpu_suits(unsigned vendor, unsigned flags, unsigned long long own_mem, int c
 extern int gpu_soft;                                      /* 1: Windows' own software renderer instead of a card (for tests) */
 extern int gpu_api;                                       /* the launcher's Renderer: 1 Vulkan (see recomp_vk.c), 0 Direct3D 11 */
 extern int gpu_vk;                                        /* 1: it is Vulkan that draws */
+void vkr_scene_end(void);                                 /* the last of the picture's 3D is drawn: flat things (the HUD) follow */
+extern int vkr_place;                                     /* before gpu_show, 0..2: the window's picture may stay where the card put it, one spot for each number; -1: copy it */
+extern uint32_t *vkr_lent;                                /* after gpu_show: there it is, good until the same number is used again (NULL: it was copied) */
+void vkr_times(char *t, size_t n);                        /* for the report: where the card's time goes */
+extern int gpu_cut;                                       /* 1: this picture has little to do with the last one (a new shot) */
+extern int gpu_show_motion;                               /* 1: Vulkan shows how far everything moved since the last picture */
+float *vkr_motion(int nv);                                /* after gpu_begin: room for each point's place in the last picture (4 numbers: x, y in the
+                                                             Wii's pixels times w; 1 if known, else 0; w) */
 extern char gpu_vk_file[1100];                            /* where native_vulkan.bin is */
 int vkr_check(char *note, size_t n);                      /* 1: this PC's card can draw the game through Vulkan (gpu_chip says which card) */
 extern int gpu_aa, gpu_aniso;
-                                                                                      /* the launcher's Anti-Aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x) and
+                                                                                      /* the launcher's Anti-Aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x, 6 TAA: Vulkan only) and
                                                              Anisotropic filtering (4, 8, 16); native_graphics.txt, read before gpu_start */
 int gpu_start(int scale, char *note, size_t n);           /* 1: the card is ready; note: its name, or why not */
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index);   /* places for this picture's points and triangles */
@@ -2646,15 +2654,58 @@ extern unsigned long long gpu_made, gpu_bytes;
 # draws. (name, where it starts)
 VK_LIST = [("vs_draw", "vs"), ("ps_draw", "ps"), ("ps_one", "ps"), ("ps_spec", "ps"), ("vs_quad", "vq"), ("ps_fill", "pc"),
            ("ps_copy", "pk"), ("ps_show", "pw"), ("ps_zres", "pz"), ("ps_fxaa", "pf"), ("vs_se", "ve"), ("ps_se", "pe"),
-           ("vs_sb", "vb"), ("ps_sb", "pb"), ("vs_sn", "vn"), ("ps_sn", "pn")]
-VK_MADE = 2                                               # (one more whenever vk_make itself makes something else)
+           ("vs_sb", "vb"), ("ps_sb", "pb"), ("vs_sn", "vn"), ("ps_sn", "pn"), ("vs_move", "vs"), ("ps_move", "pm"), ("ps_movt", "ps"),
+           ("ps_see", "ps"), ("ps_taa", "ps")]
+VK_MADE = 5                                               # (one more whenever vk_make itself makes something else)
+
+
+MOVE_HLSL = """float2 moved(VO i) { if (i.m0.z < 0.999 || i.m0.w <= 1e-5 || i.m1.z <= 1e-5) return float2(10000, 10000);
+ return clamp(i.m1.xy / i.m1.z - i.m0.xy / i.m0.w, -9000, 9000); }
+float2 pm(VO i) : SV_Target { return moved(i); }
+"""
+SEE_HLSL = """Texture2D A:register(t0); Texture2D<float2> V:register(t1);
+struct Q { float4 p:SV_Position; float4 c:C0; };
+float4 ps(Q i) : SV_Target { int3 q = int3(int2(i.p.xy), 0); float3 c = A.Load(q).rgb; float g = dot(c, float3(0.299, 0.587, 0.114)); float2 v = V.Load(int3(q.xy / max(int(i.c.z), 1), 0));
+ if (v.x > 9500) return float4(g * 0.5 + 0.25, g * 0.25, g * 0.5 + 0.2, 1); v -= i.c.xy; float s = length(v); float m = saturate(log2(1 + s * 16) / 7); if (s < 0.004) m = 0;
+ float a = atan2(v.y, v.x) / 6.2831853 + 0.5; float3 h = saturate(abs(frac(a + float3(0, 2.0 / 3, 1.0 / 3)) * 6 - 3) - 1);
+ return float4(lerp((g * 0.6 + 0.1).xxx, h * (0.55 + g * 0.45), m), 1); }
+"""
+
+TAA_HLSL = """Texture2D A:register(t0); Texture2D<float2> V:register(t1); Texture2D<float> Z:register(t2); Texture2D H:register(t3); Texture2D<float2> W:register(t4); SamplerState L:register(s0);
+struct Q { float4 p:SV_Position; float4 c:C0; };
+float3 yc(float3 c) { return float3(dot(c, float3(0.25, 0.5, 0.25)), dot(c, float3(0.5, 0, -0.5)), dot(c, float3(-0.25, 0.5, -0.25))); }
+float3 rgb(float3 c) { float t = c.x - c.z; return float3(t + c.y, c.x + c.z, t - c.y); }
+float4 old(float2 p, float2 sz) { float2 c = floor(p - 0.5) + 0.5, f = p - c;
+ float2 w0 = f * (-0.5 + f * (1 - 0.5 * f)), w1 = 1 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f), w = w1 + w2;
+ float2 a = (c - 1) / sz, b = (c + w2 / w) / sz, d = (c + 2) / sz;
+ float4 m = H.SampleLevel(L, b, 0), r = float4(m.rgb, 1) * (w.x * w.y) + float4(H.SampleLevel(L, float2(b.x, a.y), 0).rgb, 1) * (w.x * w0.y) + float4(H.SampleLevel(L, float2(a.x, b.y), 0).rgb, 1) * (w0.x * w.y)
+  + float4(H.SampleLevel(L, float2(d.x, b.y), 0).rgb, 1) * (w3.x * w.y) + float4(H.SampleLevel(L, float2(b.x, d.y), 0).rgb, 1) * (w.x * w3.y);
+ return float4(max(r.rgb / r.a, 0), m.a); }
+cbuffer K : register(b1) { int4 k0, k1, k2; float4 k3; };
+struct T { float4 h:SV_Target0; float4 c:SV_Target1; }; T give(float3 c, float n, float a) { T o; o.h = float4(c, n); o.c = float4(c, a); return o; }
+T ps(Q i) { int2 q = int2(i.p.xy); float2 sz = float2(640, 528) * i.c.z; float near = 2; float4 mine = A.Load(int3(q, 0));
+ int k = i.c.w > 1.5 ? 2 : 1, start = int(i.c.w) & 1; int2 zq = q / k, at = zq, zm = int2(sz) / k - 1;
+ float3 now = 0, m1 = 0, m2 = 0, lo = 1e9, hi = -1e9;
+ [unroll] for (int y = -1; y <= 1; y++) [unroll] for (int x = -1; x <= 1; x++) { int2 o = clamp(q + int2(x, y), 0, int2(sz) - 1); float3 c = yc(A.Load(int3(o, 0)).rgb);
+  if (abs(x) == abs(y)) { int2 u = clamp(k == 2 ? (q + int2(x, y)) >> 1 : zq + int2(x, y), 0, zm); float z = Z.Load(int3(u, 0)); if (z < near) { near = z; at = u; } } if (x == 0 && y == 0) now = c;
+  m1 += c; m2 += c * c; lo = min(lo, c); hi = max(hi, c); }
+ float2 v = V.Load(int3(at, 0)); if (v.x > 9500 || start) return give(mine.rgb, 1, mine.a);
+ v = (v - i.c.xy) * i.c.z; v = abs(v) < 0.002 ? 0 : v; float2 p = i.p.xy - v; if (any(p < 0) || any(p > sz)) return give(mine.rgb, 1, mine.a);
+ float go = saturate(length(v) / 12); m1 /= 9; float3 dv = sqrt(max(m2 / 9 - m1 * m1, 0)) * lerp(2, 1, go); lo = max(lo, m1 - dv); hi = min(hi, m1 + dv); hi = max(hi, lo);
+ float far = 1e9; int2 wq = int2(p);
+ [unroll] for (int j = 0; j < 5; j++) { int2 o = j == 4 ? int2(0, 0) : int2(j & 1, j >> 1) * 2 - 1; float2 v0 = W.Load(int3(clamp(k == 2 ? (wq + o) >> 1 : wq + o, 0, zm), 0)); if (v0.x < 9500) { v0 = (v0 - asfloat(k0.xy)) * i.c.z;
+  far = min(far, length(v - v0) - 0.4 * max(length(v), length(v0))); } }
+ float gone = saturate((far - 1) / 2); float4 was = old(p, sz); float3 h = yc(was.rgb), mid = (lo + hi) * 0.5, half_ = (hi - lo) * 0.5 + 0.004, u = abs((h - mid) / half_); float m = max(u.x, max(u.y, u.z)); if (m > 1) h = mid + (h - mid) / m;
+ float n = min(was.a, 32), a = max(1 / (n + 1), lerp(0.06, 0.2, go));
+ a = lerp(lerp(a, 0.8, saturate((m - 1) * 2) * go), 1, gone); return give(max(rgb(lerp(h, now, a)), 0), lerp(n + 1, 1, gone), mine.a); }
+"""
 
 
 def vk_sum():
     """tells whether a native_vulkan.bin was made from these very programs"""
     import zlib
     a, b = GPU_C.index("static const char hlsl_draw[]"), GPU_C.index("typedef struct { uint64_t key; ID3D11")
-    return zlib.crc32((GPU_C[a:b] + SMAA_PACKED["hlsl"] + repr((VK_LIST, VK_MADE))).encode())
+    return zlib.crc32((GPU_C[a:b] + SMAA_PACKED["hlsl"] + MOVE_HLSL + SEE_HLSL + TAA_HLSL + repr((VK_LIST, VK_MADE))).encode())
 
 
 def vk_ready(path):
@@ -2701,7 +2752,22 @@ def vk_programs():
     own = draw.replace("#define SPA(n) spa[n]\n#define LOOPA [unroll]", "#define SPA(n) spaf(n)\n#define LOOPA [unroll]")
     if own == draw:
         raise ValueError("SPEC's part of hlsl_draw has changed: vk_programs must follow")
-    known = {"vs_draw": draw, "ps_draw": draw, "ps_one": "#define ONE 1\n" + draw, "ps_spec": spec + own, "ps_fxaa": fxaa}
+    # motion: the same points, with their place in the last picture beside them; pm: only the motion, ps_movt: where the
+    # whole draw program would leave a pixel out, so does this one
+    def swap(t, *pairs):
+        for a, b in pairs:
+            if t.count(a) != 1:
+                raise ValueError("hlsl_draw has changed: vk_programs must follow (%s)" % a[:40])
+            t = t.replace(a, b)
+        return t
+    move = swap(draw, ("float3 t6:T6; float3 t7:T7; };\nstruct VO", "float3 t6:T6; float3 t7:T7; float4 q:Q; };\nstruct VO"),
+                ("float3 t7:T7; float3 cd:SV_ClipDistance0; };", "float3 t7:T7; float4 m0:M0; float3 m1:M1; float3 cd:SV_ClipDistance0; };"),
+                ("VO vs(VI v) { VO o;", "VO vs(VI v) { VO o; o.m0 = v.q; "),
+                (" o.c0 = v.c0; o.c1 = v.c1;\n", " o.c0 = v.c0; o.c1 = v.c1; o.m1 = float3(sx, sy, w);\n"),
+                ("struct PO { float4 c:SV_Target0; float4 a:SV_Target1; };", MOVE_HLSL),
+                ("PO ps(VO i) {", "float2 ps(VO i) : SV_Target {"),
+                (" PO o2; o2.c = float4(e.rgb, m1.z >= 0 ? m1.z : e.a) / 255.0; o2.a = (e.a / 255.0).xxxx; return o2; }", " return moved(i); }"))
+    known = {"vs_move": move, "ps_move": move, "ps_movt": move, "ps_see": SEE_HLSL, "ps_taa": TAA_HLSL, "vs_draw": draw, "ps_draw": draw, "ps_one": "#define ONE 1\n" + draw, "ps_spec": spec + own, "ps_fxaa": fxaa}
     return [(n, e, known.get(n) or (smaa if n[3:] in ("se", "sb", "sn") else rest)) for n, e in VK_LIST]
 
 
@@ -2809,6 +2875,9 @@ VK_C = r"""/* recomp_vk.c - draws the recorded pictures with the graphics card t
    changed: only what is used below, and enumerations as plain numbers. (64-bit PCs only.) */
 typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32; typedef uint64_t VkDeviceSize; typedef uint64_t VkDeviceAddress; typedef uint32_t VkSampleMask;
 #define VK_NULL_HANDLE NULL
+#define VK_QUERY_RESULT_64_BIT 0x00000001
+#define VK_QUERY_TYPE_TIMESTAMP 2
+#define VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO 11
 #define VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT 0x00000080ULL
 #define VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT 0x00000100ULL
 #define VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT 0x00000200ULL
@@ -2863,6 +2932,8 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_FORMAT_D32_SFLOAT 126
 #define VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT 0x00000200
 #define VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT 0x00000001
+#define VK_FORMAT_R16G16B16A16_SFLOAT 97
+#define VK_FORMAT_R32G32_SFLOAT 103
 #define VK_FORMAT_R32G32B32A32_SFLOAT 109
 #define VK_FORMAT_R32G32B32_SFLOAT 106
 #define VK_FORMAT_R8G8B8A8_UNORM 37
@@ -3221,6 +3292,15 @@ typedef struct VkWriteDescriptorSet { VkStructureType sType; const void* pNext; 
 typedef struct VkCopyDescriptorSet { VkStructureType sType; const void* pNext; VkDescriptorSet srcSet; uint32_t srcBinding; uint32_t srcArrayElement; VkDescriptorSet dstSet; uint32_t dstBinding; uint32_t dstArrayElement; uint32_t descriptorCount; } VkCopyDescriptorSet;
 typedef void (__stdcall *PFN_vkUpdateDescriptorSets)(VkDevice device, uint32_t descriptorWriteCount, const VkWriteDescriptorSet* pDescriptorWrites, uint32_t descriptorCopyCount, const VkCopyDescriptorSet* pDescriptorCopies);
 typedef VkResult (__stdcall *PFN_vkWaitForFences)(VkDevice device, uint32_t fenceCount, const VkFence* pFences, VkBool32 waitAll, uint64_t timeout);
+typedef struct VkQueryPool_T *VkQueryPool;
+typedef void (__stdcall *PFN_vkCmdResetQueryPool)(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount);
+typedef void (__stdcall *PFN_vkCmdWriteTimestamp2)(VkCommandBuffer commandBuffer, VkPipelineStageFlags2 stage, VkQueryPool queryPool, uint32_t query);
+typedef VkFlags VkQueryPoolCreateFlags;
+typedef int32_t VkQueryType;
+typedef struct VkQueryPoolCreateInfo { VkStructureType sType; const void* pNext; VkQueryPoolCreateFlags flags; VkQueryType queryType; uint32_t queryCount; VkQueryPipelineStatisticFlags pipelineStatistics; } VkQueryPoolCreateInfo;
+typedef VkResult (__stdcall *PFN_vkCreateQueryPool)(VkDevice device, const VkQueryPoolCreateInfo* pCreateInfo, const void* pAllocator, VkQueryPool* pQueryPool);
+typedef VkFlags VkQueryResultFlags;
+typedef VkResult (__stdcall *PFN_vkGetQueryPoolResults)(VkDevice device, VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount, size_t dataSize, void* pData, VkDeviceSize stride, VkQueryResultFlags flags);
 typedef struct VkPhysicalDeviceExtendedDynamicState3FeaturesEXT { VkStructureType sType; void* pNext; VkBool32 extendedDynamicState3TessellationDomainOrigin; VkBool32 extendedDynamicState3DepthClampEnable; VkBool32 extendedDynamicState3PolygonMode; VkBool32 extendedDynamicState3RasterizationSamples; VkBool32 extendedDynamicState3SampleMask; VkBool32 extendedDynamicState3AlphaToCoverageEnable; VkBool32 extendedDynamicState3AlphaToOneEnable; VkBool32 extendedDynamicState3LogicOpEnable; VkBool32 extendedDynamicState3ColorBlendEnable; VkBool32 extendedDynamicState3ColorBlendEquation; VkBool32 extendedDynamicState3ColorWriteMask; VkBool32 extendedDynamicState3RasterizationStream; VkBool32 extendedDynamicState3ConservativeRasterizationMode; VkBool32 extendedDynamicState3ExtraPrimitiveOverestimationSize; VkBool32 extendedDynamicState3DepthClipEnable; VkBool32 extendedDynamicState3SampleLocationsEnable; VkBool32 extendedDynamicState3ColorBlendAdvanced; VkBool32 extendedDynamicState3ProvokingVertexMode; VkBool32 extendedDynamicState3LineRasterizationMode; VkBool32 extendedDynamicState3LineStippleEnable; VkBool32 extendedDynamicState3DepthClipNegativeOneToOne; VkBool32 extendedDynamicState3ViewportWScalingEnable; VkBool32 extendedDynamicState3ViewportSwizzle; VkBool32 extendedDynamicState3CoverageToColorEnable; VkBool32 extendedDynamicState3CoverageToColorLocation; VkBool32 extendedDynamicState3CoverageModulationMode; VkBool32 extendedDynamicState3CoverageModulationTableEnable; VkBool32 extendedDynamicState3CoverageModulationTable; VkBool32 extendedDynamicState3CoverageReductionMode; VkBool32 extendedDynamicState3RepresentativeFragmentTestEnable; VkBool32 extendedDynamicState3ShadingRateImageEnable; } VkPhysicalDeviceExtendedDynamicState3FeaturesEXT;
 typedef struct VkPhysicalDeviceVulkan13Features { VkStructureType sType; void* pNext; VkBool32 robustImageAccess; VkBool32 inlineUniformBlock; VkBool32 descriptorBindingInlineUniformBlockUpdateAfterBind; VkBool32 pipelineCreationCacheControl; VkBool32 privateData; VkBool32 shaderDemoteToHelperInvocation; VkBool32 shaderTerminateInvocation; VkBool32 subgroupSizeControl; VkBool32 computeFullSubgroups; VkBool32 synchronization2; VkBool32 textureCompressionASTC_HDR; VkBool32 shaderZeroInitializeWorkgroupMemory; VkBool32 dynamicRendering; VkBool32 shaderIntegerDotProduct; VkBool32 maintenance4; } VkPhysicalDeviceVulkan13Features;
 typedef struct VkPipelineRenderingCreateInfo { VkStructureType sType; const void* pNext; uint32_t viewMask; uint32_t colorAttachmentCount; const VkFormat* pColorAttachmentFormats; VkFormat depthAttachmentFormat; VkFormat stencilAttachmentFormat; } VkPipelineRenderingCreateInfo;
@@ -3241,7 +3321,7 @@ typedef struct VkPipelineRenderingCreateInfo { VkStructureType sType; const void
     F(vkResetDescriptorPool) F(vkAllocateDescriptorSets) F(vkUpdateDescriptorSets) F(vkCreateCommandPool) F(vkResetCommandPool) \
     F(vkAllocateCommandBuffers) F(vkBeginCommandBuffer) F(vkEndCommandBuffer) F(vkCreateFence) F(vkResetFences) F(vkWaitForFences) \
     F(vkQueueSubmit) F(vkCmdPipelineBarrier2) F(vkCmdBeginRendering) F(vkCmdEndRendering) F(vkCmdBindPipeline) F(vkCmdBindDescriptorSets) \
-    F(vkCmdBindVertexBuffers) F(vkCmdBindIndexBuffer) F(vkCmdSetViewport) F(vkCmdSetScissor) F(vkCmdSetCullMode) F(vkCmdSetDepthTestEnable) \
+    F(vkCreateQueryPool) F(vkCmdResetQueryPool) F(vkCmdWriteTimestamp2) F(vkGetQueryPoolResults) F(vkCmdBindVertexBuffers) F(vkCmdBindIndexBuffer) F(vkCmdSetViewport) F(vkCmdSetScissor) F(vkCmdSetCullMode) F(vkCmdSetDepthTestEnable) \
     F(vkCmdSetDepthWriteEnable) F(vkCmdSetDepthCompareOp) F(vkCmdDraw) F(vkCmdDrawIndexed) F(vkCmdCopyBufferToImage) F(vkCmdCopyImageToBuffer) \
     F(vkCmdBlitImage) F(vkCmdResolveImage) F(vkCmdClearColorImage) F(vkCmdClearDepthStencilImage)
 #define F(n) static PFN_##n n;
@@ -3252,18 +3332,23 @@ static PFN_vkCmdSetColorBlendEquationEXT vkCmdSetColorBlendEquationEXT;
 static PFN_vkCmdSetColorWriteMaskEXT vkCmdSetColorWriteMaskEXT;
 
 typedef struct { VkImage i; VkImageView v; VkDeviceMemory mem; int blk; VkDeviceSize at, len; VkImageLayout now; VkImageAspectFlags asp; int levels, w, h; } Img;
-typedef struct { VkBuffer b; VkDeviceMemory mem; uint8_t *p; VkDeviceSize n; int cached; } Buf;
+typedef struct { VkBuffer b; VkDeviceMemory mem; uint8_t *p; VkDeviceSize n; int cached, quick; } Buf;   /* quick: the processor reads it as fast as its own memory */
 #define CHUNKS 256
 typedef struct { Buf c[CHUNKS]; int n, cur; VkDeviceSize off, chunk; int use, kind; } Arena;   /* memory handed out piece by piece, all of it again for the next picture */
 typedef struct { uint64_t key[17]; VkDescriptorSet s; uint32_t used; } SetKept;
 #define SETS 4096
 typedef struct {                                          /* what belongs to one picture on its way: two take turns */
     VkCommandPool pool; VkCommandBuffer up, main; VkFence fence; int sent;
-    Arena uni, stage; Buf vb, ib, back[2];
+    Arena uni, stage; Buf vb, ib, mb, back[2];           /* mb: the points' last places (motion) */
     VkDescriptorPool dp[64]; int ndp, dpi, dpleft;
+    VkQueryPool q; int marks, draws;                     /* when the card got where (mark), and how many draws it had */
 } Slot;
 static VkInstance I; static VkPhysicalDevice PD; static VkDevice D; static VkQueue Q; static uint32_t QF;
 static VkPhysicalDeviceMemoryProperties MP; static VkPhysicalDeviceLimits LIM;
+#define MARKS 7
+static int clock_ok;                                      /* the card can say what time it is (see mark) */
+static void mark(int k);
+int vkr_place = -1; uint32_t *vkr_lent;
 static VkFormat ZF;                                       /* the depth's kind: whole numbers of 24 bits, or (AMD) floats */
 static int eds3;                                          /* the card changes its blending without a new pipeline */
 static int S = 1, lost, on;                               /* on: a picture is being recorded */
@@ -3274,7 +3359,7 @@ static VkCommandBuffer C;                                 /* (the picture's main
 static VkDescriptorSetLayout dsl; static VkPipelineLayout pl; static VkPipelineCache pcache;
 static VkShaderModule mods[VK_CODES];
 static VkSampler samp[36], s_lin, s_pt;
-static Img ec, ez, ecm, ezm, none, aa_t, sm_e, sm_b, sm_area, sm_search, outs[2];
+static Img ec, ez, ecm, ezm, none, vel, velz, seen, hist[2], ecn, velo, aa_t, sm_e, sm_b, sm_area, sm_search, outs[2];
 static int MS = 1, ms_dirty, post, fresh_start = 1;
 static SetKept sets[SETS];
 static const VkFormat BGRA = VK_FORMAT_B8G8R8A8_UNORM;
@@ -3305,7 +3390,7 @@ static int buf_make(VkDeviceSize n, int use, int kind, Buf *b)
         if (vkAllocateMemory(D, &a, NULL, &b->mem) < 0) continue;
         void *p = NULL;
         if (vkBindBufferMemory(D, b->b, b->mem, 0) < 0 || vkMapMemory(D, b->mem, 0, VK_WHOLE_SIZE, 0, &p) < 0) { vkFreeMemory(D, b->mem, NULL); b->mem = VK_NULL_HANDLE; break; }
-        b->p = p; b->n = n; b->cached = !(MP.memoryTypes[ty].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        b->p = p; b->n = n; b->quick = (MP.memoryTypes[ty].propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT) != 0; b->cached = !(MP.memoryTypes[ty].propertyFlags & VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         return 1;
     }
     vkDestroyBuffer(D, b->b, NULL);
@@ -3513,11 +3598,13 @@ static VkPipeline pipe_make(int vs, int ps, const int32_t *spec, int nspec, VkFo
     VkPipelineShaderStageCreateInfo st[2] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = mods[vs], .pName = vk_code[vs].entry},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = mods[ps], .pName = vk_code[ps].entry, .pSpecializationInfo = nspec ? &si : NULL}};
-    VkVertexInputBindingDescription vb = {0, VERT, VK_VERTEX_INPUT_RATE_VERTEX};
-    VkVertexInputAttributeDescription va[11] = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 32}};
+    /* (game: 0 no points, 1 the game's, 2 with their last places) */
+    VkVertexInputBindingDescription vb[2] = {{0, VERT, VK_VERTEX_INPUT_RATE_VERTEX}, {1, 16, VK_VERTEX_INPUT_RATE_VERTEX}};
+    VkVertexInputAttributeDescription va[12] = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 32}};
     for (uint32_t i = 0; i < 8; i++) { va[3 + i].location = 3 + i; va[3 + i].binding = 0; va[3 + i].format = VK_FORMAT_R32G32B32_SFLOAT; va[3 + i].offset = 48 + 12 * i; }
-    VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = game ? 1 : 0,
-        .pVertexBindingDescriptions = &vb, .vertexAttributeDescriptionCount = game ? 11 : 0, .pVertexAttributeDescriptions = va};
+    va[11].location = 11; va[11].binding = 1; va[11].format = VK_FORMAT_R32G32B32A32_SFLOAT; va[11].offset = 0;
+    VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = (uint32_t)game,
+        .pVertexBindingDescriptions = vb, .vertexAttributeDescriptionCount = game == 2 ? 12 : game ? 11 : 0, .pVertexAttributeDescriptions = va};
     VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
     VkPipelineViewportStateCreateInfo vp = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
     /* (depthClamp: a depth outside the range is held at its end, nothing is cut there - as with recomp_gpu.c's states) */
@@ -3528,8 +3615,10 @@ static VkPipeline pipe_make(int vs, int ps, const int32_t *spec, int nspec, VkFo
     VkPipelineColorBlendStateCreateInfo cb = {.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = col != VK_FORMAT_UNDEFINED, .pAttachments = mix};
     VkDynamicState dy[9] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
         VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT, VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT, VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT};
-    VkPipelineDynamicStateCreateInfo di = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = game && eds3 ? 9 : 6, .pDynamicStates = dy};
-    VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = col != VK_FORMAT_UNDEFINED, .pColorAttachmentFormats = &col, .depthAttachmentFormat = dep};
+    VkPipelineDynamicStateCreateInfo di = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = game == 1 && eds3 ? 9 : 6, .pDynamicStates = dy};
+    const VkFormat cols[2] = {col, BGRA}; VkPipelineColorBlendAttachmentState mix2[2];
+    VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = col != VK_FORMAT_UNDEFINED, .pColorAttachmentFormats = cols, .depthAttachmentFormat = dep};
+    if (ps == VK_CODE_ps_taa) { mix2[0] = mix2[1] = *mix; cb.pAttachments = mix2; cb.attachmentCount = ri.colorAttachmentCount = 2; }   /* (the history, and the game's picture beside it) */
     VkGraphicsPipelineCreateInfo gi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri, .stageCount = 2, .pStages = st, .pVertexInputState = &vi, .pInputAssemblyState = &ia,
         .pViewportState = &vp, .pRasterizationState = &rs, .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cb, .pDynamicState = &di, .layout = pl};
     VkPipeline p = VK_NULL_HANDLE;
@@ -3683,17 +3772,22 @@ static void view(int w, int h)
     VkRect2D r = {{0, 0}, {(uint32_t)w, (uint32_t)h}};
     vkCmdSetViewport(C, 0, 1, &v); vkCmdSetScissor(C, 0, 1, &r);
 }
+static Img *second;                                       /* the next pass draws into this one too */
 static void pass_begin(Img *col, Img *dep, int clear, int w, int h, int kind)
 {
     pass_end();
+    if (second) img_to(C, second, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     if (col) img_to(C, col, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     if (dep) img_to(C, dep, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
     VkRenderingAttachmentInfo c = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = col ? col->v : VK_NULL_HANDLE, .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
         .loadOp = clear == 2 ? VK_ATTACHMENT_LOAD_OP_DONT_CARE : clear ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
     VkRenderingAttachmentInfo z = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = dep ? dep->v : VK_NULL_HANDLE, .imageLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL,
-        .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+        .loadOp = clear == 3 ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD, .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
+    if (clear == 3) { c.clearValue.color.float32[0] = c.clearValue.color.float32[1] = 10000.f; z.clearValue.depthStencil.depth = 1.f; }   /* (the motion: unknown, and farthest) */
     VkRenderingInfo r = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {(uint32_t)w, (uint32_t)h}}, .layerCount = 1, .colorAttachmentCount = col != NULL,
         .pColorAttachments = &c, .pDepthAttachment = dep ? &z : NULL};
+    VkRenderingAttachmentInfo cc[2] = {c, c};
+    if (second) { cc[1].imageView = second->v; r.pColorAttachments = cc; r.colorAttachmentCount = 2; second = NULL; }
     vkCmdBeginRendering(C, &r);
     view(w, h);
     in_pass = kind; quad_on = 1;
@@ -3722,6 +3816,7 @@ static void scissor(int x0, int y0, int x1, int y1)       /* (Vulkan wants the b
     VkRect2D r = {{x0, y0}, {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)}};
     vkCmdSetScissor(C, 0, 1, &r);
 }
+static VkDescriptorSet set_now; static uint32_t off_now;   /* (what is bound: the motion pass uses it once more) */
 static int bind(const VkImageView *v, const VkSampler *s, const void *data, size_t n, int which)
 {
     VkBuffer b; uint32_t off;
@@ -3732,6 +3827,7 @@ static int bind(const VkImageView *v, const VkSampler *s, const void *data, size
     VkDescriptorSet d = set_of(v, s, b);
     if (!d) return 0;
     uint32_t o[2] = {which ? 0 : off, which ? off : 0};
+    set_now = d; off_now = off;
     vkCmdBindDescriptorSets(C, VK_PIPELINE_BIND_POINT_GRAPHICS, pl, 0, 1, &d, 2, o);
     return 1;
 }
@@ -3785,6 +3881,146 @@ static Img *post_run(void)                                /* FXAA / SMAA over th
     post_pass(VK_CODE_vs_sb, VK_CODE_ps_sb, &sm_b, VK_FORMAT_R8G8B8A8_UNORM, 1, b);
     post_pass(VK_CODE_vs_sn, VK_CODE_ps_sn, &aa_t, BGRA, 0, d);
     return &aa_t;
+}
+
+/* ---- motion ----
+   A picture of its own, as fine as the game's: how far what is seen at each pixel moved since the last picture (x, y in the
+   Wii's pixels; 10000: not known). The blending of the game's draws leaves no room for a second picture beside theirs, so
+   what covers the picture for good (what writes depth, and the backdrop before it) is noted while it is drawn and drawn
+   once more at the end, with a depth of its own - then it doesn't matter what became of the real one on the way. */
+typedef struct { VkDescriptorSet s; uint32_t off, z; int kind, cull, depth, test, first, n; int32_t box[4]; } Again;   /* kind: 0 a clear, 1 triangles */
+static Again *again; static int nagain, cagain;
+static int taa, hist_i, hist_ok, scene_done;              /* TAA: on; the history written last, usable; this picture's 3D is over */
+static float jit0[2];                                     /* ... and the last one's (velo: its motion) */
+static int velk = 1;                                      /* the motion is this many times coarser than the picture (each way) */
+static float jit[2];                                      /* ... this picture's shift, in the Wii's pixels */
+static int moving, solid_yet;                             /* moving: this picture has its points' last places; solid_yet: 3D with depth was drawn */
+static struct { int take, solid, reset; Again a; } mv_st;  /* the set-up in use, for the motion pass */
+static Again *again_new(void)
+{
+    if (nagain == cagain) { Again *a = realloc(again, (size_t)(cagain + 1024) * sizeof *a); if (!a) return NULL; again = a; cagain += 1024; }
+    return &again[nagain++];
+}
+static void motion_state(const GpuDraw *d, int depth, const int *box)
+{
+    const int persp = d->ind[3] & 4, zon = depth & 1, fn = depth >> 1 & 7, wr = zon && (depth & 16), l = d->m0[1], a0 = d->m0[2], a1 = d->m0[3];
+    mv_st.solid = persp && wr;
+    mv_st.reset = !persp && wr && fn == 7;                /* a flat picture over everything, at a set depth: the game's way to clear */
+    mv_st.take = wr || (persp && !solid_yet && (!zon || fn == 7));
+    if (!mv_st.take) return;
+    Again *a = &mv_st.a;
+    a->kind = 1; a->s = set_now; a->off = off_now; a->cull = d->ind[3] & 3; a->depth = depth;
+    a->test = !((a0 == 7 && a1 == 7 && l != 2) || (l == 1 && (a0 == 7 || a1 == 7)));   /* (pixels can be left out by their alpha) */
+    memcpy(a->box, box, sizeof a->box);
+}
+static void motion_draw(int first, int n)
+{
+    if (!mv_st.take) return;
+    if (mv_st.solid) solid_yet = 1; else if (mv_st.reset) solid_yet = 0;
+    Again *a = nagain ? &again[nagain - 1] : NULL;
+    if (a && a->kind == 1 && a->s == mv_st.a.s && a->off == mv_st.a.off && a->first + a->n == first) { a->n += n; return; }
+    if (!(a = again_new())) return;
+    *a = mv_st.a; a->first = first; a->n = n;
+}
+static VkPipeline move_pipe(int test)
+{
+    static VkPipeline p[2];
+    static const VkPipelineColorBlendAttachmentState mix = {.colorWriteMask = 3};
+    if (!p[test] && !(p[test] = pipe_make(VK_CODE_vs_move, test ? VK_CODE_ps_movt : VK_CODE_ps_move, NULL, 0, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &mix, 2))) lost = 1;
+    return p[test];
+}
+static void motion_pass(void)
+{
+    velk = S >= 3 || getenv("TFU2_HALFMV") ? 2 : 1;                                /* (fine enough: it only says where a pixel came from) */
+    const int W = EW * S / velk, H = EH * S / velk, U = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    if (!vel.i && (!img_make(W, H, 1, 1, VK_FORMAT_R32G32_SFLOAT, U | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &vel) ||
+                   !img_make(W, H, 1, 1, ZF, U | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &velz))) { img_free(&vel); gpu_show_motion = 0; return; }
+    scene_done = 1;
+    if (taa) {
+        if (!velo.i && !img_make(W, H, 1, 1, VK_FORMAT_R32G32_SFLOAT, U | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &velo)) { taa = 0; return; }
+        const Img t = vel; vel = velo; velo = t;
+    }
+    pass_begin(&vel, &velz, 3, W, H, 2);
+    float *c = (float *)&rest[12];
+    for (int i = 0; i < nagain; i++) {
+        const Again *a = &again[i];
+        if (a->kind == 0) {
+            memset(rest, 0, sizeof rest);
+            rest[8] = -1; rest[4] = (int32_t)a->z; c[0] = c[1] = 10000.f;
+            scissor(a->box[0] / velk, a->box[1] / velk, (a->box[2] + velk - 1) / velk, (a->box[3] + velk - 1) / velk);
+            quad(VK_CODE_vs_quad, VK_CODE_ps_fill, VK_FORMAT_R32G32_SFLOAT, ZF, 1, 3, 1 | 7 << 1 | 16, NULL);
+            continue;
+        }
+        if (quad_on) {
+            VkBuffer b[2] = {L->vb.b, L->mb.b}; const VkDeviceSize zero[2] = {0, 0};
+            vkCmdBindVertexBuffers(C, 0, 2, b, zero);
+            vkCmdBindIndexBuffer(C, L->ib.b, 0, VK_INDEX_TYPE_UINT32);
+            quad_on = 0;
+        }
+        const VkPipeline p = move_pipe(a->test);
+        if (!p) return;
+        const uint32_t o[2] = {a->off, 0};
+        vkCmdBindPipeline(C, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
+        vkCmdBindDescriptorSets(C, VK_PIPELINE_BIND_POINT_GRAPHICS, pl, 0, 1, &a->s, 2, o);
+        vkCmdSetCullMode(C, a->cull == 1 ? VK_CULL_MODE_BACK_BIT : a->cull == 2 ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_NONE);
+        depth_state(a->depth);
+        scissor(a->box[0] * S / velk, a->box[1] * S / velk, ((a->box[2] + 1) * S + velk - 1) / velk, ((a->box[3] + 1) * S + velk - 1) / velk);
+        vkCmdDrawIndexed(C, (uint32_t)a->n * 3, 1, (uint32_t)a->first * 3, 0, 0);
+    }
+    pass_end();
+}
+static Img *motion_look(Img *under)                       /* the motion, coloured by its direction, over a pale picture */
+{
+    if (!seen.i && !img_make(EW * S, EH * S, 1, 1, BGRA, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &seen)) return under;
+    img_to(C, under, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); img_to(C, &vel, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    pass_begin(&seen, NULL, 2, EW * S, EH * S, 2);
+    VkImageView v[8] = {under->v, vel.v};
+    memset(rest, 0, sizeof rest);
+    ((float *)rest)[12] = jit[0]; ((float *)rest)[13] = jit[1]; ((float *)rest)[14] = (float)velk;
+    quad(VK_CODE_vs_quad, VK_CODE_ps_see, BGRA, VK_FORMAT_UNDEFINED, 1, 15, 0, v);
+    pass_end();
+    return &seen;
+}
+/* ---- temporal anti-aliasing ----
+   Every picture is drawn a fraction of a pixel off the last one (jit: eight places in turn), and mixed into what the ones
+   before added up to, taken from where each pixel was then (the motion): over a few pictures every edge has been looked at
+   in many places. What the history says is held to the colours now around the pixel, so that it can't leave trails. All
+   this happens when the picture's 3D is done and the flat things on top (the HUD) are still to come: those stay as sharp
+   as they are drawn. */
+void vkr_scene_end(void)
+{
+    if (!moving || lost || scene_done) return;
+    const int W = EW * S, H = EH * S;
+    pass_end(); mark(1);
+    motion_pass(); mark(2);
+    if (!taa || lost || !vel.i) return;
+    for (int i = 0; i < 2; i++) if (!hist[i].i && !img_make(W, H, 1, 1, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &hist[i])) { taa = 0; return; }
+    if (!ecn.i && !img_make(W, H, 1, 1, BGRA, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &ecn)) { taa = 0; return; }
+    Img *was = &hist[hist_i], *to = &hist[hist_i ^ 1];
+    const int start = !hist_ok || gpu_cut;
+    if (start) was = &none;
+    img_to(C, &ec, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); img_to(C, &vel, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    img_to(C, &velz, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); img_to(C, was, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    if (!start) img_to(C, &velo, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    second = &ecn;
+    pass_begin(to, NULL, 2, W, H, 2);
+    memset(rest, 0, sizeof rest);
+    float *c = (float *)&rest[12];
+    c[0] = jit[0]; c[1] = jit[1]; c[2] = (float)S; c[3] = (float)(start + (velk == 2 ? 2 : 0));
+    VkImageView v[8] = {ec.v, vel.v, velz.v, was->v, start ? none.v : velo.v};
+    memcpy(rest, jit0, sizeof jit0); memcpy(jit0, jit, sizeof jit);
+    quad(VK_CODE_vs_quad, VK_CODE_ps_taa, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_UNDEFINED, 1, 15, 0, v);
+    pass_end();
+    const Img t = ec; ec = ecn; ecn = t;                  /* what came out is the game's picture from here on */
+    hist_i ^= 1; hist_ok = 1; mark(3);
+}
+float *vkr_motion(int nv)
+{
+    const VkDeviceSize a = (VkDeviceSize)(nv < 1 ? 1 : nv) * 16;
+    if (!on) return NULL;
+    if (a > L->mb.n) { buf_free(&L->mb); if (!buf_make(a + a / 2 < (1u << 20) ? 1u << 20 : a + a / 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 0, &L->mb)) return NULL; }
+    moving = 1;
+    return (float *)L->mb.p;
 }
 
 /* ---- the start ---- */
@@ -3845,6 +4081,8 @@ static int parts(char *note, size_t n, const char *name)
         VkCommandBuffer cb[2];
         if (vkAllocateCommandBuffers(D, &ai, cb) < 0) return 0;
         s->up = cb[0]; s->main = cb[1];
+        VkQueryPoolCreateInfo qc = {.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = MARKS};
+        if (!clock_ok || vkCreateQueryPool(D, &qc, NULL, &s->q) < 0) s->q = VK_NULL_HANDLE;   /* (only for the report) */
         s->uni.chunk = 4 << 20; s->uni.use = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT; s->uni.kind = 0;
         s->stage.chunk = 16 << 20; s->stage.use = VK_BUFFER_USAGE_TRANSFER_SRC_BIT; s->stage.kind = 1;
     }
@@ -3852,7 +4090,8 @@ static int parts(char *note, size_t n, const char *name)
     s_pt = samp_make(0, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0);
     if (lost || !img_make(1, 1, 1, 1, BGRA, T, &none) || !img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ec) ||
         !img_make(W, H, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ez)) return 0;
-    if (gpu_aa >= 3) {                                    /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
+    if (gpu_aa == 6) taa = 1;
+    else if (gpu_aa >= 3) {                               /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
         int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
         const uint32_t can = LIM.framebufferColorSampleCounts & LIM.framebufferDepthSampleCounts & LIM.sampledImageDepthSampleCounts;
         while (want > 1 && !(can & (uint32_t)want)) want >>= 1;
@@ -3867,7 +4106,7 @@ static int parts(char *note, size_t n, const char *name)
     sp_off = getenv("TFU2_NO_SPEC") != NULL;              /* (to compare: only the general programs) */
     if (!general(0, 0x155D) || !general(1, 0x155D)) return 0;   /* (built now rather than in the first picture) */
     if (MS > 1) snprintf(note, n, "%s (Vulkan), MSAA %dx", name, MS);
-    else snprintf(note, n, "%s (Vulkan)%s", name, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
+    else snprintf(note, n, "%s (Vulkan)%s", name, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : taa ? ", TAA" : gpu_aa ? ", anti-aliasing not available" : "");
     return 1;
 }
 static int only_check;                                    /* (see vkr_check) */
@@ -3935,7 +4174,7 @@ int vkr_start(int scale, char *note, size_t n)
     vkGetPhysicalDeviceQueueFamilyProperties(PD, &nq, qp);
     for (uint32_t i = 0; i < nq && q < 0; i++) if (qp[i].queueFlags & VK_QUEUE_GRAPHICS_BIT) q = (int)i;
     if (q < 0 || !ZF) return note_no(note, n, "Vulkan: this card can't draw");
-    QF = (uint32_t)q;
+    QF = (uint32_t)q; clock_ok = qp[q].timestampValidBits >= 36 && LIM.timestampPeriod > 0;
     float one = 1;
     const char *want[1] = {"VK_EXT_extended_dynamic_state3"};
     VkDeviceQueueCreateInfo qi = {.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO, .queueFamilyIndex = QF, .queueCount = 1, .pQueuePriorities = &one};
@@ -3958,11 +4197,42 @@ int vkr_start(int scale, char *note, size_t n)
 int vkr_check(char *note, size_t n) { only_check = 1; return vkr_start(1, note, n); }
 
 /* ---- one picture ---- */
+/* Where the time goes, for the report. The card's clock is read at a few places of every picture (mark); pictures with few
+   draws - menus, loading - are left out of the sums. */
+static uint64_t now_us(void) { static LARGE_INTEGER f; LARGE_INTEGER c; if (!f.QuadPart) QueryPerformanceFrequency(&f); QueryPerformanceCounter(&c); return (uint64_t)(c.QuadPart / f.QuadPart * 1000000 + c.QuadPart % f.QuadPart * 1000000 / f.QuadPart); }
+static struct { double part[MARKS]; unsigned long long n, all, slow; uint64_t wait_us, copy_us, pics, lent; } tm;
+static void mark(int k)
+{
+    if (!L->q || L->marks >> k & 1) return;
+    vkCmdWriteTimestamp2(C, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, L->q, (uint32_t)k); L->marks |= 1 << k;
+}
+static void marks_read(Slot *s)                           /* (the card is done with this one) */
+{
+    uint64_t t[MARKS] = {0}, last = 0;
+    if (s->q && (s->marks & 1) && s->marks >> (MARKS - 1) & 1 && s->draws >= 40) {
+        for (int k = 0; k < MARKS; k++) if (s->marks >> k & 1 && vkGetQueryPoolResults(D, s->q, (uint32_t)k, 1, 8, &t[k], 8, VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) { s->marks = 0; return; }
+        last = t[0];
+        for (int k = 1; k < MARKS; k++) if (s->marks >> k & 1) { if (t[k] > last) tm.part[k] += (double)(t[k] - last) * LIM.timestampPeriod * 1e-6; last = t[k]; }
+        tm.n++;
+    }
+    s->marks = 0;
+}
+void vkr_times(char *t, size_t n)
+{
+    t[0] = 0;
+    if (!tm.pics) return;
+    const double c = tm.n ? 1. / (double)tm.n : 0, p = 1e-3 / (double)tm.pics;
+    snprintf(t, n, "  Vulkan, a picture in a level (%llu of them), ms on the card: drawing up to the end of the 3D %.2f, motion %.2f, TAA %.2f, the rest of the drawing %.2f, smoothing and the window's size %.2f, back to the processor %.2f\n"
+             "  The drawing thread, ms a picture: waiting for the card %.2f, copying the picture %.2f (%llu of %llu handed on without a copy); set-ups drawn with the slower general program: %llu of %llu\n",
+             tm.n, tm.part[1] * c, tm.part[2] * c, tm.part[3] * c, tm.part[4] * c, tm.part[5] * c, tm.part[6] * c,
+             (double)tm.wait_us * p, (double)tm.copy_us * p, (unsigned long long)tm.lent, (unsigned long long)tm.pics, tm.slow, tm.all);
+}
 static int lists_open(void)
 {
     VkCommandBufferBeginInfo b = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, .flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT};
     if (wrong(vkResetCommandPool(D, L->pool, 0)) || wrong(vkBeginCommandBuffer(L->up, &b)) || wrong(vkBeginCommandBuffer(L->main, &b))) return 0;
-    C = L->main; in_pass = 0; quad_on = 1;
+    C = L->main; in_pass = 0; quad_on = 1; L->marks = L->draws = 0;
+    if (L->q) { vkCmdResetQueryPool(C, L->q, 0, MARKS); mark(0); }
     return 1;
 }
 static int lists_send(void)                               /* the card starts on what is recorded */
@@ -3977,7 +4247,12 @@ static int lists_send(void)                               /* the card starts on 
 }
 static int slot_wait(Slot *s)
 {
-    if (s->sent) { if (wrong(vkWaitForFences(D, 1, &s->fence, VK_TRUE, UINT64_MAX))) return 0; s->sent = 0; }
+    if (s->sent) {
+        const uint64_t t = now_us();
+        if (wrong(vkWaitForFences(D, 1, &s->fence, VK_TRUE, UINT64_MAX))) return 0;
+        tm.wait_us += now_us() - t; s->sent = 0;
+        marks_read(s);
+    }
     return 1;
 }
 int vkr_begin(int nv, int ntri, void **verts, uint32_t **index)
@@ -3993,7 +4268,12 @@ int vkr_begin(int nv, int ntri, void **verts, uint32_t **index)
         for (int i = 0; i < L->dpi; i++) vkResetDescriptorPool(D, L->dp[i], 0);
         L->dpi = L->dpleft = 0;
         if (!lists_open()) return 0;
-        on = 1;
+        on = 1; moving = 0; nagain = 0; solid_yet = 0; scene_done = 0;
+        jit[0] = jit[1] = 0;
+        if (taa) {                                        /* (Halton's 2, 3: eight places spread evenly over the pixel) */
+            static const float at[8][2] = {{0, -.16667f}, {-.25f, .16667f}, {.25f, -.38889f}, {-.375f, -.05556f}, {.125f, .27778f}, {-.125f, -.27778f}, {.375f, .05556f}, {-.4375f, .38889f}};
+            jit[0] = at[turn & 7][0] / (float)S; jit[1] = at[turn & 7][1] / (float)S;
+        }
     }
     if (a > L->vb.n) { buf_free(&L->vb); if (!buf_make(a + a / 2 < (1u << 21) ? 1u << 21 : a + a / 2, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, 0, &L->vb)) return 0; }
     if (b > L->ib.n) { buf_free(&L->ib); if (!buf_make(b + b / 2 < (1u << 18) ? 1u << 18 : b + b / 2, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, 0, &L->ib)) return 0; }
@@ -4021,10 +4301,15 @@ void vkr_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
 {
     to_draw();
     VkPipeline p = spec_get(d, blend);
+    tm.all++; tm.slow += !p; L->draws++;
     if (!p) p = general(d->m0[0] == 1 && !d->ind[0], blend);
     skip = 1;
     if (!p) return;
     if (p != last.p) { vkCmdBindPipeline(C, VK_PIPELINE_BIND_POINT_GRAPHICS, p); last.p = p; }
+    static GpuDraw off_d;
+    if (moving && taa && !scene_done && (d->ind[3] & 4) && (d->vp0[0] >= 250 || d->vp0[0] <= -250)) {   /* 3D of the whole view: a fraction of a pixel aside */
+        off_d = *d; off_d.vp0[2] += jit[0]; off_d.vp0[3] += jit[1]; d = &off_d;
+    }
     VkImageView v[8]; VkSampler s[8];
     for (int i = 0; i < 8; i++) { const Img *m = tex[i].view; v[i] = m ? m->v : VK_NULL_HANDLE; s[i] = m ? sampler_of(&tex[i]) : VK_NULL_HANDLE; }
     if (!bind(v, s, d, sizeof *d, 0)) return;
@@ -4039,9 +4324,15 @@ void vkr_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
         last.blend = blend;
     }
     if (memcmp(last.box, box, sizeof last.box)) { scissor(box[0] * S, box[1] * S, (box[2] + 1) * S, (box[3] + 1) * S); memcpy(last.box, box, sizeof last.box); }
+    if (moving) motion_state(d, depth, box);
     skip = 0;
 }
-void vkr_draw(int first_tri, int n) { if (!skip) vkCmdDrawIndexed(C, (uint32_t)n * 3, 1, (uint32_t)first_tri * 3, 0, 0); }
+void vkr_draw(int first_tri, int n)
+{
+    if (skip) return;
+    vkCmdDrawIndexed(C, (uint32_t)n * 3, 1, (uint32_t)first_tri * 3, 0, 0);
+    if (moving) motion_draw(first_tri, n);
+}
 void vkr_clear(int x0, int y0, int w, int h, uint32_t colour, uint32_t keep, int depth_too, uint32_t z)
 {
     float *c = (float *)&rest[12];
@@ -4051,6 +4342,11 @@ void vkr_clear(int x0, int y0, int w, int h, uint32_t colour, uint32_t keep, int
     to_draw();
     scissor(x0 * S, y0 * S, (x0 + w) * S, (y0 + h) * S);
     quad(VK_CODE_vs_quad, VK_CODE_ps_fill, BGRA, ZF, MS, (keep & 0xFFFFFFu ? 0 : 7) | (keep >> 24 ? 0 : 8), depth_too ? 1 | 7 << 1 | 16 : 0, NULL);
+    if (moving && depth_too) {
+        Again *a = again_new();
+        if (a) { memset(a, 0, sizeof *a); a->z = z & 0xFFFFFFu; a->box[0] = x0 * S; a->box[1] = y0 * S; a->box[2] = (x0 + w) * S; a->box[3] = (y0 + h) * S; }
+        if (w >= EW * 3 / 4 && h >= EH * 3 / 4) solid_yet = 0;
+    }
 }
 #define COPIES 128
 static struct { uint32_t at; int W, H, fmt; Img *m; uint32_t used; } copies[COPIES];
@@ -4157,8 +4453,11 @@ int vkr_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
 {
     static int have_last, lw, lh, lbw, lbh, lbig;         /* the sizes of the picture before */
     if (lost || !on) return 0;
-    ms_resolve();
+    ms_resolve(); pass_end(); mark(4);
     Img *src = post_run();
+    if (moving && !scene_done) { motion_pass(); hist_ok = 0; }
+    if (!moving) hist_ok = 0;
+    if (moving && gpu_show_motion && !lost) src = motion_look(src);
     pass_end();
     img_to(C, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     for (int i = 0; i < 2; i++) {
@@ -4177,19 +4476,46 @@ int vkr_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
         pass_begin(&outs[i], NULL, 2, tw, th, 2);
         VkImageView v[8] = {src->v};
         quad(VK_CODE_vs_quad, VK_CODE_ps_show, BGRA, VK_FORMAT_UNDEFINED, 1, 15, 0, v);
-        img_out(&outs[i], &L->back[i], VK_IMAGE_ASPECT_COLOR_BIT);
     }
+    pass_end(); mark(5);
+    for (int i = 0; i < (big ? 2 : 1); i++) img_out(&outs[i], &L->back[i], VK_IMAGE_ASPECT_COLOR_BIT);
+    mark(6);
     on = 0;
     if (!lists_send()) return 0;
     /* The picture comes back one frame late, as with Direct3D 11 (see gpu_show there): the one before this, unless a size changed. */
     const int same = have_last && lw == w && lh == h && lbw == bw && lbh == bh && lbig == (big != NULL);
     Slot *from = same ? &slots[cur ^ 1] : L;
     if (!slot_wait(from)) return 0;
+    const uint64_t t = now_us();
     read_back(&from->back[0], small_px, (size_t)w * (size_t)h * 4);
-    if (big) read_back(&from->back[1], big, (size_t)bw * (size_t)bh * 4);
+    vkr_lent = NULL;
+    if (big && same && vkr_place >= 0 && vkr_place < 3 && from->back[1].quick) {
+        /* a big picture isn't copied: the memory it came back in is handed on, and what was handed on under this number
+           before (nobody looks at it any more) takes its place. (Not the first one of a new size: the next picture shows that one once more) */
+        static Buf out[3];
+        Buf b = from->back[1];
+        if (b.cached) { VkMappedMemoryRange r = {.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE, .memory = b.mem, .size = VK_WHOLE_SIZE}; wrong(vkInvalidateMappedMemoryRanges(D, 1, &r)); }
+        from->back[1] = out[vkr_place]; out[vkr_place] = b;
+        vkr_lent = (uint32_t *)b.p; tm.lent++;
+    }
+    else if (big) read_back(&from->back[1], big, (size_t)bw * (size_t)bh * 4);
+    tm.copy_us += now_us() - t; tm.pics++;
     have_last = 1; lw = w; lh = h; lbw = bw; lbh = bh; lbig = big != NULL;
     cur ^= 1;
     return !lost;
+}
+int vkr_peek_motion(float *xy)                             /* (for tests, after vkr_show) */
+{
+    Buf a;
+    const int W = EW * S / velk, H = EH * S / velk;
+    if (!vel.i || !buf_make((VkDeviceSize)W * (VkDeviceSize)H * 8, VK_BUFFER_USAGE_TRANSFER_DST_BIT, 2, &a)) return 0;
+    L = &slots[cur];
+    if (!slot_wait(&slots[0]) || !slot_wait(&slots[1]) || !lists_open()) return 0;
+    img_out(&vel, &a, VK_IMAGE_ASPECT_COLOR_BIT);
+    if (!lists_send() || !slot_wait(L)) return 0;
+    for (int y = 0; y < EH * S; y++) for (int x = 0; x < EW * S; x++) memcpy(&xy[2 * (y * EW * S + x)], a.p + (size_t)(y / velk * W + x / velk) * 8, 8);
+    buf_free(&a);
+    return 1;
 }
 int vkr_peek(uint32_t *colour, uint32_t *z)
 {
@@ -4218,6 +4544,7 @@ int gpu_soft, gpu_chip;
 int gpu_aa, gpu_aniso = 16;
 int gpu_api;
 char gpu_vk_file[1100];
+int gpu_show_motion, gpu_cut;
 int gpu_vk;                                               /* 1: recomp_vk.c draws, and every call below goes there */
 int gpu_suits(unsigned vendor, unsigned flags, unsigned long long own_mem, int chip)
 {
@@ -4654,6 +4981,7 @@ int gpu_start(int scale, char *note, size_t n)
     if (gpu_api == 1) {                                   /* Vulkan when asked for; if it can't, Direct3D 11 as before, and the note says why */
         if (vkr_start(scale, why, sizeof why)) { snprintf(note, n, "%s", why); return gpu_vk = 1; }
     }
+    if (gpu_aa == 6) gpu_aa = 2;                          /* (TAA is Vulkan's: SMAA is the nearest here) */
     if (!d3d_start(scale, note, n)) return 0;
     if (why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (Direct3D 11 instead of Vulkan: %s)", why); }
     return 1;
@@ -7813,6 +8141,7 @@ typedef struct {
     GxClear *clr; int nclr, cclr;
     GxTlut *tl; int ntl, ctl;
     GxCopy *cp; int ncp, ccp;
+    struct GxMove *mv; int nmv, cmv;                      /* its 3D draws (only while motion is wanted, see gx_moves) */
     uint8_t *pool; size_t npool, cpool;
     int sx, sy, sw, sh;
     int raw;                                              /* triangles left for the card to cut and turn away (gx_tri_card): the processor can't draw it */
@@ -7862,6 +8191,31 @@ static void gx_rec_state(void)
     f->st = gx_grow(f->st, &f->cst, f->nst + 1, sizeof *f->st);
     f->st[f->nst] = G;
     gx_job(1, f->nst++);
+}
+/* ---- motion: where was each point in the last picture? ----
+   (Only with Vulkan, and only when something wants it: gx_moving.) The points of a picture are worked out by the processor,
+   so the places of the last picture are simply kept - what has to be found is which point is which. While recording, each
+   3D draw leaves a note: a key (its kind, size, layout and a few of its bytes - the point lists of a mesh are the same in
+   every picture, only the matrices and the places they point to change) and which of the picture's points are its own. When
+   the picture is drawn, each draw looks for the one with the same key in the picture drawn before (gx_moves), and its
+   points are the same in the same order. That holds for the camera, scenery, things and bodies alike. */
+typedef struct GxMove { uint64_t key; int v0, n; float vp[4]; uint16_t pts; uint8_t type; uint32_t vcd, tex; } GxMove;
+static int gx_moving;                                     /* 1: wanted (Vulkan draws and gpu_show_motion) */
+static unsigned long long mvs_pics, mvs_draws, mvs_found, mvs_pts, mvs_pts_found, mvs_count, mvs_more, mvs_us;   /* (for the report) */
+static double mvs_far;                                    /* the points' way added up, Wii pixels */
+typedef struct { uint64_t key; uint32_t vcd, tex, n; int pts, type, why; } MvMiss;   /* why: 1 no such draw before, 2 its points differ in number, 3 fewer of them before */
+static MvMiss mvs_miss[256]; static int mvs_nmiss;
+static uint64_t gx_move_key(const uint8_t *p, unsigned n, unsigned vs, int type)
+{
+    const size_t all = (size_t)n * vs;
+    uint64_t h = 0x9E3779B97F4A7C15ull ^ ((uint64_t)n << 32 | (uint64_t)vs << 8 | (uint64_t)type), w;
+    h = (h ^ cp_reg[0x50]) * 0xBF58476D1CE4E5B9ull; h = (h ^ cp_reg[0x60]) * 0x94D049BB133111EBull;
+    if (cp_reg[0x50] & 0x600u ? (cp_reg[0x50] >> 9 & 3) == 1 : 0) return h;   /* (the places themselves are in the list: they change as it moves) */
+    for (int i = 0; i < 16 && all >= 8; i++) {
+        memcpy(&w, p + (all - 8) * (size_t)i / 15, 8);
+        h = (h ^ w) * 0x9E3779B97F4A7C15ull; h ^= h >> 31;
+    }
+    return h;
 }
 #define GX_VB 4096
 static GxVert *gx_vnew(GxFrame *f)                        /* room for one more point */
@@ -7927,7 +8281,7 @@ static void gx_frame_reset(GxFrame *f, int keep_tables)  /* a dropped picture st
 {
     int k = 0;
     if (keep_tables) for (int j = 0; j < f->nj; j++) if (f->job[j].kind == 4) f->job[k++] = f->job[j];
-    f->nj = k; f->nst = 0; f->ntri = 0; f->nv = 0; f->nclr = 0; f->ncp = 0; f->raw = 0;
+    f->nj = k; f->nst = 0; f->ntri = 0; f->nv = 0; f->nclr = 0; f->ncp = 0; f->nmv = 0; f->raw = 0;
     gx_dirty = 1;                                         /* the new picture needs its first set-up */
     if (!keep_tables) { f->ntl = 0; f->npool = 0; }
 }
@@ -8173,6 +8527,8 @@ static unsigned long long gpu_pics, gpu_us, gpu_wait_us, gpu_odd[5];   /* odd: c
 static uint32_t *gpu_px;                                  /* room to unpack one texture */
 static size_t gpu_px_n;
 static uint32_t *pic_big(int *w, int *h);                 /* where the window-sized picture goes */
+static void pic_from(uint32_t *px);                       /* the window-sized picture is here instead (Vulkan: not copied) */
+static int pic_place(void);
 static int pic_fresh;                                     /* ... and it is the newest one */
 static char disc_dir[1024];
 /* A settings file the launcher window writes: in the game's folder (where the window puts it), or else beside the
@@ -8244,9 +8600,10 @@ static unsigned long __stdcall gpu_init_thread(void *arg)
         if (f) { size_t n = fread(w, 1, sizeof w - 1, f); w[n] = 0; fclose(f); }
         const char *a = strstr(w, "aa=");
         gpu_aa = !a ? 0 : !strncmp(a + 3, "fxaa", 4) ? 1 : !strncmp(a + 3, "smaa", 4) ? 2 : !strncmp(a + 3, "msaa2", 5) ? 3 :
-                 !strncmp(a + 3, "msaa4", 5) ? 4 : !strncmp(a + 3, "msaa8", 5) ? 5 : 0;
+                 !strncmp(a + 3, "msaa4", 5) ? 4 : !strncmp(a + 3, "msaa8", 5) ? 5 : !strncmp(a + 3, "taa", 3) ? 6 : 0;
         const char *r = strstr(w, "api=");
         cfg_path(gpu_vk_file, sizeof gpu_vk_file, "native_vulkan.bin");
+        gpu_show_motion = getenv("TFU2_SHOW_MOTION") != NULL;   /* (the launcher's Debug page) */
         gpu_api = r && !strncmp(r + 4, "vulkan", 6);      /* (the launcher's Renderer: Vulkan, an experiment) */
         const char *b = strstr(w, "aniso=");
         gpu_aniso = b ? atoi(b + 6) : 16;
@@ -8472,6 +8829,106 @@ static void gpu_predecode(const GxFrame *f)
     __atomic_store_n(&pd_total, 0, __ATOMIC_RELEASE);     /* (a helper that wakes late finds nothing) */
     pd_made += (unsigned long long)n;
 }
+static void gx_move_miss(const GxMove *m, int why)
+{
+    int k = 0;
+    while (k < mvs_nmiss && !(mvs_miss[k].key == m->key && mvs_miss[k].why == why)) k++;
+    if (k == mvs_nmiss) { if (k == 256) return; mvs_nmiss++; mvs_miss[k] = (MvMiss){m->key, m->vcd, m->tex, 0, m->pts, m->type, why}; }
+    mvs_miss[k].n++;
+}
+static void gx_moves(const GxFrame *f, float *to)         /* to: every point's place in the last picture (see gx_move_key) */
+{
+    static float *place[2]; static int cplace[2];         /* the points of this picture and the last one: x, y (times w), depth, w */
+    static GxMove *old; static int nold, cold, *link, clink, now;
+    static struct { uint64_t key; int first, n; uint32_t when; } map[8192];
+    static uint32_t when;
+    const uint64_t t0 = host_us();
+    int all = 0, known = 0;
+    gpu_cut = 1;
+    float *cur = place[now], *was = place[now ^ 1];
+    if (f->nv > cplace[now]) { free(cur); cplace[now] = f->nv + f->nv / 2; cur = place[now] = malloc((size_t)cplace[now] * 16); if (!cur) { cplace[now] = 0; nold = 0; memset(to, 0, (size_t)f->nv * 16); return; } }
+    memset(to, 0, (size_t)f->nv * 16);
+    for (int i = 0; i < f->nmv; i++) {
+        const GxMove *m = &f->mv[i];
+        for (int v = m->v0; v < m->v0 + m->n; v++) {
+            const float *p = f->vb[v / GX_VB][v % GX_VB].p; float *o = &cur[4 * (size_t)v];
+            o[0] = p[0] * m->vp[0] + m->vp[2] * p[3]; o[1] = p[1] * m->vp[1] + m->vp[3] * p[3]; o[2] = p[2]; o[3] = p[3];
+        }
+    }
+    /* the last picture's draws by key: a chain of equal ones, in the order drawn */
+    if (++when == 0) { memset(map, 0, sizeof map); when = 1; }
+    link = gx_grow(link, &clink, nold + 1, sizeof *link);
+    #define MV_AT(k_) ({ unsigned h_ = (unsigned)((k_) >> 40) & 8191; int t_ = 0; while (t_ < 64 && map[h_].when == when && map[h_].key != (k_)) { h_ = (h_ + 1) & 8191; t_++; } t_ < 64 ? (int)h_ : -1; })
+    for (int i = nold - 1; i >= 0; i--) {
+        const int h = MV_AT(old[i].key);
+        if (h < 0) continue;
+        if (map[h].when != when) { map[h].when = when; map[h].key = old[i].key; map[h].first = -1; map[h].n = 0; }
+        link[i] = map[h].first; map[h].first = i; map[h].n++;
+    }
+    /* this picture's draws, each beside its key too */
+    static int *pair, *next, cpair, cnext; pair = gx_grow(pair, &cpair, f->nmv + 1, sizeof *pair); next = gx_grow(next, &cnext, f->nmv + 1, sizeof *next);
+    static struct { uint32_t when; int first, n; } mine[8192];
+    for (int i = f->nmv - 1; i >= 0; i--) {
+        const int h = MV_AT(f->mv[i].key);
+        pair[i] = -1;
+        if (h < 0 || map[h].when != when) continue;       /* (nothing like it before) */
+        if (mine[h].when != when) { mine[h].when = when; mine[h].first = -1; mine[h].n = 0; }
+        next[i] = mine[h].first; mine[h].first = i; mine[h].n++; pair[i] = -2;
+    }
+    for (int i = 0; i < f->nmv; i++) {                    /* one key after another: who is who */
+        if (pair[i] != -2) continue;
+        const int h = MV_AT(f->mv[i].key), nn = mine[h].n, no = map[h].n;
+        if (nn > 64 || no > 64) {                         /* (very many of the same: by their order) */
+            for (int c = mine[h].first, o = map[h].first; c >= 0; c = next[c]) { pair[c] = o >= 0 ? o : -3; if (o >= 0) o = link[o]; }
+            continue;
+        }
+        int cs[64], os[64], k = 0;
+        for (int c = mine[h].first; c >= 0; c = next[c]) cs[k++] = c;
+        k = 0;
+        for (int o = map[h].first; o >= 0; o = link[o]) os[k++] = o;
+        if (nn == 1 && no == 1) { pair[i] = os[0]; continue; }
+        /* several of the same thing (soldiers, crates): the closest pairs first, by their first point's place on the screen
+           and distance. As many as before and nearly as close in the order drawn: that order */
+        static float d[64][64];
+        float by_order = 0, by_near = 0;
+        for (int c = 0; c < nn; c++) for (int o = 0; o < no; o++) {
+            const float *x = &cur[4 * (size_t)f->mv[cs[c]].v0], *y = &was[4 * (size_t)old[os[o]].v0];
+            const float xw = fabsf(x[3]) > 1e-3f ? x[3] : 1e-3f, yw = fabsf(y[3]) > 1e-3f ? y[3] : 1e-3f;
+            const float dx = x[0] / xw - y[0] / yw, dy = x[1] / xw - y[1] / yw, dw = (x[3] - y[3]) / xw * 640.f;
+            d[c][o] = sqrtf(dx * dx + dy * dy + dw * dw);
+            if (!(d[c][o] < 1e6f)) d[c][o] = 1e6f;
+            if (c == o) by_order += d[c][o];
+        }
+        int got[64]; uint64_t taken = 0;
+        for (int c = 0; c < nn; c++) got[c] = -1;
+        for (int r = 0; r < nn && r < no; r++) {
+            int bc = -1, bo = -1; float bd = nn == no ? 2e6f : 250.f;   /* (one came or went: a far one is another one) */
+            for (int c = 0; c < nn; c++) if (got[c] < 0) for (int o = 0; o < no; o++) if (!(taken >> o & 1) && d[c][o] < bd) { bd = d[c][o]; bc = c; bo = o; }
+            if (bc < 0) break;
+            got[bc] = bo; taken |= 1ull << bo; by_near += bd;
+        }
+        const int order = nn == no && by_order <= by_near * 2 + 4.f * (float)nn;
+        for (int c = 0; c < nn; c++) pair[cs[c]] = order ? os[c] : got[c] >= 0 ? os[got[c]] : -3;
+    }
+    #undef MV_AT
+    for (int i = 0; i < f->nmv; i++) {
+        const GxMove *m = &f->mv[i];
+        const int best = pair[i];
+        mvs_draws++; mvs_pts += (unsigned)m->n; all += m->n;
+        if (best < 0) { if (nold) gx_move_miss(m, best == -3 ? 3 : 1); continue; }
+        if (old[best].n != m->n) { gx_move_miss(m, 2); continue; }
+        const float *b = &was[4 * (size_t)old[best].v0]; float *o = &to[4 * (size_t)m->v0];
+        for (int v = 0; v < m->n; v++) { o[4 * v] = b[4 * v]; o[4 * v + 1] = b[4 * v + 1]; o[4 * v + 2] = 1; o[4 * v + 3] = b[4 * v + 3]; }
+        mvs_found++; mvs_pts_found += (unsigned)m->n; known += m->n;
+        const float *a = &cur[4 * (size_t)m->v0];
+        if (a[3] > 1e-3f && b[3] > 1e-3f) { const double dx = a[0] / a[3] - b[0] / b[3], dy = a[1] / a[3] - b[1] / b[3], d = sqrt(dx * dx + dy * dy); if (d < 2000) { mvs_far += d; mvs_count++; } }
+    }
+    old = gx_grow(old, &cold, f->nmv + 1, sizeof *old);
+    if (f->nmv) memcpy(old, f->mv, (size_t)f->nmv * sizeof *old);
+    nold = f->nmv; now ^= 1;
+    gpu_cut = all < 1 || known * 4 < all;                 /* (three quarters of it new: another shot, another place) */
+    mvs_pics++; mvs_us += host_us() - t0;
+}
 static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone */
 {
     gpu_predecode(f);
@@ -8482,10 +8939,17 @@ static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone
     for (int b = 0, left = f->nv; left > 0; b++, left -= GX_VB)
         memcpy((uint8_t *)v + (size_t)b * GX_VB * sizeof(GxVert), f->vb[b], (size_t)(left < GX_VB ? left : GX_VB) * sizeof(GxVert));
     for (int i = 0; i < f->ntri; i++) for (int j = 0; j < 3; j++) *ix++ = (uint32_t)(f->tri[i][j]->kept - 1);
+    gx_moving = gpu_vk && (gpu_show_motion || gpu_aa == 6);   /* (from the next recorded picture on) */
+    if (gx_moving) { float *mv = vkr_motion(f->nv); if (mv) gx_moves(f, mv); }
     gpu_ready();
     const GxState *st = NULL;
-    int fresh = 1;
+    int fresh = 1, last3d = -1;
+    if (gx_moving) {                                      /* where the picture's 3D ends (small views - a shadow being made - don't count) */
+        const GxState *q = NULL;
+        for (int j = 0; j < f->nj; j++) if (f->job[j].kind == 1) q = &f->st[f->job[j].idx]; else if (f->job[j].kind == 2 && q && q->persp && fabsf(q->wd) >= 250) last3d = j;
+    }
     for (int j = 0; j < f->nj; j++) {
+        if (last3d >= 0 && j > last3d) { vkr_scene_end(); last3d = -1; fresh = 1; }
         const GxJob *jb = &f->job[j];
         switch (jb->kind) {
         case 1: st = &f->st[jb->idx]; fresh = 1; break;
@@ -8502,6 +8966,7 @@ static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone
         case 5: gpu_do_copy(&f->cp[jb->idx]); fresh = 1; break;
         }
     }
+    if (last3d >= 0) vkr_scene_end();
     return 1;
 }
 static void gpu_frame(const GxFrame *f)                   /* one whole picture, into gx_shown and the window's buffer */
@@ -8510,7 +8975,9 @@ static void gpu_frame(const GxFrame *f)                   /* one whole picture, 
     int bw = 0, bh = 0, ok = gpu_jobs(f);
     uint64_t t1 = host_us();
     uint32_t *big = gx_show && gx_hwnd ? pic_big(&bw, &bh) : NULL;
+    if (gpu_vk) { vkr_place = pic_place(); vkr_lent = NULL; }
     if (ok) ok = gpu_show(f->sx, f->sy, f->sw, f->sh, gx_shown, bw, bh, big);
+    if (ok && big && gpu_vk && vkr_lent) pic_from(vkr_lent);
     if (!ok) {
         snprintf(gpu_note + strlen(gpu_note), sizeof gpu_note - strlen(gpu_note), " - stopped working after %llu pictures, the processor draws again", gpu_pics);
         __atomic_store_n(&gpu_have, 0, __ATOMIC_RELEASE);
@@ -9428,6 +9895,8 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
        together (dec_run), then the loop below as before, with every point at hand */
     static __thread const GxVert **pre; static __thread unsigned pre_cap;
     int pre_on = 0;
+    const int mv_v0 = fr->nv; int mv_n = 0;               /* (motion: this draw's own points are mv_v0 .. mv_v0 + mv_n) */
+    const uint8_t *const mv_p = p;
     if (dec_helpers && gx_nw && ct_on && n >= 256 && !cap_fix) {
         if (pre_cap < n) { free(pre); pre_cap = n + 1024; pre = malloc(pre_cap * sizeof *pre); if (!pre) pre_cap = 0; }
         if (dec_cap < n) { free(dec_job); dec_cap = n + 1024; dec_job = malloc(dec_cap * sizeof *dec_job); if (!dec_job) dec_cap = 0; }
@@ -9452,7 +9921,7 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
             gx_lt_get();                                  /* (worked out before the helpers read it) */
             if (nd >= 128) dec_run(nd);
             else for (unsigned i = 0; i < nd; i++) gx_decode(dec_job[i].src, dec_job[i].dst);
-            pre_on = 1;
+            pre_on = 1; mv_n = (int)nd;
         }
     }
     for (unsigned i = 0; i < n; i++, p += vs) {
@@ -9469,7 +9938,7 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         }
         {
             GxVert *w = gx_vnew(fr);
-            gx_decode(p, w);
+            gx_decode(p, w); mv_n++;
             if (cap_fix) {                                /* (see above: the shrunk bar cap at its full size) */
                 const float sx = cap_x + cap_w * (w->t[0][0] - cap_s0) / (cap_s1 - cap_s0), sy = cap_y + cap_h * (w->t[0][1] - cap_t0) / (cap_t1 - cap_t0);
                 w->p[0] = (sx - G.xo + G.offx) / G.wd * w->p[3];
@@ -9499,6 +9968,13 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         case 6: if (i) gx_line(q[0], v); q[0] = v; break;
         default: gx_point(v); break;
         }
+    }
+    if (gx_moving && gx_nw && G.persp && type <= 4 && mv_n > 0 && fr->nv - mv_v0 == mv_n) {   /* (points added by cutting a triangle: not in this order) */
+        fr->mv = gx_grow(fr->mv, &fr->cmv, fr->nmv + 1, sizeof *fr->mv);
+        GxMove *m = &fr->mv[fr->nmv++];
+        m->key = gx_move_key(mv_p, n, vs, type); m->v0 = mv_v0; m->n = mv_n; m->pts = (uint16_t)(n > 65535 ? 65535 : n); m->type = (uint8_t)type;
+        m->vp[0] = G.wd; m->vp[1] = G.ht; m->vp[2] = G.xo - G.offx; m->vp[3] = G.yo - G.offy;
+        m->vcd = cp_reg[0x50]; m->tex = (uint32_t)G.tex[0].id;
     }
     if (skinned && bn > 8 && bx0 > -200 && by0 > -200 && bx1 < EFB_W + 200 && by1 < EFB_H + 200 && bx1 - bx0 < 400 && by1 - by0 < 400 &&
         bx1 > 0 && by1 > 0 && bx0 < EFB_W && by0 < EFB_H) blob_add(bx0, by0, bx1, by1, bvx / (float)bn, bvy / (float)bn, bvz / (float)bn, bn, bsx / (float)bn, bsy / (float)bn);
@@ -12800,7 +13276,7 @@ static void pic_enlarge(const uint32_t *in, int w, int h, uint32_t *to, int dw, 
     }
 }
 /* The picture's own thread: takes the newest finished picture (three places, so nobody waits for anybody). */
-static struct { uint32_t px[EFB_W * EFB_H]; int w, h; uint32_t *big; int bw, bh; size_t room; } pic_buf[3];   /* big: already in the window's size (from the card) */
+static struct { uint32_t px[EFB_W * EFB_H]; int w, h; uint32_t *big, *at; int bw, bh; size_t room; } pic_buf[3];   /* big: already in the window's size (from the card) */
 static int pic_in, pic_out = 1, pic_ready = 2, pic_state;   /* pic_ready: +4 = not shown yet; pic_state: 1 = the thread runs */
 static void *pic_bell;
 static void pic_show(const uint32_t *px, int w, int h, int ready);
@@ -12814,8 +13290,10 @@ static uint32_t *pic_big(int *w, int *h)                  /* called by the helpe
     if (n > pic_buf[i].room) { free(pic_buf[i].big); pic_buf[i].big = malloc(n); pic_buf[i].room = pic_buf[i].big ? n : 0; }
     if (!pic_buf[i].big) return NULL;
     *w = pic_buf[i].bw = bw; *h = pic_buf[i].bh = bh;
-    return pic_buf[i].big;
+    return pic_buf[i].at = pic_buf[i].big;
 }
+static void pic_from(uint32_t *px) { pic_buf[pic_in].at = px; }
+static int pic_place(void) { return pic_state < 0 ? -1 : pic_in; }
 static unsigned long __stdcall pic_thread(void *arg)
 {
     (void)arg;
@@ -12825,7 +13303,7 @@ static unsigned long __stdcall pic_thread(void *arg)
         while (__atomic_load_n(&pic_ready, __ATOMIC_ACQUIRE) & 4) {
             pic_out = __atomic_exchange_n(&pic_ready, pic_out, __ATOMIC_ACQ_REL) & 3;
             uint64_t t = host_us();
-            if (pic_buf[pic_out].bw) pic_show(pic_buf[pic_out].big, pic_buf[pic_out].bw, pic_buf[pic_out].bh, 1);
+            if (pic_buf[pic_out].bw) pic_show(pic_buf[pic_out].at, pic_buf[pic_out].bw, pic_buf[pic_out].bh, 1);
             else pic_show(pic_buf[pic_out].px, pic_buf[pic_out].w, pic_buf[pic_out].h, 0);
             pic_buf[pic_out].bw = 0;
             pic_us += host_us() - t; pic_n++;
@@ -20909,6 +21387,21 @@ static void rt_stop(const char *fmt, ...)
     out("Graphics card: %s%s\n", gpu_note, gpu_have ? gpu_want ? " (it draws the game)" : " (ready, but switched off with F8)" : "");
     if (gpu_pics) out("  %llu pictures at %d x %d, %.1f ms each to hand them over + %.1f ms until they were back; %llu textures made, %llu MB on the card; copies used in an odd way: %llu not known, %llu other size, %llu other format, %llu with colour table, %llu without room\n",
                       gpu_pics, EFB_W * gpu_fine, EFB_H * gpu_fine, (double)gpu_us / 1000.0 / (double)gpu_pics, (double)gpu_wait_us / 1000.0 / (double)gpu_pics, gpu_made, gpu_bytes >> 20, gpu_odd[0], gpu_odd[1], gpu_odd[2], gpu_odd[3], gpu_odd[4]);
+    if (gpu_vk) { char t[900]; vkr_times(t, sizeof t); out("%s", t); }
+    if (mvs_pics) {
+        out("  Motion: %llu pictures; of %.1f draws in 3D each %.2f %% were found in the picture before (%.2f %% of their points); %.2f ms a picture to find them; a draw's first point moved %.2f Wii pixels on average\n",
+            mvs_pics, (double)mvs_draws / (double)mvs_pics, 100.0 * (double)mvs_found / (double)(mvs_draws ? mvs_draws : 1), 100.0 * (double)mvs_pts_found / (double)(mvs_pts ? mvs_pts : 1),
+            (double)mvs_us / 1000.0 / (double)mvs_pics, mvs_far / (double)(mvs_count ? mvs_count : 1));
+        static const char *const w[4] = {"", "not there before", "another number of points", "more of them now"};
+        for (int r = 0; r < 24 && r < mvs_nmiss; r++) {
+            int k = -1;
+            for (int j = 0; j < mvs_nmiss; j++) if (mvs_miss[j].n && (k < 0 || mvs_miss[j].n > mvs_miss[k].n)) k = j;
+            if (k < 0) break;
+            const MvMiss *m = &mvs_miss[k];
+            out("    not found %u x: type %d, %d points, vcd %05X, texture %X, key %016llX: %s\n", m->n, m->type, m->pts, m->vcd, m->tex, (unsigned long long)m->key, w[m->why]);
+            mvs_miss[k].n = 0;
+        }
+    }
     out("MagnaGuard test (F6): %s; chosen %d;", ins_can ? "possible" : "not possible with this disc", ins_mode);
     for (int k = 0; k < ins_cosn; k++) out(" %s: %s, last loaded with %d%s", ins_cos[k].name, ins_cos[k].can == 2 ? "body and moves" : "body only", ins_cos[k].now, k + 1 < ins_cosn ? "," : "");
     out("\n");

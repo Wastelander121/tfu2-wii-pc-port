@@ -208,6 +208,8 @@ static int og_lit(void) { return cpulight_sel; }         static void os_lit(int 
 static int og_pose(void) { return nopose_sel; }          static void os_pose(int v) { nopose_sel = v; save_menu(); }
 static int og_shd(void) { return noshader_sel; }         static void os_shd(int v) { noshader_sel = v; save_menu(); }
 static int og_cin(void) { return nocin_sel; }            static void os_cin(int v) { nocin_sel = v; save_menu(); }
+static int motion_sel;                    /* TFU2, Vulkan: the picture shows how everything moves (TFU2_SHOW_MOTION) */
+static int og_mot(void) { return motion_sel; }           static void os_mot(int v) { motion_sel = v; save_menu(); }
 /* TFU2's cheats (native_cheats.txt): each opens something without earning it; all off by default */
 enum { CH_N = 8 };
 static const char *const ch_name[CH_N] = {"costumes", "crystals", "powers", "levels", "unleashed", "cheats", "help", "multiplayer"};
@@ -216,7 +218,7 @@ static void write_cheats(void);
 #define CHEAT(i) static int og_ch##i(void) { return ch_sel[i]; } static void os_ch##i(int v) { ch_sel[i] = v; write_cheats(); }
 CHEAT(0) CHEAT(1) CHEAT(2) CHEAT(3) CHEAT(4) CHEAT(5) CHEAT(6) CHEAT(7)
 /* tab: 1 General, 2 Graphics, 3 Debug, 4 Experimental, 5 Cheats (stab + 1); only: one game (0: both); the lists' order is the order on the page */
-static const struct { int tab, only; const wchar_t *label; int n; const wchar_t *ch[6]; int (*get)(void); void (*set)(int); } opts[] = {
+static const struct { int tab, only; const wchar_t *label; int n; const wchar_t *ch[7]; int (*get)(void); void (*set)(int); } opts[] = {
     {1, LSD, L"Everything unlocked", 2, {L"On", L"Off"}, og_unlock, os_unlock},
     {1, TFU, L"Company logos at the start", 2, {L"Play", L"Skip"}, og_logo, os_logo},
     {1, TFU, L"Debug menu  (Back + Start)", 2, {L"On", L"Off"}, og_dbg, os_dbg},
@@ -230,7 +232,8 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {2, 0, L"Screen", 2, {L"Window", L"Full screen"}, og_full, os_full},
     {2, 0, L"Aspect Ratio", 2, {L"4:3", L"16:9"}, og_shape, os_shape},
     {2, 0, L"Frame Rate", 4, {L"30 (Default)", L"60 FPS (Recommended)", L"120 (Experimental)", L"240 (Experimental)"}, og_fps, os_fps},
-    {2, 0, L"Anti-Aliasing", 6, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x"}, og_aa, os_aa},
+    {2, LSD, L"Anti-Aliasing", 6, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x"}, og_aa, os_aa},
+    {2, TFU, L"Anti-Aliasing", 7, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x", L"TAA (Vulkan, Experimental)"}, og_aa, os_aa},
     {2, 0, L"Anisotropic filtering", 3, {L"4x", L"8x", L"16x"}, og_aniso, os_aniso},
     {4, TFU, L"Keyboard and mouse camera", 2, {L"New", L"Original"}, og_kbcam, os_kbcam},
     {4, TFU, L"Controller camera", 2, {L"New", L"Original"}, og_padcam, os_padcam},
@@ -254,6 +257,7 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {3, TFU, L"Character animation smoothing", 2, {L"On", L"Off"}, og_pose, os_pose},
     {3, TFU, L"Graphics card shader speed-ups", 2, {L"On", L"Off"}, og_shd, os_shd},
     {3, TFU, L"Cutscene object smoothing", 2, {L"On", L"Off"}, og_cin, os_cin},
+    {3, TFU, L"Motion vectors (Vulkan)", 2, {L"Hide", L"Show"}, og_mot, os_mot},
 };
 #define OPT_N ((int)(sizeof opts / sizeof opts[0]))
 #define OPT_COLX 370                                     /* the second column, from MX */
@@ -556,13 +560,14 @@ static void write_camera(int inv)
 
 static void write_graphics(void)
 {
-    static const char *aa[6] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8"};
-    char t[700];
+    static const char *aa[7] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8", "taa"};
+    char t[1000];
     snprintf(t, sizeof t, "aa=%s\naniso=%d\napi=%s\n\nThis file belongs to %ls (only with the graphics card drawing, not the CPU).\n"
              "aa: none, fxaa, smaa (smoothing of the finished picture), msaa2, msaa4, msaa8 (several samples per pixel: the\n"
-             "smoothest edges, the most work for the card). aniso: 4, 8 or 16 - how sharp textures stay when seen at an angle.\n"
+             "smoothest edges, the most work for the card)%s. aniso: 4, 8 or 16 - how sharp textures stay when seen at an angle.\n"
              "api: d3d11, or vulkan (an experiment; Direct3D 11 draws if this PC can't do it).\n",
-             aa[aa_sel < 0 || aa_sel > 5 ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, vulkan_sel ? "vulkan" : "d3d11", G_TITLE);
+             aa[aa_sel < 0 || aa_sel > (THIS_GAME == TFU ? 6 : 5) ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, vulkan_sel ? "vulkan" : "d3d11", G_TITLE,
+             THIS_GAME == TFU ? ", taa (smoothed over several pictures: needs vulkan,\nDirect3D 11 uses smaa instead)" : "");
     write_text(L"native_graphics.txt", t);
 }
 
@@ -592,8 +597,8 @@ static void write_logos(int skip)
 static void save_menu(void)
 {
     char t[200];
-    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\ncpucut=%d\nonedecode=%d\ncpulight=%d\nnopose=%d\nnoshader=%d\nnocin=%d\ncard=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h,
-             menu_sel, FPS_OF(fps60_sel), cpucut_sel, onedec_sel, cpulight_sel, nopose_sel, noshader_sel, nocin_sel, card_sel);
+    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\ncpucut=%d\nonedecode=%d\ncpulight=%d\nnopose=%d\nnoshader=%d\nnocin=%d\nmotion=%d\ncard=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h,
+             menu_sel, FPS_OF(fps60_sel), cpucut_sel, onedec_sel, cpulight_sel, nopose_sel, noshader_sel, nocin_sel, motion_sel, card_sel);
     write_text(L"native_menu.txt", t);
 }
 
@@ -626,9 +631,9 @@ static void load_settings(void)
     padcam_off = strstr(b, "padcam=off") != NULL;
     aa_sel = 0; aniso_sel = 2; vulkan_sel = 0;
     if (read_text(L"native_graphics.txt", b, sizeof b)) {
-        static const char *aa[6] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8"};
+        static const char *aa[7] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8", "taa"};
         const char *p = strstr(b, "aa=");
-        if (p) for (int i = 0; i < 6; i++) if (!strncmp(p + 3, aa[i], strlen(aa[i]))) aa_sel = i;
+        if (p) for (int i = 0; i < (THIS_GAME == TFU ? 7 : 6); i++) if (!strncmp(p + 3, aa[i], strlen(aa[i]))) aa_sel = i;
         p = strstr(b, "aniso=");
         if (p) aniso_sel = atoi(p + 6) == 4 ? 0 : atoi(p + 6) == 8 ? 1 : 2;
         vulkan_sel = THIS_GAME == TFU && strstr(b, "api=vulkan") != NULL && strstr(b, "api=vulkan") < strstr(b, "This file");
@@ -661,6 +666,8 @@ static void load_settings(void)
         noshader_sel = p && p[9] == '1';
         p = strstr(b, "nocin=");
         nocin_sel = p && p[6] == '1';
+        p = strstr(b, "motion=");
+        motion_sel = p && p[7] == '1';
         p = strstr(b, "card=");
         card_sel = p && (p[5] == '1' || p[5] == '2') ? p[5] - '0' : 0;
         p = strstr(b, "res=");
@@ -1050,6 +1057,7 @@ static void game_env(void)                               /* the game reads these
     SetEnvironmentVariableW(L"TFU2_NO_SPEC", noshader_sel ? L"1" : NULL);
     SetEnvironmentVariableW(L"TFU2_NO_FASTPS", noshader_sel ? L"1" : NULL);
     SetEnvironmentVariableW(L"TFU2_NO_CINELEM", nocin_sel ? L"1" : NULL);
+    SetEnvironmentVariableW(L"TFU2_SHOW_MOTION", motion_sel ? L"1" : NULL);
 }
 
 static int start(void)                                   /* 1: the game is on its way */
@@ -1474,15 +1482,22 @@ static void page_settings(HDC dc)
         if (gpu_sel && vulkan_sel) wcscat(n, L"Vulkan is new: if something looks wrong or runs badly, choose Direct3D 11. If this PC can't use Vulkan, the game uses Direct3D 11 by itself.\n"
                                                L"The first start with Vulkan builds what it needs, which can take a few minutes.\n");
         if (gpu_sel && aa_sel == 5) wcscat(n, L"MSAA 8x smooths edges best but costs the most: at a high Render Resolution it needs a strong card.\n");
+        if (gpu_sel && aa_sel == 6) wcscat(n, vulkan_sel ? L"TAA smooths edges over several pictures. It is new: look for smearing or trails behind moving things.\n"
+                                                         : L"TAA needs the Vulkan renderer: Direct3D 11 uses SMAA instead.\n");
         text(dc, MX, OPT_Y0 + 4 * OPT_ROW, 700, 120, n, 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else if (stab == 2) {
         const int ty = OPT_Y0 + opt_rows(3) * OPT_ROW;        /* (under the lists, however many this game has) */
-        text(dc, MX, ty, 700, 80, !ov_fps && !ov_cpu && !ov_gpu ? L"The overlay: press F3 in the game. All three hidden: F3 does nothing." :
+        const int none = !ov_fps && !ov_cpu && !ov_gpu;
+        if (THIS_GAME == TFU) {                           /* (no room under them: beside the last one) */
+            wchar_t n[400];
+            _snwprintf(n, 400, L"%ls\n%ls%ls", none ? L"The overlay is all hidden: F3 does nothing." : L"F3 in the game shows or hides the overlay.",
+                       autopress_sel ? L"Auto press on: the game plays itself through the menus.\n" : L"",
+                       motion_sel ? gpu_sel && vulkan_sel ? L"Motion vectors: colour = moving, grey = still, purple = new or unknown." : L"Motion vectors need the Vulkan renderer (Graphics)." : L"");
+            n[399] = 0;
+            text(dc, MX + 370, ty - OPT_ROW + 2, 330, 64, n, 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
+        } else text(dc, MX, ty, 700, 80, none ? L"The overlay: press F3 in the game. All three hidden: F3 does nothing." :
              L"The overlay: press F3 in the game to show or hide it, in the top left corner. CPU and GPU give the whole PC's use, and the game's share in brackets."
              , 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
-        if (THIS_GAME == TFU)
-            text(dc, MX, ty + 44, 700, 40, autopress_sel ? L"Auto press on: with nobody pressing anything, the game plays itself through the menus." :
-                 L"Auto press off: the game only does what you press.", 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else if (stab == 4) {
         text(dc, MX, OPT_Y0 + opt_rows(5) * OPT_ROW, 700, 80,
              L"Each one opens something in the game's menus without earning it. "
