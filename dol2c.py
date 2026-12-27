@@ -7578,17 +7578,17 @@ static unsigned long long ptr_rings_hidden;
    put together in order as before. The same points, worked out by more cores. (TFU2_ONE_DECODE=1: the chip's thread alone.) */
 typedef struct { const uint8_t *src; GxVert *dst; } DecJob;
 static DecJob *dec_job; static unsigned dec_cap;
-static volatile uint64_t dec_tk;                          /* the next 64 to take: this round's number (high half), where (low half) */
-static volatile unsigned dec_ng[2], dec_done, dec_gen;   /* how many in each round (by its number's last bit); done this round */
+static volatile uint64_t dec_tk;                          /* the next 64 to take: how many there are this round (high half), where (low half) */
+static volatile unsigned dec_done, dec_gen;              /* done this round; the round's number */
 static int dec_helpers;                                   /* 0: none (few cores, or switched off) */
 static volatile int dec_sleep[4];
 static void *dec_bell[4];
 static void dec_work(void)
 {
     for (;;) {
-        /* (a ticket names its round: a helper late from the last round takes from this one, with this one's count) */
+        /* (a ticket brings its round's count along: a helper held up right after taking one can't mix it with a later round's) */
         const uint64_t t = __atomic_fetch_add(&dec_tk, 64u, __ATOMIC_ACQ_REL);
-        const unsigned a = (unsigned)t, n = __atomic_load_n(&dec_ng[(t >> 32) & 1], __ATOMIC_ACQUIRE);
+        const unsigned a = (unsigned)t, n = (unsigned)(t >> 32);
         if (a >= n) return;
         const unsigned b = a + 64u < n ? a + 64u : n;
         for (unsigned i = a; i < b; i++) gx_decode(dec_job[i].src, dec_job[i].dst);
@@ -7630,8 +7630,7 @@ static void dec_run(unsigned n)                           /* dec_job[0..n): work
 {
     const unsigned g = dec_gen + 1u;
     __atomic_store_n(&dec_done, 0, __ATOMIC_RELAXED);
-    __atomic_store_n(&dec_ng[g & 1], n, __ATOMIC_RELEASE);
-    __atomic_store_n(&dec_tk, (uint64_t)g << 32, __ATOMIC_SEQ_CST);
+    __atomic_store_n(&dec_tk, (uint64_t)n << 32, __ATOMIC_SEQ_CST);
     __atomic_store_n(&dec_gen, g, __ATOMIC_SEQ_CST);
     for (int i = 0; i < dec_helpers; i++) if (__atomic_load_n(&dec_sleep[i], __ATOMIC_SEQ_CST)) SetEvent(dec_bell[i]);
     dec_work();
