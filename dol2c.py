@@ -2694,14 +2694,17 @@ void fsr_name(char *note, size_t n, int scale);           /* ... and for the ove
 # draws. (name, where it starts)
 VK_LIST = [("vs_draw", "vs"), ("ps_draw", "ps"), ("ps_one", "ps"), ("ps_spec", "ps"), ("vs_quad", "vq"), ("ps_fill", "pc"),
            ("ps_copy", "pk"), ("ps_show", "pw"), ("ps_zres", "pz"), ("ps_fxaa", "pf"), ("vs_se", "ve"), ("ps_se", "pe"),
-           ("vs_sb", "vb"), ("ps_sb", "pb"), ("vs_sn", "vn"), ("ps_sn", "pn"), ("vs_move", "vs"), ("ps_move", "pm"), ("ps_movt", "ps"),
+           ("vs_sb", "vb"), ("ps_sb", "pb"), ("vs_sn", "vn"), ("ps_sn", "pn"), ("vs_move", "vs"), ("vs_mov1", "vm"), ("ps_move", "pm"), ("ps_movt", "ps"), ("ps_movs", "ps"),
            ("ps_see", "ps"), ("ps_taa", "ps"), ("ps_fin", "pi"), ("ps_fdn", "pd"), ("ps_fup", "pu")]
 VK_MADE = 5                                               # (one more whenever vk_make itself makes something else)
 
 
-MOVE_HLSL = """float2 moved(VO i) { if (i.m0.z < 0.999 || i.m0.w <= 1e-5 || i.m1.z <= 1e-5) return float2(10000, 10000);
- return clamp(i.m1.xy / i.m1.z - i.m0.xy / i.m0.w, -9000, 9000); }
-float2 pm(VO i) : SV_Target { return moved(i); }
+MOVE_HLSL = """float2 moved(float4 a, float3 b) { if (a.z < 0.999 || a.w <= 1e-5 || b.z <= 1e-5) return float2(10000, 10000);
+ return clamp(b.xy / b.z - a.xy / a.w, -9000, 9000); }
+struct WI { float4 p:P; float4 q:Q; }; struct WO { float4 p:SV_Position; float4 m0:M0; float3 m1:M1; float3 cd:SV_ClipDistance0; };
+WO vm(WI v) { WO o; float w = v.p.w; float sx = v.p.x * vp0.x + vp0.z * w, sy = v.p.y * vp0.y + vp0.w * w; o.m0 = v.q; o.m1 = float3(sx, sy, w);
+@@PLACE@@ return o; }
+float2 pm(WO i) : SV_Target { return moved(i.m0, i.m1); }
 """
 SEE_HLSL = """Texture2D A:register(t0); Texture2D<float2> V:register(t1);
 struct Q { float4 p:SV_Position; float4 c:C0; };
@@ -2807,22 +2810,25 @@ def vk_programs():
     own = draw.replace("#define SPA(n) spa[n]\n#define LOOPA [unroll]", "#define SPA(n) spaf(n)\n#define LOOPA [unroll]")
     if own == draw:
         raise ValueError("SPEC's part of hlsl_draw has changed: vk_programs must follow")
-    # motion: the same points, with their place in the last picture beside them; pm: only the motion, ps_movt: where the
-    # whole draw program would leave a pixel out, so does this one
+    # motion: the same points, with their place in the last picture beside them. vm, pm: solid things - only the place and the
+    # motion; vs, ps (ps_movt): where the whole draw program would leave a pixel out, so does this one, and ps_movs is that
+    # made for one set-up (SPEC). A weak card needs those: with the general program alone this took 31 to 62 ms on an Intel UHD
     def swap(t, *pairs):
         for a, b in pairs:
             if t.count(a) != 1:
                 raise ValueError("hlsl_draw has changed: vk_programs must follow (%s)" % a[:40])
             t = t.replace(a, b)
         return t
+    a, b = draw.index(" o.cd = float3(1, 1, 1);"), draw.index(" o.c0 = v.c0; o.c1 = v.c1;\n")
     move = swap(draw, ("float3 t6:T6; float3 t7:T7; };\nstruct VO", "float3 t6:T6; float3 t7:T7; float4 q:Q; };\nstruct VO"),
                 ("float3 t7:T7; float3 cd:SV_ClipDistance0; };", "float3 t7:T7; float4 m0:M0; float3 m1:M1; float3 cd:SV_ClipDistance0; };"),
                 ("VO vs(VI v) { VO o;", "VO vs(VI v) { VO o; o.m0 = v.q; "),
                 (" o.c0 = v.c0; o.c1 = v.c1;\n", " o.c0 = v.c0; o.c1 = v.c1; o.m1 = float3(sx, sy, w);\n"),
-                ("struct PO { float4 c:SV_Target0; float4 a:SV_Target1; };", MOVE_HLSL),
+                ("struct PO { float4 c:SV_Target0; float4 a:SV_Target1; };", MOVE_HLSL.replace("@@PLACE@@", draw[a:b].rstrip())),
                 ("PO ps(VO i) {", "float2 ps(VO i) : SV_Target {"),
-                (" PO o2; o2.c = float4(e.rgb, m1.z >= 0 ? m1.z : e.a) / 255.0; o2.a = (e.a / 255.0).xxxx; return o2; }", " return moved(i); }"))
-    known = {"vs_move": move, "ps_move": move, "ps_movt": move, "ps_see": SEE_HLSL, "ps_taa": TAA_HLSL, "ps_fin": FSR_HLSL, "ps_fdn": FSR_HLSL, "ps_fup": FSR_HLSL, "vs_draw": draw, "ps_draw": draw, "ps_one": "#define ONE 1\n" + draw, "ps_spec": spec + own, "ps_fxaa": fxaa}
+                (" PO o2; o2.c = float4(e.rgb, m1.z >= 0 ? m1.z : e.a) / 255.0; o2.a = (e.a / 255.0).xxxx; return o2; }", " return moved(i.m0, i.m1); }"))
+    movs = spec + swap(move, ("#define SPA(n) spa[n]\n#define LOOPA [unroll]", "#define SPA(n) spaf(n)\n#define LOOPA [unroll]"))
+    known = {"vs_move": move, "vs_mov1": move, "ps_move": move, "ps_movt": move, "ps_movs": movs, "ps_see": SEE_HLSL, "ps_taa": TAA_HLSL, "ps_fin": FSR_HLSL, "ps_fdn": FSR_HLSL, "ps_fup": FSR_HLSL, "vs_draw": draw, "ps_draw": draw, "ps_one": "#define ONE 1\n" + draw, "ps_spec": spec + own, "ps_fxaa": fxaa}
     return [(n, e, known.get(n) or (smaa if n[3:] in ("se", "sb", "sn") else rest)) for n, e in VK_LIST]
 
 
@@ -3687,13 +3693,14 @@ static VkPipeline pipe_make(int vs, int ps, const int32_t *spec, int nspec, VkFo
     VkPipelineShaderStageCreateInfo st[2] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = mods[vs], .pName = vk_code[vs].entry},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = mods[ps], .pName = vk_code[ps].entry, .pSpecializationInfo = nspec ? &si : NULL}};
-    /* (game: 0 no points, 1 the game's, 2 with their last places) */
+    /* (game: 0 no points, 1 the game's, 2 with their last places, 3 nothing but both places) */
     VkVertexInputBindingDescription vb[2] = {{0, VERT, VK_VERTEX_INPUT_RATE_VERTEX}, {1, 16, VK_VERTEX_INPUT_RATE_VERTEX}};
     VkVertexInputAttributeDescription va[12] = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 32}};
     for (uint32_t i = 0; i < 8; i++) { va[3 + i].location = 3 + i; va[3 + i].binding = 0; va[3 + i].format = VK_FORMAT_R32G32B32_SFLOAT; va[3 + i].offset = 48 + 12 * i; }
     va[11].location = 11; va[11].binding = 1; va[11].format = VK_FORMAT_R32G32B32A32_SFLOAT; va[11].offset = 0;
-    VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = (uint32_t)game,
-        .pVertexBindingDescriptions = vb, .vertexAttributeDescriptionCount = game == 2 ? 12 : game ? 11 : 0, .pVertexAttributeDescriptions = va};
+    if (game == 3) { va[1] = va[11]; va[1].location = 1; }
+    VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = game > 2 ? 2 : (uint32_t)game,
+        .pVertexBindingDescriptions = vb, .vertexAttributeDescriptionCount = game == 3 ? 2 : game == 2 ? 12 : game ? 11 : 0, .pVertexAttributeDescriptions = va};
     VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
     VkPipelineViewportStateCreateInfo vp = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
     /* (depthClamp: a depth outside the range is held at its end, nothing is cut there - as with recomp_gpu.c's states) */
@@ -3748,6 +3755,8 @@ static Spec sp_tab[SP_N];
 static int sp_q[SP_N]; static volatile LONG sp_qw, sp_qr;
 static HANDLE sp_wake, sp_thr;
 static int sp_off;
+#define SP_MOVE 4096                                      /* (instead of a blending: for the motion pass) */
+static const VkPipelineColorBlendAttachmentState move_mix = {.colorWriteMask = 3};
 static DWORD WINAPI sp_worker(LPVOID u)
 {
     (void)u;
@@ -3756,7 +3765,7 @@ static DWORD WINAPI sp_worker(LPVOID u)
         Spec *e = &sp_tab[sp_q[sp_qr % SP_N]];
         int32_t c[69] = {0};
         memcpy(c, e->k + 1, (size_t)(e->nk - 1) * 4);
-        e->p = game_pipe(VK_CODE_ps_spec, c, 69, e->k[0]);
+        e->p = e->k[0] == SP_MOVE ? pipe_make(VK_CODE_vs_move, VK_CODE_ps_movs, c, 69, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 2) : game_pipe(VK_CODE_ps_spec, c, 69, e->k[0]);
         InterlockedExchange(&e->state, e->p ? 3 : 4);
         InterlockedIncrement(&sp_qr);
     }
@@ -3766,7 +3775,7 @@ static VkPipeline spec_get(const GpuDraw *d, int blend)
 {
     if (sp_off || d->ind[0] || d->m0[0] < 1 || d->m0[0] > 16) return VK_NULL_HANDLE;
     int32_t k[SP_K]; int nk = 0;
-    k[nk++] = eds3 ? 0 : blend & 4095;
+    k[nk++] = blend == SP_MOVE ? blend : eds3 ? 0 : blend & 4095;
     k[nk++] = d->m0[0]; k[nk++] = d->m0[1]; k[nk++] = d->m0[2]; k[nk++] = d->m0[3]; k[nk++] = d->ind[2];
     for (int n = 0; n < d->m0[0]; n++) for (int j = 0; j < 4; j++) k[nk++] = d->st[n * 2][j];
     uint32_t h = 2166136261u;
@@ -3979,7 +3988,7 @@ static Img *post_run(void)                                /* FXAA / SMAA over th
    Wii's pixels; 10000: not known). The blending of the game's draws leaves no room for a second picture beside theirs, so
    what covers the picture for good (what writes depth, and the backdrop before it) is noted while it is drawn and drawn
    once more at the end, with a depth of its own - then it doesn't matter what became of the real one on the way. */
-typedef struct { VkDescriptorSet s; uint32_t off, z; int kind, cull, depth, test, first, n; int32_t box[4]; } Again;   /* kind: 0 a clear, 1 triangles */
+typedef struct { VkDescriptorSet s; uint32_t off, z; int kind, cull, depth, test, first, n; VkPipeline p; int32_t box[4]; } Again;   /* kind: 0 a clear, 1 triangles */
 static Again *again; static int nagain, cagain;
 static int taa, hist_i, hist_ok, scene_done;              /* TAA: on; the history written last, usable; this picture's 3D is over */
 static float jit0[2];                                     /* ... and the last one's (velo: its motion) */
@@ -4002,6 +4011,7 @@ static void motion_state(const GpuDraw *d, int depth, const int *box)
     Again *a = &mv_st.a;
     a->kind = 1; a->s = set_now; a->off = off_now; a->cull = d->ind[3] & 3; a->depth = depth;
     a->test = !((a0 == 7 && a1 == 7 && l != 2) || (l == 1 && (a0 == 7 || a1 == 7)));   /* (pixels can be left out by their alpha) */
+    a->p = a->test ? spec_get(d, SP_MOVE) : VK_NULL_HANDLE;   /* (its own small program: the general one is far too much for a weak card) */
     memcpy(a->box, box, sizeof a->box);
 }
 static void motion_draw(int first, int n)
@@ -4013,11 +4023,11 @@ static void motion_draw(int first, int n)
     if (!(a = again_new())) return;
     *a = mv_st.a; a->first = first; a->n = n;
 }
-static VkPipeline move_pipe(int test)
+static VkPipeline move_pipe(int test)                     /* (test: until this set-up's own program is there, see motion_state) */
 {
     static VkPipeline p[2];
-    static const VkPipelineColorBlendAttachmentState mix = {.colorWriteMask = 3};
-    if (!p[test] && !(p[test] = pipe_make(VK_CODE_vs_move, test ? VK_CODE_ps_movt : VK_CODE_ps_move, NULL, 0, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &mix, 2))) lost = 1;
+    if (!p[test] && !(p[test] = test ? pipe_make(VK_CODE_vs_move, VK_CODE_ps_movt, NULL, 0, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 2) :
+                                       pipe_make(VK_CODE_vs_mov1, VK_CODE_ps_move, NULL, 0, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 3))) lost = 1;
     return p[test];
 }
 static void motion_pass(void)
@@ -4048,7 +4058,7 @@ static void motion_pass(void)
             vkCmdBindIndexBuffer(C, L->ib.b, 0, VK_INDEX_TYPE_UINT32);
             quad_on = 0;
         }
-        const VkPipeline p = move_pipe(a->test);
+        const VkPipeline p = a->p ? a->p : move_pipe(a->test);
         if (!p) return;
         const uint32_t o[2] = {a->off, 0};
         vkCmdBindPipeline(C, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
@@ -5135,8 +5145,8 @@ typedef struct { ID3D11Texture2D *t; ID3D11RenderTargetView *r; ID3D11ShaderReso
 static int taa, velk = 1;                                 /* on; the motion is this many times coarser than the picture (each way) */
 static Pic hist[2], vel, velo, ecn;                       /* the history (two in turn), this picture's motion and the last one's, the game's picture as it comes out */
 static ID3D11Texture2D *velz; static ID3D11DepthStencilView *velz_d; static ID3D11ShaderResourceView *velz_v;
-static ID3D11VertexShader *vs_move; static ID3D11PixelShader *ps_move, *ps_movt, *ps_taa;
-static ID3D11InputLayout *layout_mv; static ID3D11Buffer *mb; static size_t mb_n; static int mb_open;
+static ID3D11VertexShader *vs_move, *vs_mov1; static ID3D11PixelShader *ps_move, *ps_movt, *ps_taa;
+static ID3D11InputLayout *layout_mv, *layout_m1; static ID3D11Buffer *mb; static size_t mb_n; static int mb_open;
 static int moving, scene_done, hist_i, hist_ok;
 static float jit[2], jit0[2];                             /* this picture's shift and the last one's, in the Wii's pixels */
 static int wrong(HRESULT h) { if (FAILED(h)) { lost = 1; return 1; } return 0; }
@@ -5230,7 +5240,12 @@ static int taa_setup(pD3DCompile comp)                    /* 0: this card or its
     const int ok = !FAILED(ID3D11Device_CreateVertexShader(D, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &vs_move)) &&
                    !FAILED(ID3D11Device_CreateInputLayout(D, ie, 12, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), &layout_mv));
     ID3D10Blob_Release(b);
-    if (!ok || !(ps_move = ps_from(comp, hlsl_move, "pm")) || !(ps_movt = ps_from(comp, hlsl_move, "ps")) || (!gpu_fsr && !(ps_taa = ps_from(comp, hlsl_taa, "ps")))) return 0;
+    if (!(b = build(comp, hlsl_move, "vm", "vs_5_0", note, sizeof note))) return 0;
+    const D3D11_INPUT_ELEMENT_DESC i1[2] = {ie[0], ie[11]};   /* (solid things: nothing but both places) */
+    const int ok1 = !FAILED(ID3D11Device_CreateVertexShader(D, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &vs_mov1)) &&
+                    !FAILED(ID3D11Device_CreateInputLayout(D, i1, 2, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), &layout_m1));
+    ID3D10Blob_Release(b);
+    if (!ok || !ok1 || !(ps_move = ps_from(comp, hlsl_move, "pm")) || !(ps_movt = ps_from(comp, hlsl_move, "ps")) || (!gpu_fsr && !(ps_taa = ps_from(comp, hlsl_taa, "ps")))) return 0;
     D3D11_TEXTURE2D_DESC d;
     memset(&d, 0, sizeof d);
     d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT;
@@ -5494,7 +5509,7 @@ static HANDLE sp_wake, sp_thr;
 static DWORD WINAPI sp_worker(LPVOID u)
 {
     (void)u;
-    static char src[sizeof hlsl_draw + 4096];
+    static char src[(sizeof hlsl_draw > sizeof hlsl_move ? sizeof hlsl_draw : sizeof hlsl_move) + 4096];
     for (;;) {
         if (sp_qr == sp_qw) { WaitForSingleObject(sp_wake, 200); continue; }
         Spec *e = &sp_tab[sp_q[sp_qr % SP_N]];
@@ -5504,7 +5519,7 @@ static DWORD WINAPI sp_worker(LPVOID u)
                           nst, k[1], k[2], k[3], k[4], nst);
         for (int n = 0; n < nst; n++) at += snprintf(src + at, 4096 - at, "%sint4(%d, %d, %d, %d)", n ? ", " : "", k[5 + 4 * n], k[6 + 4 * n], k[7 + 4 * n], k[8 + 4 * n]);
         at += snprintf(src + at, 4096 - at, "};\n");
-        memcpy(src + at, hlsl_draw, sizeof hlsl_draw);
+        if (k[e->nk - 1]) memcpy(src + at, hlsl_move, sizeof hlsl_move); else memcpy(src + at, hlsl_draw, sizeof hlsl_draw);
         ID3DBlob *b = NULL, *er = NULL;
         if (!FAILED(sp_comp(src, strlen(src), NULL, NULL, NULL, "ps", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &er)) && b) { e->blob = b; InterlockedExchange(&e->state, 2); }
         else InterlockedExchange(&e->state, 4);
@@ -5513,12 +5528,13 @@ static DWORD WINAPI sp_worker(LPVOID u)
     }
     return 0;
 }
-static ID3D11PixelShader *spec_get(const GpuDraw *d)       /* this set-up's own program, if there is one by now */
+static ID3D11PixelShader *spec_get(const GpuDraw *d, int move)   /* move: the one for the motion pass; this set-up's own program, if there is one by now */
 {
     if (!sp_comp || d->ind[0] || d->m0[0] < 1 || d->m0[0] > 16) return NULL;
     int32_t k[SP_K]; int nk = 0;
     k[nk++] = d->m0[0]; k[nk++] = d->m0[1]; k[nk++] = d->m0[2]; k[nk++] = d->m0[3]; k[nk++] = d->ind[2];
     for (int n = 0; n < d->m0[0]; n++) for (int j = 0; j < 4; j++) k[nk++] = d->st[n * 2][j];
+    k[nk++] = move;
     uint32_t h = 2166136261u;
     for (int i = 0; i < nk; i++) { h ^= (uint32_t)k[i]; h *= 16777619u; }
     for (int t = 0; t < 32; t++) {
@@ -5631,7 +5647,7 @@ static ID3D11ShaderResourceView *post_run(void)           /* FXAA / SMAA over th
    The same as recomp_vk.c's, where it is explained: every picture is drawn a fraction of a pixel aside (jit); what covers
    it for good is drawn once more into a picture of its own that says how far everything moved; and the picture is mixed
    into what the ones before added up to, taken from where each pixel was then. All of it only with taa. */
-typedef struct { GpuDraw d; ID3D11ShaderResourceView *v[8]; ID3D11SamplerState *s[8]; int cull, depth, test; int32_t box[4]; } Setup;   /* a set-up to be drawn with again */
+typedef struct { GpuDraw d; ID3D11ShaderResourceView *v[8]; ID3D11SamplerState *s[8]; int cull, depth, test; ID3D11PixelShader *ps; int32_t box[4]; } Setup;   /* a set-up to be drawn with again */
 typedef struct { int setup, first, n; uint32_t z; int32_t box[4]; } Again;   /* setup -1: a clear */
 static Setup *setups; static int nsetups, csetups;
 static Again *again; static int nagain, cagain;
@@ -5692,6 +5708,8 @@ static void motion_state(const GpuDraw *d, ID3D11ShaderResourceView **v, ID3D11S
     u->d = *d; u->cull = d->ind[3] & 3; u->depth = depth;
     u->test = !((a0 == 7 && a1 == 7 && l != 2) || (l == 1 && (a0 == 7 || a1 == 7)));   /* (pixels can be left out by their alpha) */
     memcpy(u->box, box, sizeof u->box);
+    u->ps = u->test ? spec_get(d, 1) : ps_move;           /* (its own small program: the general one is far too much for a weak card) */
+    if (!u->ps) u->ps = ps_movt;
     if (u->test) for (int i = 0; i < 8; i++) { u->v[i] = v[i]; u->s[i] = s[i]; if (v[i]) ID3D11ShaderResourceView_AddRef(v[i]); }   /* (held until it was drawn with) */
 }
 static Again *again_new(void)
@@ -5743,11 +5761,9 @@ static void motion_pass(void)
         }
         if (!ready) {
             ID3D11Buffer *b[2] = {vb, mb}; const UINT stride[2] = {VERT, 16}, off[2] = {0, 0};
-            ID3D11DeviceContext_IASetInputLayout(X, layout_mv);
             ID3D11DeviceContext_IASetPrimitiveTopology(X, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ID3D11DeviceContext_IASetVertexBuffers(X, 0, 2, b, stride, off);
             ID3D11DeviceContext_IASetIndexBuffer(X, ib, DXGI_FORMAT_R32_UINT, 0);
-            ID3D11DeviceContext_VSSetShader(X, vs_move, NULL, 0);
             ID3D11DeviceContext_VSSetConstantBuffers(X, 0, 1, &cb_draw);
             ID3D11DeviceContext_PSSetConstantBuffers(X, 0, 1, &cb_draw);
             ready = 1;
@@ -5756,7 +5772,8 @@ static void motion_pass(void)
         if (a->setup != had) {
             const Setup *w = had < 0 ? NULL : &setups[had];
             fill(cb_draw, &u->d, sizeof u->d);
-            if (!w || w->test != u->test) ID3D11DeviceContext_PSSetShader(X, u->test ? ps_movt : ps_move, NULL, 0);
+            if (!w || w->test != u->test) { ID3D11DeviceContext_IASetInputLayout(X, u->test ? layout_mv : layout_m1); ID3D11DeviceContext_VSSetShader(X, u->test ? vs_move : vs_mov1, NULL, 0); }
+            if (!w || w->ps != u->ps) ID3D11DeviceContext_PSSetShader(X, u->ps, NULL, 0);
             if (u->test) { ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, u->v); ID3D11DeviceContext_PSSetSamplers(X, 0, 8, u->s); }
             if (!w || w->cull != u->cull) ID3D11DeviceContext_RSSetState(X, u->cull == 1 ? rast_cull[0] : u->cull == 2 ? rast_cull[1] : rast_box);
             if (!w || w->depth != u->depth) ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(u->depth), 0);
@@ -6107,7 +6124,7 @@ void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
     }
     {
         static ID3D11PixelShader *now;
-        ID3D11PixelShader *want = spec_get(d);
+        ID3D11PixelShader *want = spec_get(d, 0);
         if (!want) want = ps_one && d->m0[0] == 1 && !d->ind[0] ? ps_one : ps_draw;
         if (want != now || quad_was) { ID3D11DeviceContext_PSSetShader(X, want, NULL, 0); now = want; quad_was = 0; }
     }
