@@ -53,6 +53,7 @@ holder. Star Wars, The Force Unleashed and all related names and marks belong to
 Nintendo. This release holds only original code (the launcher and the translator) and TFU2PC_font_western.bin, a free
 stand-in for the Wii's system font made by the Dolphin project from Droid Sans (Apache License 2.0, see
 TFU2PC_font_license.txt). It contains no game code, game data or assets. Provided as it is, with no warranty.
-RIGHTS HOLDERS: if Nintendo, Lucasfilm, Disney or any other rights holder has a problem with this project, please open an issue
-at github.com/philippberk3l-ops/tfu2-wii-pc-port/issues. I'll take it down.
+RIGHTS HOLDERS: if Nintendo, Lucasfilm, Disney or any other rights holder has a problem with this project, please contact me
+first: open an issue at github.com/philippberk3l-ops/tfu2-wii-pc-port/issues and I'll answer. If you want it gone,
+I'll take it down myself.
 Source code: github.com/philippberk3l-ops/tfu2-wii-pc-port
