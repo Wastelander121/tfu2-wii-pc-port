@@ -20,6 +20,9 @@ Play the Wii version of **Star Wars: The Force Unleashed II** as a native Window
 
 > [!IMPORTANT]
 > **You need your own copy of the game.** No game files are included, and none will ever be provided.
+>
+> - **No game data is included.**
+> - **The port extracts nothing.** You extract your disc once with Dolphin. The game's archives stay packed after that: the port reads them in place and never changes them.
 
 ## Play in three steps
 
