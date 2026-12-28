@@ -192,6 +192,9 @@ static int og_shape(void) { return shape_sel == 2; }     static void os_shape(in
 static int og_fps(void) { return fps60_sel; }            static void os_fps(int v) { fps60_sel = v; save_menu(); }
 static int og_aa(void) { return aa_sel; }               static void os_aa(int v) { aa_sel = v; write_graphics(); }
 static int og_aniso(void) { return aniso_sel; }         static void os_aniso(int v) { aniso_sel = v; write_graphics(); }
+static int upscale_sel, quality_sel;      /* TFU2: Upscaling (0 none, 1 FSR3) and how much smaller the 3D is drawn for it (upscale=, quality= in native_graphics.txt) */
+static int og_ups(void) { return upscale_sel; }          static void os_ups(int v) { upscale_sel = v; write_graphics(); }
+static int og_upq(void) { return quality_sel; }          static void os_upq(int v) { quality_sel = v; write_graphics(); }
 static int og_kbcam(void) { return kbcam_off; }          static void os_kbcam(int v) { kbcam_off = v; write_camera(caminv_sel); }
 static int og_padcam(void) { return padcam_off; }        static void os_padcam(int v) { padcam_off = v; write_camera(caminv_sel); }
 static int og_inv(void) { return caminv_sel; }           static void os_inv(int v) { caminv_sel = v; write_camera(v); }
@@ -235,6 +238,8 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {2, LSD, L"Anti-Aliasing", 6, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x"}, og_aa, os_aa},
     {2, TFU, L"Anti-Aliasing", 7, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x", L"TAA (Experimental)"}, og_aa, os_aa},
     {2, 0, L"Anisotropic filtering", 3, {L"4x", L"8x", L"16x"}, og_aniso, os_aniso},
+    {2, TFU, L"Upscaling", 2, {L"None", L"FSR3"}, og_ups, os_ups},
+    {2, TFU, L"Upscaling Quality", 6, {L"Native", L"Ultra Quality", L"Quality", L"Balanced", L"Performance", L"Ultra Performance"}, og_upq, os_upq},
     {4, TFU, L"Keyboard and mouse camera", 2, {L"New", L"Original"}, og_kbcam, os_kbcam},
     {4, TFU, L"Controller camera", 2, {L"New", L"Original"}, og_padcam, os_padcam},
     {4, TFU, L"Camera up / down  (new cameras)", 2, {L"Normal", L"Inverted"}, og_inv, os_inv},
@@ -260,6 +265,11 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {3, TFU, L"Motion vectors (Vulkan)", 2, {L"Hide", L"Show"}, og_mot, os_mot},
 };
 #define OPT_N ((int)(sizeof opts / sizeof opts[0]))
+static int opt_locked(int i)                             /* a list that has no say now: grey, and it doesn't open */
+{
+    return (opts[i].set == os_aa && upscale_sel) ||        /* (the upscaler smooths the edges itself) */
+           (opts[i].set == os_upq && !upscale_sel);
+}
 #define OPT_COLX 370                                     /* the second column, from MX */
 #define OPT_W 330
 #define OPT_ROW 72                                       /* a label, then its box under it */
@@ -561,13 +571,17 @@ static void write_camera(int inv)
 static void write_graphics(void)
 {
     static const char *aa[7] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8", "taa"};
-    char t[1000];
-    snprintf(t, sizeof t, "aa=%s\naniso=%d\napi=%s\n\nThis file belongs to %ls (only with the graphics card drawing, not the CPU).\n"
+    static const char *ql[6] = {"native", "ultraquality", "quality", "balanced", "performance", "ultraperformance"};
+    char t[1500], up[80] = "";
+    if (THIS_GAME == TFU) snprintf(up, sizeof up, "upscale=%s\nquality=%s\n", upscale_sel ? "fsr3" : "none", ql[quality_sel < 0 || quality_sel > 5 ? 0 : quality_sel]);
+    snprintf(t, sizeof t, "aa=%s\naniso=%d\napi=%s\n%s\nThis file belongs to %ls (only with the graphics card drawing, not the CPU).\n"
              "aa: none, fxaa, smaa (smoothing of the finished picture), msaa2, msaa4, msaa8 (several samples per pixel: the\n"
              "smoothest edges, the most work for the card)%s. aniso: 4, 8 or 16 - how sharp textures stay when seen at an angle.\n"
-             "api: d3d11, or vulkan (an experiment; Direct3D 11 draws if this PC can't do it).\n",
-             aa[aa_sel < 0 || aa_sel > (THIS_GAME == TFU ? 6 : 5) ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, vulkan_sel ? "vulkan" : "d3d11", G_TITLE,
-             THIS_GAME == TFU ? ", taa (smoothed over several pictures)" : "");
+             "api: d3d11, or vulkan (an experiment; Direct3D 11 draws if this PC can't do it).\n%s",
+             aa[aa_sel < 0 || aa_sel > (THIS_GAME == TFU ? 6 : 5) ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, vulkan_sel ? "vulkan" : "d3d11", up, G_TITLE,
+             THIS_GAME == TFU ? ", taa (smoothed over several pictures)" : "",
+             THIS_GAME == TFU ? "upscale: none, or fsr3 (AMD's FSR 3 makes the full picture out of a smaller one; aa has no say then). quality: native (the\n"
+                                "full size), ultraquality, quality, balanced, performance or ultraperformance (a third of the size each way).\n" : "");
     write_text(L"native_graphics.txt", t);
 }
 
@@ -629,7 +643,7 @@ static void load_settings(void)
     caminv_sel = read_text(L"native_camera.txt", b, sizeof b) && strstr(b, "invert=on") != NULL;
     kbcam_off = strstr(b, "kbcam=off") != NULL;
     padcam_off = strstr(b, "padcam=off") != NULL;
-    aa_sel = 0; aniso_sel = 2; vulkan_sel = 0;
+    aa_sel = 0; aniso_sel = 2; vulkan_sel = 0; upscale_sel = quality_sel = 0;
     if (read_text(L"native_graphics.txt", b, sizeof b)) {
         static const char *aa[7] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8", "taa"};
         const char *p = strstr(b, "aa=");
@@ -637,6 +651,12 @@ static void load_settings(void)
         p = strstr(b, "aniso=");
         if (p) aniso_sel = atoi(p + 6) == 4 ? 0 : atoi(p + 6) == 8 ? 1 : 2;
         vulkan_sel = THIS_GAME == TFU && strstr(b, "api=vulkan") != NULL && strstr(b, "api=vulkan") < strstr(b, "This file");
+        if (THIS_GAME == TFU) {
+            static const char *ql[6] = {"native\n", "ultraquality\n", "quality\n", "balanced\n", "performance\n", "ultraperformance\n"};
+            upscale_sel = strstr(b, "upscale=fsr3") != NULL;
+            p = strstr(b, "quality=");
+            if (p) for (int i = 0; i < 6; i++) { char w[24]; snprintf(w, sizeof w, "%s", p + 8); for (char *c = w; *c; c++) if (*c == '\r') { c[0] = '\n'; c[1] = 0; break; } if (!strncmp(w, ql[i], strlen(ql[i]))) quality_sel = i; }
+        }
     }
     ptrhide_sel = !(read_text(L"native_pointer.txt", b, sizeof b) && !strncmp(b, "show", 4));   /* hidden unless chosen otherwise */
     if (read_text(L"native_overlay.txt", b, sizeof b)) {
@@ -1147,7 +1167,7 @@ static void click(int b)
 {
     if (b >= B_O0 && b < B_O0 + OPT_N) {                  /* a setting's list: open (or close) it */
         dd_open = 0;
-        if (od_open == b - B_O0) od_open = -1;
+        if (od_open == b - B_O0 || opt_locked(b - B_O0)) od_open = -1;
         else { od_open = b - B_O0; od_hot = opts[od_open].get(); }
         InvalidateRect(wnd, NULL, FALSE);
         return;
@@ -1443,14 +1463,15 @@ static void page_play(HDC dc)
 }
 
 /* a drop-down's closed box: what is chosen, and the arrow */
-static void dd_box(HDC dc, int b, const wchar_t *t, int open)
+static void dd_box(HDC dc, int b, const wchar_t *t, int open, int locked)
 {
-    const int over = hover == b || open;
+    const int over = !locked && (hover == b || open);
     panel(dc, box[b].x, box[b].y, box[b].w, box[b].h, 6, over ? RGB(34, 44, 58) : RGB(20, 27, 37), over ? TEAL_LIGHT : RGB(58, 72, 90));
-    text(dc, box[b].x + 14, box[b].y, box[b].w - 50, box[b].h, t, 15, 600, RGB(255, 255, 255), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    text(dc, box[b].x + 14, box[b].y, box[b].w - 50, box[b].h, t, 15, 600, locked ? RGB(96, 106, 120) : RGB(255, 255, 255), DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    const COLORREF ink = locked ? RGB(66, 76, 90) : MID;
     const int ax = box[b].x + box[b].w - 26, ay = box[b].y + box[b].h / 2;
-    line(dc, ax - 6, ay - 3 + (open ? 6 : 0), ax, ay + 3 - (open ? 6 : 0), 2, MID);
-    line(dc, ax, ay + 3 - (open ? 6 : 0), ax + 6, ay - 3 + (open ? 6 : 0), 2, MID);
+    line(dc, ax - 6, ay - 3 + (open ? 6 : 0), ax, ay + 3 - (open ? 6 : 0), 2, ink);
+    line(dc, ax, ay + 3 - (open ? 6 : 0), ax + 6, ay - 3 + (open ? 6 : 0), 2, ink);
     focus_ring(dc, b);
 }
 
@@ -1464,26 +1485,27 @@ static void page_settings(HDC dc)
     for (int i = 0; i < OPT_N; i++) {                     /* this tab's lists */
         const int b = B_O0 + i;
         if (!shown(b)) continue;
-        text(dc, box[b].x, box[b].y - 24, OPT_W, 22, opts[i].label, 14, 600, MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+        text(dc, box[b].x, box[b].y - 24, OPT_W, 22, opts[i].label, 14, 600, opt_locked(i) ? RGB(96, 106, 120) : MID, DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
         const int v = opts[i].get();
-        dd_box(dc, b, v >= 0 && v < opts[i].n ? opts[i].ch[v] : L"", od_open == i);
+        dd_box(dc, b, opt_locked(i) && opts[i].set == os_aa ? L"Done by FSR3" : v >= 0 && v < opts[i].n ? opts[i].ch[v] : L"", od_open == i, opt_locked(i));
     }
     if (stab == 0) {                                      /* (General: only its lists) */
     } else if (stab == 1) {
         wchar_t r[64];
         ONE(MX, OPT_Y0, L"Render Resolution", 14, 600, MID);
         _snwprintf(r, 64, L"%d x %d   (%ls)", RES[res_sel].w, RES[res_sel].h, res_sel < RES_WIDE ? L"16:9" : L"4:3"); r[63] = 0;
-        dd_box(dc, B_RES, r, dd_open);
+        dd_box(dc, B_RES, r, dd_open, 0);
         /* the notes that apply now, each on a line of its own */
-        wchar_t n[900] = L"";
+        wchar_t n[1200] = L"";
         if (gpu_crashed) wcscat(n, L"The last run stopped while the graphics card was drawing: the CPU draws now.\n");
         if (gpu_sel == 0) wcscat(n, L"The CPU draws in the Wii's own size: Render Resolution sets the window's size. Anti-Aliasing and Anisotropic filtering need the graphics card.\n");
         if (gpu_sel == 2) wcscat(n, L"NVIDIA / AMD: only with a stable graphics driver - a bad one can stop the whole PC.\n");
-        if (gpu_sel && vulkan_sel) wcscat(n, L"Vulkan is new: if something looks wrong or runs badly, choose Direct3D 11. If this PC can't use Vulkan, the game uses Direct3D 11 by itself.\n"
-                                               L"The first start with Vulkan builds what it needs, which can take a few minutes.\n");
-        if (gpu_sel && aa_sel == 5) wcscat(n, L"MSAA 8x smooths edges best but costs the most: at a high Render Resolution it needs a strong card.\n");
-        if (gpu_sel && aa_sel == 6) wcscat(n, L"TAA smooths edges over several pictures. It is new: look for smearing or trails behind moving things.\n");
-        text(dc, MX, OPT_Y0 + 4 * OPT_ROW, 700, 120, n, 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
+        if (gpu_sel && vulkan_sel) wcscat(n, L"Vulkan is new: if something looks wrong, choose Direct3D 11. Its first start builds what it needs, which can take a few minutes.\n");
+        if (gpu_sel && upscale_sel) wcscat(n, L"FSR3 draws the 3D smaller and upscales it to your Render Resolution (Native: full size). Its first start builds what it needs.\n");
+        if (gpu_sel == 0 && upscale_sel) wcscat(n, L"FSR3 needs the graphics card: it does nothing while the CPU draws.\n");
+        if (gpu_sel && !upscale_sel && aa_sel == 5) wcscat(n, L"MSAA 8x smooths edges best but costs the most: at a high Render Resolution it needs a strong card.\n");
+        if (gpu_sel && !upscale_sel && aa_sel == 6) wcscat(n, L"TAA smooths edges over several pictures. It is new: look for smearing or trails behind moving things.\n");
+        text(dc, MX, OPT_Y0 + (THIS_GAME == TFU ? 5 : 4) * OPT_ROW, 700, 120, n, 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else if (stab == 2) {
         const int ty = OPT_Y0 + opt_rows(3) * OPT_ROW;        /* (under the lists, however many this game has) */
         const int none = !ov_fps && !ov_cpu && !ov_gpu;

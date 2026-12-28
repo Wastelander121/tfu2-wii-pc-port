@@ -117,6 +117,15 @@ Vulkan needs compiled shaders. They aren't included here, so your PC makes them,
 </details>
 
 <details>
+<summary><b>Use FSR3 upscaling</b></summary>
+
+In the launcher, choose Settings > Graphics > Upscaling > *FSR3*, and an Upscaling Quality. A graphics card must draw, with either renderer. The 3D is drawn smaller, and AMD's FSR 3 makes the full Render Resolution out of it. *Native* keeps the full size and only smooths the edges. FSR3 does its own anti-aliasing, so that setting is locked while it is on. It doesn't add frames in between (frame generation).
+
+The first time you press LAUNCH with it, your PC builds it from its source, in the game's folder (`native_fsr3.dll`, `native_fsr3_dx.bin`, `native_fsr3_vk.bin`). That can take a few minutes, once. Nothing is downloaded. If something can't work, the game plays with TAA instead and `native_report.txt` says why. Please don't add those files to this repository.
+
+</details>
+
+<details>
 <summary><b>How it works</b></summary>
 
 This is a static recompilation, not an emulator. `dol2c.py` reads the game's own `main.dol` from **your** extracted disc and translates its PowerPC code into C. It also writes the C code that stands in for the Wii hardware: graphics, sound, the Wii Remote and Nunchuk over emulated Bluetooth, the disc and the save memory. The Zig C compiler turns all of that into a Windows program on your PC.
@@ -145,6 +154,7 @@ What's in `tools/`:
 - `make_release.py`: builds the window and adds the packed `launcher.py`, so a release is one exe.
 - `hdpack.py`: makes an HD texture pack. The Lightsaber Duels port uses it too.
 - `make_glslang.py`: builds the compiler for the Vulkan renderer's shaders from its own source (`glslang-16.0.0-source.tar.xz`).
+- `make_fsr3.py`: builds the FSR3 upscaler and its shaders from AMD's source (`fsr3-1.1.4-source.tar.xz`). `fsr3.cpp` connects it to the game.
 - `vk_shaders.py`: makes those shaders by hand, if you ever need to.
 - The other scripts are helpers for bots, button icons and texture atlases. They read your own game files and write only to your own folders.
 
@@ -165,6 +175,7 @@ What's in `tools/`:
 - **Zig** (the C compiler that builds the game on your PC; the release exe carries it, MIT licence) and **PyInstaller** (which packs the launcher into an exe).
 - **[glslang](https://github.com/KhronosGroup/glslang)** by the Khronos Group and others: the shader compiler for the Vulkan renderer. Its source is in `tools` and in the release exe, unchanged but without its tests; its licences are in [GLSLANG_LICENSE.txt](GLSLANG_LICENSE.txt).
 - **[Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers)** by the Khronos Group, Apache License 2.0 ([VULKAN_LICENSE.txt](VULKAN_LICENSE.txt)): `dol2c.py` holds a small part of them, changed.
+- **[AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK)** by AMD, MIT licence ([FIDELITYFX_LICENSE.txt](FIDELITYFX_LICENSE.txt)): the FSR 3 upscaler. The part of its source that is used is in `tools` and in the release exe, unchanged.
 
 ## Legal
 

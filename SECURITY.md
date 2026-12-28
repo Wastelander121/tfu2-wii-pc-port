@@ -9,12 +9,14 @@ Everything in the releases is built from the code in this repository, and you ca
   builder, which it puts in `TFU2PC_update\TFU2PC_launcher.exe` and starts when you press LAUNCH. It also
   carries the official Zig compiler, unchanged and zipped, which the builder unpacks once into `TFU2PC_update\zig`,
   and the source of glslang, the Khronos Group's shader compiler, unchanged (`tools/make_glslang.py --compare` checks it
-  against their own release).
+  against their own release), and the source of AMD's FSR 3 upscaler, unchanged (`tools/make_fsr3.py --compare` checks it
+  the same way).
 - **The builder** (`TFU2PC_launcher.exe`, built from `tools/launcher.py`) reads your own extracted disc, runs the translator
   (`dol2c.py`) on it, compiles the result with the Zig compiler, and starts the game it built. If you choose the Vulkan
   renderer and your graphics card can do it, it also builds `glslang.exe` from that source (once) and makes the shaders with it.
+  If you choose FSR3, it builds the upscaler (`native_fsr3.dll`) and its shaders from that source, also once.
   It writes only into the game's folder (`TFU2PC_update`, `TFU2PC_recomp`, `TFU2PC_build`, `TFU2Native.exe`,
-  `native_*.txt`).
+  `native_*` files), and unpacks sources in Windows' temporary folder while it builds them.
 - **The game** (`TFU2Native.exe`, built on your PC) reads the game files, and writes its saves, settings and reports
   into the same folder. When it learns new code, it starts the launcher next to it.
 
@@ -25,11 +27,11 @@ Everything in the releases is built from the code in this repository, and you ca
   your disk. Textures are saved only if you switch
   that on yourself, to make an HD pack.
 - No network: nothing connects to the internet, nothing is downloaded, no data is sent anywhere. (You can check:
-  there's no socket, HTTP or download call in `dol2c.py`, `tools/launcher.py`, `tools/menu.c`, `tools/make_glslang.py` or `tools/make_release.py`.) The window's
+  there's no socket, HTTP or download call in `dol2c.py`, `tools/launcher.py`, `tools/menu.c`, `tools/make_glslang.py`, `tools/make_fsr3.py`, `tools/fsr3.cpp` or `tools/make_release.py`.) The window's
   Releases button only hands the project's GitHub address to your own browser.
 - No changes to Windows: no registry writes (the launcher window only reads the processor's name), no services, no start-up entries, no administrator rights needed.
 - The game files themselves are never changed.
-- The only programs started are Zig and `glslang.exe` (to compile), the game it built, the builder and the launcher window. The window
+- The only programs started are Zig and `glslang.exe` (to compile), the game it built (also to compile FSR3's Direct3D shaders), the builder and the launcher window. The window
   also opens the game's folder or a report in Explorer or Notepad when you press those buttons.
 
 ## Checking a release
