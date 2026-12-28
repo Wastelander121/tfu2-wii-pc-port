@@ -3,10 +3,11 @@
   python tools/make_release.py <game folder> <out folder>
 
 <game folder> is the folder with the update folder (TFU2PC_update or LightsaberDuelsPC_update) in it.
-Needs PyInstaller (pip install pyinstaller) and Zig.
+Needs PyInstaller (pip install pyinstaller) and Zig. Nothing is downloaded.
 Writes into <out folder>: the one exe (the window launcher from menu.c, carrying the builder: launcher.py with the
-translator, VERSION.txt and, for TFU2, the font inside), a zip with the exe(s) and the small files beside them, and SHA256SUMS.txt.
-No game file is ever put in: only the files named below.
+translator, VERSION.txt and, for TFU2, the font and the source of glslang inside, which the player's PC
+builds if Vulkan is chosen), a zip with the exe(s) and the small files beside them, and SHA256SUMS.txt.
+No game file and no compiled shader is ever put in: only the files named below.
 """
 import hashlib
 import os
@@ -17,8 +18,11 @@ import tempfile
 import zipfile
 
 GAMES = {
-    "TFU2PC": {"inside": ["TFU2PC_update/dol2c.py", "TFU2PC_update/VERSION.txt", "TFU2PC_font_western.bin", "TFU2PC_font_license.txt"],
+    "TFU2PC": {"inside": ["TFU2PC_update/dol2c.py", "TFU2PC_update/VERSION.txt", "TFU2PC_update/VULKAN_LICENSE.txt",
+                          "TFU2PC_update/GLSLANG_LICENSE.txt", "TFU2PC_update/tools/glslang-16.0.0-source.tar.xz",
+                          "TFU2PC_font_western.bin", "TFU2PC_font_license.txt"],
                "beside": ["TFU2PC_update/README.txt", "TFU2PC_update/CHANGELOG.txt", "TFU2PC_update/VERSION.txt",
+                          "TFU2PC_update/VULKAN_LICENSE.txt", "TFU2PC_update/GLSLANG_LICENSE.txt",
                           "TFU2PC_font_western.bin", "TFU2PC_font_license.txt"],
                "launcher": "TFU2PC_update/tools/launcher.py", "menu": "TFU2PC_update/tools/menu.c",
                "menu_flags": ["-DGAME_TFU2"], "zip": "TFU2-Wii-PC"},

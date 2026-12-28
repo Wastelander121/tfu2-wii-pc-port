@@ -7,9 +7,12 @@ Everything in the releases is built from the code in this repository, and you ca
 - **The exe** (`TFU2PC.exe`, built from `tools/menu.c`) is the launcher window. It writes the settings files
   (`native_gpu.txt`, `native_menu.txt`, ...), reads the processor's name from the registry to show it, and carries the
   builder, which it puts in `TFU2PC_update\TFU2PC_launcher.exe` and starts when you press LAUNCH. It also
-  carries the official Zig compiler, unchanged and zipped, which the builder unpacks once into `TFU2PC_update\zig`.
+  carries the official Zig compiler, unchanged and zipped, which the builder unpacks once into `TFU2PC_update\zig`,
+  and the source of glslang, the Khronos Group's shader compiler, unchanged (`tools/make_glslang.py --compare` checks it
+  against their own release).
 - **The builder** (`TFU2PC_launcher.exe`, built from `tools/launcher.py`) reads your own extracted disc, runs the translator
-  (`dol2c.py`) on it, compiles the result with the Zig compiler, and starts the game it built.
+  (`dol2c.py`) on it, compiles the result with the Zig compiler, and starts the game it built. If you choose the Vulkan
+  renderer and your graphics card can do it, it also builds `glslang.exe` from that source (once) and makes the shaders with it.
   It writes only into the game's folder (`TFU2PC_update`, `TFU2PC_recomp`, `TFU2PC_build`, `TFU2Native.exe`,
   `native_*.txt`).
 - **The game** (`TFU2Native.exe`, built on your PC) reads the game files, and writes its saves, settings and reports
@@ -22,11 +25,11 @@ Everything in the releases is built from the code in this repository, and you ca
   your disk. Textures are saved only if you switch
   that on yourself, to make an HD pack.
 - No network: nothing connects to the internet, nothing is downloaded, no data is sent anywhere. (You can check:
-  there's no socket, HTTP or download call in `dol2c.py`, `tools/launcher.py` or `tools/menu.c`.) The window's
+  there's no socket, HTTP or download call in `dol2c.py`, `tools/launcher.py`, `tools/menu.c`, `tools/make_glslang.py` or `tools/make_release.py`.) The window's
   Releases button only hands the project's GitHub address to your own browser.
 - No changes to Windows: no registry writes (the launcher window only reads the processor's name), no services, no start-up entries, no administrator rights needed.
 - The game files themselves are never changed.
-- The only programs started are Zig (to compile), the game it built, the builder and the launcher window. The window
+- The only programs started are Zig and `glslang.exe` (to compile), the game it built, the builder and the launcher window. The window
   also opens the game's folder or a report in Explorer or Notepad when you press those buttons.
 
 ## Checking a release

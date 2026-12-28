@@ -66,7 +66,7 @@ static int stab;                          /* settings: 0 General, 1 Graphics, 2 
 static int ov_fps = 1, ov_cpu = 1, ov_gpu = 1;   /* Debug: what F3 shows in the game (native_overlay.txt) */
 static int autopress_sel;
 static int ptrhide_sel;                         /* General (TFU2): no Wii Remote pointer in play (native_pointer.txt) */
-static int aa_sel, aniso_sel = 2;                /* Graphics: anti-aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x); anisotropic 4x 8x 16x
+static int aa_sel, aniso_sel = 2;                /* Graphics: anti-aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x, 6 TAA); anisotropic 4x 8x 16x
                                                     (native_graphics.txt) */
 static int kbcam_off, padcam_off;                /* Experimental (TFU2): the game's own story camera instead of the port's (native_camera.txt) */
 static int caminv_sel;                          /* General (TFU2): the story camera's up / down inverted (native_camera.txt) */                       /* Debug: the presser that tries buttons by itself (native_autopress.txt) */
@@ -123,7 +123,7 @@ static struct { int x, y, w, h, page, only, st; } box[B_N] = {
     {MX, 346, 100, 40, 1, 0, 1}, {MX + 112, 346, 100, 40, 1, 0, 1},                /* the help bar in the game: show / hide */
     {MX + 330, 260, 100, 40, 1, TFU, 1}, {MX + 442, 260, 100, 40, 1, TFU, 1},      /* the developer (debug) menu: on / off */
     {MX, 100, 160, 34, 1, 0}, {MX + 168, 100, 160, 34, 1, 0},                      /* the tabs */
-    {MX + 488, 168, 150, 36, 1, 0, 1},                                             /* General: change the game's folder */
+    {MX + 600, 104, 100, 28, 0, 0},                                                /* Play: change the game's folder (page_play puts it after the path) */
     {MX, 260, 440, 40, 1, 0, 2},                                                   /* Graphics: Render Resolution (a list opens below) */
     {MX + 330, 346, 100, 40, 1, 0, 1}, {MX + 442, 346, 100, 40, 1, 0, 1},          /* General: this window at every start: show / skip */
     {MX, 518, 214, 40, 1, 0, 2}, {MX + 226, 518, 214, 40, 1, 0, 2},                /* Graphics: frame rate 30 / 60 */
@@ -171,7 +171,21 @@ static int og_bots(void) { return bots_sel; }            static void os_bots(int
 static int og_help(void) { return help_sel; }            static void os_help(int v) { help_sel = v; write_help(v); }
 static int og_menu(void) { return !menu_sel; }           static void os_menu(int v) { menu_sel = !v; save_menu(); }
 static int og_gpu(void) { return gpu_sel; }
-static void os_gpu(int v) { gpu_sel = v; gpu_crashed = 0; write_gpu(v == 0 ? "off" : v == 1 ? "intel" : "on"); }
+static int card_sel;                      /* the card that drew last (1 Intel, 2 NVIDIA or AMD; 0 not known): kept for going back to Direct3D */
+static void os_gpu(int v) { gpu_sel = v; gpu_crashed = 0; write_gpu(v == 0 ? "off" : v == 1 ? "intel" : "on"); if (v && v != card_sel) { card_sel = v; save_menu(); } }
+/* Renderer: what draws the game - Direct3D 11 on a graphics card ("Drawn by" says which), or the port's own drawing on the
+   CPU. The same setting as "Drawn by" (native_gpu.txt), so the two always agree. */
+static int first_card(void)               /* none chosen before: the Intel chip if there is one (the careful choice), else the other */
+{
+    DISPLAY_DEVICEW d;
+    for (DWORD i = 0; d.cb = sizeof d, EnumDisplayDevicesW(NULL, i, &d, 0); i++) if (wcsstr(d.DeviceString, L"Intel")) return 1;
+    return 2;
+}
+static int vulkan_sel;                    /* TFU2: a card draws through Vulkan (an experiment), not Direct3D 11 (api= in native_graphics.txt) */
+static int og_rend(void) { return gpu_sel == 0; }
+static void os_rend(int v) { if (v != og_rend()) os_gpu(v ? 0 : card_sel ? card_sel : first_card()); }
+static int og_rend3(void) { return gpu_sel == 0 ? 2 : vulkan_sel; }
+static void os_rend3(int v) { if (v < 2 && v != vulkan_sel) { vulkan_sel = v; write_graphics(); } os_rend(v == 2); }
 static int og_full(void) { return full_sel; }            static void os_full(int v) { full_sel = v; save_menu(); }
 static int og_shape(void) { return shape_sel == 2; }     static void os_shape(int v) { set_shape(v ? 2 : 1); }
 #define FPS_OF(sel) ((sel) == 3 ? 240 : (sel) == 2 ? 120 : (sel) == 1 ? 60 : 30)   /* fps60_sel: 0 30, 1 60, 2 120, 3 240 */
@@ -194,6 +208,8 @@ static int og_lit(void) { return cpulight_sel; }         static void os_lit(int 
 static int og_pose(void) { return nopose_sel; }          static void os_pose(int v) { nopose_sel = v; save_menu(); }
 static int og_shd(void) { return noshader_sel; }         static void os_shd(int v) { noshader_sel = v; save_menu(); }
 static int og_cin(void) { return nocin_sel; }            static void os_cin(int v) { nocin_sel = v; save_menu(); }
+static int motion_sel;                    /* TFU2, Vulkan: the picture shows how everything moves (TFU2_SHOW_MOTION) */
+static int og_mot(void) { return motion_sel; }           static void os_mot(int v) { motion_sel = v; save_menu(); }
 /* TFU2's cheats (native_cheats.txt): each opens something without earning it; all off by default */
 enum { CH_N = 8 };
 static const char *const ch_name[CH_N] = {"costumes", "crystals", "powers", "levels", "unleashed", "cheats", "help", "multiplayer"};
@@ -202,7 +218,7 @@ static void write_cheats(void);
 #define CHEAT(i) static int og_ch##i(void) { return ch_sel[i]; } static void os_ch##i(int v) { ch_sel[i] = v; write_cheats(); }
 CHEAT(0) CHEAT(1) CHEAT(2) CHEAT(3) CHEAT(4) CHEAT(5) CHEAT(6) CHEAT(7)
 /* tab: 1 General, 2 Graphics, 3 Debug, 4 Experimental, 5 Cheats (stab + 1); only: one game (0: both); the lists' order is the order on the page */
-static const struct { int tab, only; const wchar_t *label; int n; const wchar_t *ch[6]; int (*get)(void); void (*set)(int); } opts[] = {
+static const struct { int tab, only; const wchar_t *label; int n; const wchar_t *ch[7]; int (*get)(void); void (*set)(int); } opts[] = {
     {1, LSD, L"Everything unlocked", 2, {L"On", L"Off"}, og_unlock, os_unlock},
     {1, TFU, L"Company logos at the start", 2, {L"Play", L"Skip"}, og_logo, os_logo},
     {1, TFU, L"Debug menu  (Back + Start)", 2, {L"On", L"Off"}, og_dbg, os_dbg},
@@ -210,11 +226,14 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {1, TFU, L"Wii pointer while playing", 2, {L"Show", L"Hide"}, og_ptr, os_ptr},
     {1, 0, L"Help bar in the game", 2, {L"Show", L"Hide"}, og_help, os_help},
     {1, 0, L"This launcher at every start", 2, {L"Show", L"Skip"}, og_menu, os_menu},
+    {2, LSD, L"Renderer", 2, {L"Direct3D 11", L"Software (CPU)"}, og_rend, os_rend},
+    {2, TFU, L"Renderer", 3, {L"Direct3D 11", L"Vulkan (Experimental)", L"Software (CPU)"}, og_rend3, os_rend3},
     {2, 0, L"Drawn by", 3, {L"CPU", L"Intel graphics", L"NVIDIA / AMD"}, og_gpu, os_gpu},
     {2, 0, L"Screen", 2, {L"Window", L"Full screen"}, og_full, os_full},
     {2, 0, L"Aspect Ratio", 2, {L"4:3", L"16:9"}, og_shape, os_shape},
-    {2, 0, L"Frame Rate", 4, {L"30 (Default)", L"60", L"120 (Experimental)", L"240 (Experimental)"}, og_fps, os_fps},
-    {2, 0, L"Anti-Aliasing", 6, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x"}, og_aa, os_aa},
+    {2, 0, L"Frame Rate", 4, {L"30 (Default)", L"60 FPS (Recommended)", L"120 (Experimental)", L"240 (Experimental)"}, og_fps, os_fps},
+    {2, LSD, L"Anti-Aliasing", 6, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x"}, og_aa, os_aa},
+    {2, TFU, L"Anti-Aliasing", 7, {L"None", L"FXAA", L"SMAA", L"MSAA 2x", L"MSAA 4x", L"MSAA 8x", L"TAA (Experimental)"}, og_aa, os_aa},
     {2, 0, L"Anisotropic filtering", 3, {L"4x", L"8x", L"16x"}, og_aniso, os_aniso},
     {4, TFU, L"Keyboard and mouse camera", 2, {L"New", L"Original"}, og_kbcam, os_kbcam},
     {4, TFU, L"Controller camera", 2, {L"New", L"Original"}, og_padcam, os_padcam},
@@ -238,6 +257,7 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
     {3, TFU, L"Character animation smoothing", 2, {L"On", L"Off"}, og_pose, os_pose},
     {3, TFU, L"Graphics card shader speed-ups", 2, {L"On", L"Off"}, og_shd, os_shd},
     {3, TFU, L"Cutscene object smoothing", 2, {L"On", L"Off"}, og_cin, os_cin},
+    {3, TFU, L"Motion vectors (Vulkan)", 2, {L"Hide", L"Show"}, og_mot, os_mot},
 };
 #define OPT_N ((int)(sizeof opts / sizeof opts[0]))
 #define OPT_COLX 370                                     /* the second column, from MX */
@@ -247,7 +267,7 @@ static const struct { int tab, only; const wchar_t *label; int n; const wchar_t 
 #define OPT_ROWH 28                                      /* a row of an open list */
 static int od_open = -1, od_hot = -1;                    /* the open list (an index in opts), the item under the mouse or the controller */
 /* Where everything is on the settings page: the lists fill two columns, row by row, after what comes first on their tab
-   (General: the game's folder; Graphics: Render Resolution). The old buttons for each choice aren't shown any more. */
+   (Graphics: Render Resolution). The old buttons for each choice aren't shown any more. */
 static void layout(void)
 {
     static const int old[] = {B_GPU0, B_GPU1, B_GPU2, B_WIN, B_FULL, B_SH0, B_SH1, B_SH2, B_UN1, B_UN0, B_BOT0, B_BOT1, B_BOT2, B_BOT3,
@@ -258,7 +278,7 @@ static void layout(void)
         static const int row[5] = {B_STAB0, B_STAB1, B_STAB3, B_STAB4, B_STAB2};
         for (int i = 0; i < 5; i++) { box[row[i]].x = MX + 140 * i; box[row[i]].w = 132; }
     } else box[B_STAB2].x = MX + 336;
-    int slot[6] = {0, 2, 1, 0, 0, 0};                   /* per tab (1..5): the first free place */
+    int slot[6] = {0, 0, 1, 0, 0, 0};                   /* per tab (1..5): the first free place */
     box[B_RES].x = MX; box[B_RES].y = OPT_Y0 + 24; box[B_RES].w = OPT_W; box[B_RES].h = 36;
     for (int i = 0; i < OPT_N && i < OPT_MAX; i++) {
         const int b = B_O0 + i, k = slot[opts[i].tab];
@@ -540,12 +560,14 @@ static void write_camera(int inv)
 
 static void write_graphics(void)
 {
-    static const char *aa[6] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8"};
-    char t[700];
-    snprintf(t, sizeof t, "aa=%s\naniso=%d\n\nThis file belongs to %ls (only with the graphics card drawing, not the CPU).\n"
+    static const char *aa[7] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8", "taa"};
+    char t[1000];
+    snprintf(t, sizeof t, "aa=%s\naniso=%d\napi=%s\n\nThis file belongs to %ls (only with the graphics card drawing, not the CPU).\n"
              "aa: none, fxaa, smaa (smoothing of the finished picture), msaa2, msaa4, msaa8 (several samples per pixel: the\n"
-             "smoothest edges, the most work for the card). aniso: 4, 8 or 16 - how sharp textures stay when seen at an angle.\n",
-             aa[aa_sel < 0 || aa_sel > 5 ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, G_TITLE);
+             "smoothest edges, the most work for the card)%s. aniso: 4, 8 or 16 - how sharp textures stay when seen at an angle.\n"
+             "api: d3d11, or vulkan (an experiment; Direct3D 11 draws if this PC can't do it).\n",
+             aa[aa_sel < 0 || aa_sel > (THIS_GAME == TFU ? 6 : 5) ? 0 : aa_sel], aniso_sel == 0 ? 4 : aniso_sel == 1 ? 8 : 16, vulkan_sel ? "vulkan" : "d3d11", G_TITLE,
+             THIS_GAME == TFU ? ", taa (smoothed over several pictures)" : "");
     write_text(L"native_graphics.txt", t);
 }
 
@@ -575,8 +597,8 @@ static void write_logos(int skip)
 static void save_menu(void)
 {
     char t[200];
-    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\ncpucut=%d\nonedecode=%d\ncpulight=%d\nnopose=%d\nnoshader=%d\nnocin=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h,
-             menu_sel, FPS_OF(fps60_sel), cpucut_sel, onedec_sel, cpulight_sel, nopose_sel, noshader_sel, nocin_sel);
+    snprintf(t, sizeof t, "full=%d\nshape=%d\nlog=%d\nres=%dx%d\nmenu=%d\nfps=%d\ncpucut=%d\nonedecode=%d\ncpulight=%d\nnopose=%d\nnoshader=%d\nnocin=%d\nmotion=%d\ncard=%d\n", full_sel, shape_sel, log_sel, RES[res_sel].w, RES[res_sel].h,
+             menu_sel, FPS_OF(fps60_sel), cpucut_sel, onedec_sel, cpulight_sel, nopose_sel, noshader_sel, nocin_sel, motion_sel, card_sel);
     write_text(L"native_menu.txt", t);
 }
 
@@ -606,15 +628,16 @@ static void load_settings(void)
     autopress_sel = read_text(L"native_autopress.txt", b, sizeof b) && !strncmp(b, "on", 2);
     caminv_sel = read_text(L"native_camera.txt", b, sizeof b) && strstr(b, "invert=on") != NULL;
     kbcam_off = strstr(b, "kbcam=off") != NULL;
-    aa_sel = 0; aniso_sel = 2;
+    padcam_off = strstr(b, "padcam=off") != NULL;
+    aa_sel = 0; aniso_sel = 2; vulkan_sel = 0;
     if (read_text(L"native_graphics.txt", b, sizeof b)) {
-        static const char *aa[6] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8"};
+        static const char *aa[7] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8", "taa"};
         const char *p = strstr(b, "aa=");
-        if (p) for (int i = 0; i < 6; i++) if (!strncmp(p + 3, aa[i], strlen(aa[i]))) aa_sel = i;
+        if (p) for (int i = 0; i < (THIS_GAME == TFU ? 7 : 6); i++) if (!strncmp(p + 3, aa[i], strlen(aa[i]))) aa_sel = i;
         p = strstr(b, "aniso=");
         if (p) aniso_sel = atoi(p + 6) == 4 ? 0 : atoi(p + 6) == 8 ? 1 : 2;
+        vulkan_sel = THIS_GAME == TFU && strstr(b, "api=vulkan") != NULL && strstr(b, "api=vulkan") < strstr(b, "This file");
     }
-    padcam_off = strstr(b, "padcam=off") != NULL;
     ptrhide_sel = !(read_text(L"native_pointer.txt", b, sizeof b) && !strncmp(b, "show", 4));   /* hidden unless chosen otherwise */
     if (read_text(L"native_overlay.txt", b, sizeof b)) {
         ov_fps = !strstr(b, "fps=hide"); ov_cpu = !strstr(b, "cpu=hide"); ov_gpu = !strstr(b, "gpu=hide");
@@ -643,11 +666,16 @@ static void load_settings(void)
         noshader_sel = p && p[9] == '1';
         p = strstr(b, "nocin=");
         nocin_sel = p && p[6] == '1';
+        p = strstr(b, "motion=");
+        motion_sel = p && p[7] == '1';
+        p = strstr(b, "card=");
+        card_sel = p && (p[5] == '1' || p[5] == '2') ? p[5] - '0' : 0;
         p = strstr(b, "res=");
         int w = 0, h = 0;
         if (p && sscanf(p + 4, "%dx%d", &w, &h) == 2)
             for (int i = 0; i < RES_N; i++) if (RES[i].w == w && RES[i].h == h) res_sel = i;
     }
+    if (gpu_sel) card_sel = gpu_sel;                      /* (the one drawing now) */
     shape_sel = res_sel < RES_WIDE ? 2 : 1;                /* ("as the game" is gone: the resolution says which) */
 }
 
@@ -1029,6 +1057,7 @@ static void game_env(void)                               /* the game reads these
     SetEnvironmentVariableW(L"TFU2_NO_SPEC", noshader_sel ? L"1" : NULL);
     SetEnvironmentVariableW(L"TFU2_NO_FASTPS", noshader_sel ? L"1" : NULL);
     SetEnvironmentVariableW(L"TFU2_NO_CINELEM", nocin_sel ? L"1" : NULL);
+    SetEnvironmentVariableW(L"TFU2_SHOW_MOTION", motion_sel ? L"1" : NULL);
 }
 
 static int start(void)                                   /* 1: the game is on its way */
@@ -1373,8 +1402,13 @@ static void page_play(HDC dc)
     wchar_t s[1400];
     const int running = game_running();
     text_f(dc, MX, 50, W0 - MX - 40, 56, G_NAME, 34, 300, L"Segoe UI Light", RGB(240, 244, 250), DT_LEFT | DT_SINGLELINE | DT_END_ELLIPSIS);
+    /* where the game is, and right after it the button to change that */
     _snwprintf(s, 1399, L"Installed in %ls", base); s[1399] = 0;
-    ONE(MX, 106, s, 15, 400, MID);
+    int pw = text_width(dc, s, 15, 400) + 2;
+    if (pw > W0 - MX - 30 - 116) pw = W0 - MX - 30 - 116;
+    text(dc, MX, 104, pw, 28, s, 15, 400, MID, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_PATH_ELLIPSIS);
+    box[B_LOC].x = MX + pw + 16;
+    button(dc, B_LOC, L"Change...", 0, 13);
     /* the LAUNCH button */
     const int b = B_PLAY, over = hover == b;
     panel(dc, box[b].x, box[b].y, box[b].w, box[b].h, 6, running ? RGB(30, 38, 48) : over ? RGB(52, 150, 180) : RGB(36, 112, 140),
@@ -1434,31 +1468,35 @@ static void page_settings(HDC dc)
         const int v = opts[i].get();
         dd_box(dc, b, v >= 0 && v < opts[i].n ? opts[i].ch[v] : L"", od_open == i);
     }
-    if (stab == 0) {
-        wchar_t s[1400];
-        ONE(MX, 150, L"Game location", 14, 600, MID);
-        _snwprintf(s, 1399, L"%ls", base); s[1399] = 0;
-        text(dc, MX, 176, 470, 26, s, 13, 400, DIM, DT_LEFT | DT_SINGLELINE | DT_PATH_ELLIPSIS);
-        button(dc, B_LOC, L"Change...", 0, 14);
+    if (stab == 0) {                                      /* (General: only its lists) */
     } else if (stab == 1) {
         wchar_t r[64];
         ONE(MX, OPT_Y0, L"Render Resolution", 14, 600, MID);
         _snwprintf(r, 64, L"%d x %d   (%ls)", RES[res_sel].w, RES[res_sel].h, res_sel < RES_WIDE ? L"16:9" : L"4:3"); r[63] = 0;
         dd_box(dc, B_RES, r, dd_open);
-        text(dc, MX, OPT_Y0 + 4 * OPT_ROW, 700, 60,
-             gpu_crashed ? L"The last run stopped while the graphics card was drawing: the CPU draws now." :
-             gpu_sel == 2 ? L"NVIDIA / AMD: only with a stable graphics driver - a bad one can stop the whole PC." :
-             gpu_sel == 0 ? L"The CPU draws in the Wii's own size: Render Resolution sets the window's size. Anti-Aliasing and Anisotropic filtering need the graphics card." :
-             aa_sel >= 3 ? L"MSAA smooths edges best but costs the most: at a high Render Resolution, 8x needs a strong card." : L"",
-             12, 400, DIM, DT_LEFT | DT_WORDBREAK);
+        /* the notes that apply now, each on a line of its own */
+        wchar_t n[900] = L"";
+        if (gpu_crashed) wcscat(n, L"The last run stopped while the graphics card was drawing: the CPU draws now.\n");
+        if (gpu_sel == 0) wcscat(n, L"The CPU draws in the Wii's own size: Render Resolution sets the window's size. Anti-Aliasing and Anisotropic filtering need the graphics card.\n");
+        if (gpu_sel == 2) wcscat(n, L"NVIDIA / AMD: only with a stable graphics driver - a bad one can stop the whole PC.\n");
+        if (gpu_sel && vulkan_sel) wcscat(n, L"Vulkan is new: if something looks wrong or runs badly, choose Direct3D 11. If this PC can't use Vulkan, the game uses Direct3D 11 by itself.\n"
+                                               L"The first start with Vulkan builds what it needs, which can take a few minutes.\n");
+        if (gpu_sel && aa_sel == 5) wcscat(n, L"MSAA 8x smooths edges best but costs the most: at a high Render Resolution it needs a strong card.\n");
+        if (gpu_sel && aa_sel == 6) wcscat(n, L"TAA smooths edges over several pictures. It is new: look for smearing or trails behind moving things.\n");
+        text(dc, MX, OPT_Y0 + 4 * OPT_ROW, 700, 120, n, 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else if (stab == 2) {
         const int ty = OPT_Y0 + opt_rows(3) * OPT_ROW;        /* (under the lists, however many this game has) */
-        text(dc, MX, ty, 700, 80, !ov_fps && !ov_cpu && !ov_gpu ? L"The overlay: press F3 in the game. All three hidden: F3 does nothing." :
+        const int none = !ov_fps && !ov_cpu && !ov_gpu;
+        if (THIS_GAME == TFU) {                           /* (no room under them: beside the last one) */
+            wchar_t n[400];
+            _snwprintf(n, 400, L"%ls\n%ls%ls", none ? L"The overlay is all hidden: F3 does nothing." : L"F3 in the game shows or hides the overlay.",
+                       autopress_sel ? L"Auto press on: the game plays itself through the menus.\n" : L"",
+                       motion_sel ? gpu_sel && vulkan_sel ? L"Motion vectors: colour = moving, grey = still, purple = new or unknown." : L"Motion vectors need the Vulkan renderer (Graphics)." : L"");
+            n[399] = 0;
+            text(dc, MX + 370, ty - OPT_ROW + 2, 330, 64, n, 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
+        } else text(dc, MX, ty, 700, 80, none ? L"The overlay: press F3 in the game. All three hidden: F3 does nothing." :
              L"The overlay: press F3 in the game to show or hide it, in the top left corner. CPU and GPU give the whole PC's use, and the game's share in brackets."
              , 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
-        if (THIS_GAME == TFU)
-            text(dc, MX, ty + 44, 700, 40, autopress_sel ? L"Auto press on: with nobody pressing anything, the game plays itself through the menus." :
-                 L"Auto press off: the game only does what you press.", 12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     } else if (stab == 4) {
         text(dc, MX, OPT_Y0 + opt_rows(5) * OPT_ROW, 700, 80,
              L"Each one opens something in the game's menus without earning it. "
@@ -1468,7 +1506,7 @@ static void page_settings(HDC dc)
     } else {
         text(dc, MX, OPT_Y0 + opt_rows(4) * OPT_ROW, 700, 80,
              L"New: the port's own story camera - it looks up and down, keeps clear of walls and floors, and leaves cutscenes to the game. "
-             L"Original: the game's own camera, as on the Wii (left and right only). Camera up / down applies to the new cameras. "
+             L"Original: the game's own camera, as on the Wii (left and right only).\nCamera up / down applies to the new cameras.\n"
              L"Duel bots: computer players added to multiplayer duels.",
              12, 400, DIM, DT_LEFT | DT_WORDBREAK);
     }
