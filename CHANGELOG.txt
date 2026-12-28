@@ -5,7 +5,15 @@ Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0)
 
 ## Not released yet
 
-Mostly by Wastelander121 (pull request 7).
+Mostly by Wastelander121 (pull requests 7 and 8).
+
+**Vulkan and TAA, both experimental** (by Wastelander121)
+- Settings, Graphics has a Renderer choice: Direct3D 11 as before, or Vulkan. If the PC can't use Vulkan, Direct3D 11 draws.
+- The first start with Vulkan builds a small shader compiler from its source on your PC. That took about 10 minutes in
+  one test, and is only needed once.
+- TAA is a new anti-aliasing choice, with both renderers. It needs a strong graphics card: an Intel UHD chip fell to about
+  10 frames a second with it.
+- Changing the game's folder has moved to the Play page.
 
 **Cheats** (by Wastelander121)
 - Settings has a Cheats page: costumes, crystals, Force upgrades, levels, the Unleashed difficulty, the game's own cheats,
