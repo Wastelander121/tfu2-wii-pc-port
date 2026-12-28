@@ -14571,6 +14571,11 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
             snprintf(lines[nl], 160, "GPU  %d%%  (game %d%%)%s", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game, gpu_vk && gpu_have && gpu_want ? "  Vulkan" : "");
             nl++;
         }
+        if (gpu_upscale && gpu_have && gpu_want) {        /* the upscaler: its quality and sizes, as the report says them */
+            const char *q = gpu_fsr ? strstr(gpu_note, ", FSR 3 ") : NULL, *e = q ? strchr(q, ')') : NULL;
+            if (e) snprintf(lines[nl++], 160, "FSR3 %.*s", (int)(e + 1 - q - 8), q + 8);
+            else snprintf(lines[nl++], 160, "FSR3 not available, TAA instead (see native_report.txt)");
+        }
         if (stats_vram_mb >= 0)                           /* graphics memory: all in use, the game's */
             snprintf(lines[nl++], 160, "VRAM %d.%d GB  (game %d.%d GB)", stats_vram_mb / 1024, stats_vram_mb % 1024 * 10 / 1024,
                      stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb / 1024, stats_vram_game_mb < 0 ? 0 : stats_vram_game_mb % 1024 * 10 / 1024);
