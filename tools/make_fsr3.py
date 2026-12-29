@@ -64,10 +64,14 @@ NUMBERS = {"FSR3UPSCALER": "cbFSR3Upscaler", "SPD": "cbSPD", "RCAS": "cbRCAS"}
 FILES = {"d3d11": "native_fsr3_dx.bin", "vulkan": "native_fsr3_vk.bin"}
 
 
+class BuildError(RuntimeError):
+    """a compiler said no: the same files will most likely fail again (launcher.py remembers it for a day)"""
+
+
 def run(cmd, cwd, **how):
     p = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **how)
     if p.returncode:
-        raise RuntimeError(" ".join(cmd[-3:]) + ":\n" + p.stdout[-3000:])
+        raise BuildError(" ".join(cmd[-3:]) + ":\n" + p.stdout[-3000:])
 
 
 def get_source(folder=HERE):

@@ -425,6 +425,16 @@ def setting(name):
     return [""]
 
 
+def setting_time(name):
+    """When that settings file was last written (the launcher window writes it at every choice)."""
+    for d in (DISC, BASE):
+        try:
+            return os.stat(os.path.join(d, name)).st_mtime_ns
+        except OSError:
+            pass
+    return 0
+
+
 def card_chosen():
     """Which graphics card draws: "on" or "intel"; None: the processor does."""
     card = setting("native_gpu.txt")[0]
@@ -451,6 +461,7 @@ def vulkan_shaders():
     """Before the game starts, when Vulkan is chosen: the shaders it needs are made on this PC, once (and after an update
     that changes them) - if the game itself says that this PC's graphics card can do Vulkan. The compiler for them is built
     first if it isn't there yet. Whatever isn't possible here, the game draws with Direct3D 11 then.
+    Shaders from before say nothing about the card chosen now: FSR 3 needs to know, so the card is asked then too.
     Returns whether Vulkan will draw."""
     card = vulkan_chosen()
     if not card:
@@ -460,29 +471,35 @@ def vulkan_shaders():
         if not hasattr(tr, "vk_shaders"):
             return False
         path = next((p for p in (os.path.join(d, "native_vulkan.bin") for d in folders) if os.path.isfile(p)), "")
-        if path and tr.vk_ready(path):
+        made = bool(path and tr.vk_ready(path))
+        if made and "upscale=fsr3" not in setting("native_graphics.txt"):
             return True
-        say("Vulkan is chosen, but its shaders aren't made yet. Asking the graphics card first...")
+        if not made:
+            say("Vulkan is chosen, but its shaders aren't made yet. Asking the graphics card first...")
         p = subprocess.run([J(EXE), "--vulkan-check", card], cwd=BASE, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            text=True, errors="replace", timeout=60)
         answer = next((line for line in p.stdout.splitlines() if line.startswith("vulkan-check: ")), "")
         if not answer.startswith("vulkan-check: yes: ") or p.returncode:
             say("    No Vulkan here, Direct3D 11 draws: " + (answer[len("vulkan-check: no: "):] or f"the check ended with code {p.returncode & 0xFFFFFFFF:08X}"))
             return False
+        if made:
+            return True
         say("    " + answer[len("vulkan-check: yes: "):] + " can do it.")
         make_compiler()
         tr.vk_shaders(folders, say)
         path = next((p for p in (os.path.join(d, "native_vulkan.bin") for d in folders) if os.path.isfile(p)), "")
         return bool(path and tr.vk_ready(path))
     except (Exception, SystemExit) as e:     # (never a reason not to play)
-        say(f"Vulkan: its shaders could not be made, Direct3D 11 draws: {e}")
+        say(f"Vulkan could not be made ready, Direct3D 11 draws: {e}")
     return False
 
 
 def upscaler(vulkan):
     """Before the game starts, when Upscaling says FSR3 and a graphics card draws: AMD's FSR 3 upscaler and its shaders are
     built on this PC from their source, once (make_fsr3.py) - for the renderer that will draw. Nothing is downloaded.
-    Whatever isn't possible here, the game plays without it (with TAA)."""
+    Whatever isn't possible here, the game plays without it (with TAA). When a compiler fails, that is remembered: the slow
+    build isn't tried again for a day, unless the files, the translator or the Graphics settings change. (A day, not for good:
+    a full disk or a virus scanner can make a compiler fail too.)"""
     if PREFIX != "TFU2PC" or not card_chosen() or "upscale=fsr3" not in setting("native_graphics.txt"):
         return
     if make_fsr3 is None:
@@ -491,14 +508,30 @@ def upscaler(vulkan):
     folder = UPDATE if getattr(sys, "frozen", False) else here()
     api = "vulkan" if vulkan else "d3d11"
     try:
-        if all(make_fsr3.ready(BASE, api, folder)):
+        dll, shaders = make_fsr3.ready(BASE, api, folder)
+        if dll and shaders:
             return
-        if vulkan:
+        st = load_state()
+        tried = [api, *make_fsr3.sums(folder), st.get("translator"), setting_time("native_graphics.txt")]
+        failed = st.get("fsr3_failed") or {}
+        if failed.get("tried") == tried and 0 <= time.time() - failed["at"] < 24 * 3600:
+            say("FSR 3 could not be built last time, the game plays without it. To try again now, choose FSR3 again in Settings, Graphics.")
+            return
+        if vulkan and not shaders:
             make_compiler()
+            if not os.path.isfile(U("glslang.exe")):
+                raise make_fsr3.BuildError("its shaders for Vulkan need glslang.exe, which isn't there")
         make_fsr3.make(BASE, api, [find_zig()], folder, U("glslang.exe"), J(EXE), say,
                        **({"creationflags": BELOW_NORMAL} if os.name == "nt" else {}))
     except (Exception, SystemExit) as e:     # (never a reason not to play)
         say(f"FSR 3 could not be made, the game plays without upscaling: {e}")
+        if isinstance(e, make_fsr3.BuildError):
+            try:
+                st = load_state()
+                if st:                       # (empty: it can't be read just now, and must not be lost)
+                    save_state({**st, "fsr3_failed": {"tried": tried, "at": time.time()}})
+            except OSError:
+                pass
 
 
 def closed_by_you():
