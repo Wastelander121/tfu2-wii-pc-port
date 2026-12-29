@@ -29,6 +29,10 @@ window lists all keys when the game starts. The controller layout is like the Xb
   A / Cross = jump           X / Square = attack        B / Circle = Force push      Y / Triangle = lightning
   RT / R2 = grip             LT / L2 = block            LB / L1 = dash               right stick = camera
   LT + X / L2 + Square = saber throw     LT + B / L2 + Circle = repulse     LT + Y / L2 + Triangle = mind trick
+  X, then B / Square, then Circle = lightsaber special     RB / R1 (middle mouse button) = lock on, with the new camera
+  hold X / Square = stronger attack: launch an enemy and follow him up (then X, B or Y in the air), or a slam to the ground when already in the air
+  In multiplayer duels: B / Circle = secondary attack, Y or RT / Triangle or R2 = special (hold to charge),
+  LB or RB / L1 or R1 = dash, D-pad up = taunt; keyboard: E secondary, Q or C special, Shift dash, 1 taunt
 
 MORE PLAYERS: whoever presses first is player 1. Others join with Back + Start together on a controller, or left click +
 Space on the keyboard and mouse. With duel bots on, a new player takes a bot's place.
