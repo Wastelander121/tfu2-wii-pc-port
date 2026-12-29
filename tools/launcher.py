@@ -32,6 +32,10 @@ try:
     import make_glslang                      # (TFU2: the compiler for the Vulkan shaders)
 except ImportError:
     make_glslang = None
+try:
+    import make_fsr3                         # (TFU2: the upscaler, FSR 3)
+except ImportError:
+    make_fsr3 = None
 
 GAMES = (   # (folder prefix, game exe, name)
     ("TFU2PC", "TFU2Native.exe", "Star Wars: The Force Unleashed II"),
@@ -166,7 +170,8 @@ STATE, LEARNED, MODULES = os.path.join(BUILD, "state.json"), J("native_learned.t
 
 
 GLSLANG_SOURCE = "glslang-16.0.0-source.tar.xz"
-UPDATE_FILES = ("dol2c.py", "VERSION.txt", GLSLANG_SOURCE, "GLSLANG_LICENSE.txt", "VULKAN_LICENSE.txt")   # (they belong in the update folder)
+UPDATE_FILES = ("dol2c.py", "VERSION.txt", GLSLANG_SOURCE, "GLSLANG_LICENSE.txt", "VULKAN_LICENSE.txt",
+                "fsr3-1.1.4-source.tar.xz", "fsr3.cpp", "FIDELITYFX_LICENSE.txt")   # (they belong in the update folder)
 
 
 def unpack_bundled():
@@ -409,18 +414,26 @@ def translator():
     return tr
 
 
+def setting(name):
+    """A settings file's lines, from where the game looks: the disc's folder, then where it writes."""
+    for d in (DISC, BASE):
+        try:
+            with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
+                return [line.strip() for line in f]
+        except OSError:
+            pass
+    return [""]
+
+
+def card_chosen():
+    """Which graphics card draws: "on" or "intel"; None: the processor does."""
+    card = setting("native_gpu.txt")[0]
+    return "intel" if card.startswith("intel") else "on" if card.startswith("on") else None
+
+
 def vulkan_chosen():
     """The launcher window's Renderer says Vulkan and a graphics card draws: "on" or "intel" (which card); None: no."""
-    def first(name):                         # (where the game looks: the disc's folder, then where it writes)
-        for d in (DISC, BASE):
-            try:
-                with open(os.path.join(d, name), encoding="utf-8", errors="replace") as f:
-                    return [line.strip() for line in f]
-            except OSError:
-                pass
-        return [""]
-    card = first("native_gpu.txt")[0] if "api=vulkan" in first("native_graphics.txt") else ""
-    return "intel" if card.startswith("intel") else "on" if card.startswith("on") else None
+    return card_chosen() if "api=vulkan" in setting("native_graphics.txt") else None
 
 
 def make_compiler():
@@ -437,29 +450,55 @@ def make_compiler():
 def vulkan_shaders():
     """Before the game starts, when Vulkan is chosen: the shaders it needs are made on this PC, once (and after an update
     that changes them) - if the game itself says that this PC's graphics card can do Vulkan. The compiler for them is built
-    first if it isn't there yet. Whatever isn't possible here, the game draws with Direct3D 11 then."""
+    first if it isn't there yet. Whatever isn't possible here, the game draws with Direct3D 11 then.
+    Returns whether Vulkan will draw."""
     card = vulkan_chosen()
     if not card:
-        return
+        return False
     try:
         tr, folders = translator(), [DISC, BASE]
         if not hasattr(tr, "vk_shaders"):
-            return
+            return False
         path = next((p for p in (os.path.join(d, "native_vulkan.bin") for d in folders) if os.path.isfile(p)), "")
         if path and tr.vk_ready(path):
-            return
+            return True
         say("Vulkan is chosen, but its shaders aren't made yet. Asking the graphics card first...")
         p = subprocess.run([J(EXE), "--vulkan-check", card], cwd=BASE, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            text=True, errors="replace", timeout=60)
         answer = next((line for line in p.stdout.splitlines() if line.startswith("vulkan-check: ")), "")
         if not answer.startswith("vulkan-check: yes: ") or p.returncode:
             say("    No Vulkan here, Direct3D 11 draws: " + (answer[len("vulkan-check: no: "):] or f"the check ended with code {p.returncode & 0xFFFFFFFF:08X}"))
-            return
+            return False
         say("    " + answer[len("vulkan-check: yes: "):] + " can do it.")
         make_compiler()
         tr.vk_shaders(folders, say)
+        path = next((p for p in (os.path.join(d, "native_vulkan.bin") for d in folders) if os.path.isfile(p)), "")
+        return bool(path and tr.vk_ready(path))
     except (Exception, SystemExit) as e:     # (never a reason not to play)
         say(f"Vulkan: its shaders could not be made, Direct3D 11 draws: {e}")
+    return False
+
+
+def upscaler(vulkan):
+    """Before the game starts, when Upscaling says FSR3 and a graphics card draws: AMD's FSR 3 upscaler and its shaders are
+    built on this PC from their source, once (make_fsr3.py) - for the renderer that will draw. Nothing is downloaded.
+    Whatever isn't possible here, the game plays without it (with TAA)."""
+    if PREFIX != "TFU2PC" or not card_chosen() or "upscale=fsr3" not in setting("native_graphics.txt"):
+        return
+    if make_fsr3 is None:
+        say("FSR 3 could not be made: make_fsr3.py isn't beside launcher.py. The game plays without upscaling.")
+        return
+    folder = UPDATE if getattr(sys, "frozen", False) else here()
+    api = "vulkan" if vulkan else "d3d11"
+    try:
+        if all(make_fsr3.ready(BASE, api, folder)):
+            return
+        if vulkan:
+            make_compiler()
+        make_fsr3.make(BASE, api, [find_zig()], folder, U("glslang.exe"), J(EXE), say,
+                       **({"creationflags": BELOW_NORMAL} if os.name == "nt" else {}))
+    except (Exception, SystemExit) as e:     # (never a reason not to play)
+        say(f"FSR 3 could not be made, the game plays without upscaling: {e}")
 
 
 def closed_by_you():
@@ -480,7 +519,7 @@ def play(args):
             if not os.path.isfile(J(EXE)):
                 return 1
             say("Playing the last working version.")
-        vulkan_shaders()
+        upscaler(vulkan_shaders())
         before = (read_learned(), [m[2] for m in read_modules()])
         say(f"\n=== {NAME} ===" + (f"  (learning round {rounds})" if rounds else ""))
         env = dict(os.environ, NATIVE_LAUNCHER="1")

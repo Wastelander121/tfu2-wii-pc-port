@@ -1394,8 +1394,8 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
     tr = Translator(set(entries), save_ctx, load_ctx)
     stats = {"total": 0, "ok": 0, "missing": collections.Counter()}
     files = {"runtime.h": RUNTIME_H, "runtime_main.c": RUNTIME_MAIN_C.replace("@@SELF_SUM@@", "%08X" % SELF_SUM).replace("@@GPU_API@@", GPU_API),
-             "recomp_gpu.c": GPU_C.replace("@@GPU_API@@", GPU_API).replace("@@SMAA@@", smaa_c()).replace("@@TAA@@", taa_c()),
-             "recomp_vk.c": VK_C.replace("@@GPU_API@@", GPU_API).replace("@@VK_CODE@@", vk_code_c())}
+             "recomp_gpu.c": GPU_C.replace("@@GPU_API@@", GPU_API + FSR3_API).replace("@@SMAA@@", smaa_c()).replace("@@TAA@@", taa_c()),
+             "recomp_vk.c": VK_C.replace("@@GPU_API@@", GPU_API + FSR3_API).replace("@@VK_CODE@@", vk_code_c())}
 
     funcs_h = ['#pragma once\n#include "runtime.h"\n\n'
                'void rt_gestures(CPUContext *ctx, uint32_t dev);\nvoid rt_lock_update(int kind);\n']
@@ -2635,6 +2635,15 @@ int vkr_check(char *note, size_t n);                      /* 1: this PC's card c
 extern int gpu_aa, gpu_aniso;
                                                                                       /* the launcher's Anti-Aliasing (0 none, 1 FXAA, 2 SMAA, 3-5 MSAA 2x 4x 8x, 6 TAA) and
                                                              Anisotropic filtering (4, 8, 16); native_graphics.txt, read before gpu_start */
+/* Upscaling (the launcher's, native_graphics.txt): the 3D is drawn smaller, AMD's FSR 3 makes the full picture of it, the flat
+   things (the HUD) are drawn on that. Its code is in native_fsr3.dll, which the launcher builds (tools/make_fsr3.py). */
+extern int gpu_upscale, gpu_quality;                      /* 1 FSR 3; 0 native, 1 ultra quality, 2 quality, 3 balanced, 4 performance, 5 ultra performance */
+extern char gpu_fsr_files[3][1100];                       /* the dll, its shaders for Direct3D 11 and for Vulkan */
+extern int gpu_fsr;                                       /* 1: it works, and every picture's 3D goes through it */
+extern float gpu_cam[3];                                  /* this picture's camera: nearest, farthest, how much it sees from top to bottom (angle) */
+void gpu_scene_begin(void);                               /* after gpu_ready, when the picture has 3D in it (gpu_scene_end follows) */
+void vkr_scene_begin(void);
+int gpu_fsr_shaders(const char *folder);                  /* "TFU2Native.exe --fsr3-shaders": folder's *.hlsl to *.out, 1: all of them */
 int gpu_start(int scale, char *note, size_t n);           /* 1: the card is ready; note: its name, or why not */
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index);   /* places for this picture's points and triangles */
 void gpu_ready(void);                                     /* ... they are filled */
@@ -2650,6 +2659,34 @@ int gpu_peek(uint32_t *colour, uint32_t *z);              /* (for tests) */
 extern unsigned long long gpu_made, gpu_bytes;
 """
 
+FSR3_API = r"""/* ---- the same declarations are in tools/fsr3.cpp: change FSR3_VERSION in both when one changes */
+#define FSR3_VERSION 1
+enum { FT_RGBA32F, FT_RGBA16F, FT_RG32F, FT_RG16F, FT_R32F, FT_R16F, FT_R8, FT_RGBA8, FT_R32U, FT_R16SN, FT_LOCKS, FT_MIPS };
+typedef struct { int kind, slot; char name[56]; } Fsr3Slot;                 /* kind: 0 read, 1 written, 2 numbers */
+typedef struct {
+    int version;
+    void *(*tex)(int fmt, int w, int h, int mips, const void *init, int bytes);
+    int (*program)(const char *name, const void *code, int size, const Fsr3Slot *slots, int n);    /* -1: no */
+    void (*clear)(void *tex, const float *v);
+    void (*run)(int program, void *const *tex, const int *mip, const void *const *data, const int *bytes, int x, int y);   /* by slot number in the list */
+} Fsr3Host;
+typedef struct {
+    void *color, *depth, *move, *react, *out;
+    float jx, jy, ms, znear, zfar, fov, sharp;
+    int reset;
+} Fsr3Frame;
+typedef struct {                                          /* what both renderers share of it (fsr_load) */
+    int rw, rh; float sc;                                 /* the drawn picture's size; its pixels per Wii pixel */
+    int (*frame)(const Fsr3Frame *f);
+    void (*jitter)(unsigned turn, float *x, float *y);
+} FsrOn;
+extern FsrOn fsr;
+static void f_run(int program, void *const *tex, const int *mip, const void *const *data, const int *bytes, int x, int y);
+int fsr_load(const Fsr3Host *h, int scale, char *why, size_t n);   /* 1: ready */
+void fsr_fill(Fsr3Frame *f, int reset);                   /* the numbers of this picture */
+void fsr_name(char *note, size_t n, int scale);           /* ... and for the overlay and the report */
+"""
+
 #@@VK (recomp_vk.c: drawing through Vulkan, an experiment beside Direct3D 11)
 # The card's programs are GPU_C's own (hlsl_draw, hlsl_rest, hlsl_fxaa, hlsl_smaa_*). Vulkan needs them compiled, and the
 # compiled ones are NOT part of this project: they are made on each player's PC (vk_make, asked for by launcher.py)
@@ -2657,18 +2694,21 @@ extern unsigned long long gpu_made, gpu_bytes;
 # draws. (name, where it starts)
 VK_LIST = [("vs_draw", "vs"), ("ps_draw", "ps"), ("ps_one", "ps"), ("ps_spec", "ps"), ("vs_quad", "vq"), ("ps_fill", "pc"),
            ("ps_copy", "pk"), ("ps_show", "pw"), ("ps_zres", "pz"), ("ps_fxaa", "pf"), ("vs_se", "ve"), ("ps_se", "pe"),
-           ("vs_sb", "vb"), ("ps_sb", "pb"), ("vs_sn", "vn"), ("ps_sn", "pn"), ("vs_move", "vs"), ("ps_move", "pm"), ("ps_movt", "ps"),
-           ("ps_see", "ps"), ("ps_taa", "ps")]
+           ("vs_sb", "vb"), ("ps_sb", "pb"), ("vs_sn", "vn"), ("ps_sn", "pn"), ("vs_move", "vs"), ("vs_mov1", "vm"), ("ps_move", "pm"), ("ps_movt", "ps"), ("ps_movs", "ps"),
+           ("ps_see", "ps"), ("ps_taa", "ps"), ("ps_fin", "pi"), ("ps_fdn", "pd"), ("ps_fup", "pu")]
 VK_MADE = 5                                               # (one more whenever vk_make itself makes something else)
 
 
-MOVE_HLSL = """float2 moved(VO i) { if (i.m0.z < 0.999 || i.m0.w <= 1e-5 || i.m1.z <= 1e-5) return float2(10000, 10000);
- return clamp(i.m1.xy / i.m1.z - i.m0.xy / i.m0.w, -9000, 9000); }
-float2 pm(VO i) : SV_Target { return moved(i); }
+MOVE_HLSL = """float2 moved(float4 a, float3 b) { if (a.z < 0.999 || a.w <= 1e-5 || b.z <= 1e-5) return float2(10000, 10000);
+ return clamp(b.xy / b.z - a.xy / a.w, -9000, 9000); }
+struct WI { float4 p:P; float4 q:Q; }; struct WO { float4 p:SV_Position; float4 m0:M0; float3 m1:M1; float3 cd:SV_ClipDistance0; };
+WO vm(WI v) { WO o; float w = v.p.w; float sx = v.p.x * vp0.x + vp0.z * w, sy = v.p.y * vp0.y + vp0.w * w; o.m0 = v.q; o.m1 = float3(sx, sy, w);
+@@PLACE@@ return o; }
+float2 pm(WO i) : SV_Target { return moved(i.m0, i.m1); }
 """
 SEE_HLSL = """Texture2D A:register(t0); Texture2D<float2> V:register(t1);
 struct Q { float4 p:SV_Position; float4 c:C0; };
-float4 ps(Q i) : SV_Target { int3 q = int3(int2(i.p.xy), 0); float3 c = A.Load(q).rgb; float g = dot(c, float3(0.299, 0.587, 0.114)); float2 v = V.Load(int3(q.xy / max(int(i.c.z), 1), 0));
+float4 ps(Q i) : SV_Target { int3 q = int3(int2(i.p.xy), 0); float3 c = A.Load(q).rgb; float g = dot(c, float3(0.299, 0.587, 0.114)); float2 v = V.Load(int3(int2(q.xy / max(i.c.z, 1)), 0));
  if (v.x > 9500) return float4(g * 0.5 + 0.25, g * 0.25, g * 0.5 + 0.2, 1); v -= i.c.xy; float s = length(v); float m = saturate(log2(1 + s * 16) / 7); if (s < 0.004) m = 0;
  float a = atan2(v.y, v.x) / 6.2831853 + 0.5; float3 h = saturate(abs(frac(a + float3(0, 2.0 / 3, 1.0 / 3)) * 6 - 3) - 1);
  return float4(lerp((g * 0.6 + 0.1).xxx, h * (0.55 + g * 0.45), m), 1); }
@@ -2704,11 +2744,26 @@ T ps(Q i) { int2 q = int2(i.p.xy); float2 sz = float2(640, 528) * i.c.z; float n
 """
 
 
+# FSR 3's surroundings (AMD's own shaders are not in here: see tools/make_fsr3.py). pi: what it wants to know of the drawn
+# picture - the motion the other way round and in pixels, the depth, and where it must not trust the last pictures; pd: the
+# full picture into the small one before the 3D; pu: what came out into the full one, with the small one's alpha and depth
+FSR_HLSL = """struct Q { float4 p:SV_Position; float4 c:C0; }; SamplerState L:register(s0);
+Texture2D<float2> V:register(t0); Texture2D<float> VZ:register(t1);
+struct I { float2 v:SV_Target0; float z:SV_Target1; float r:SV_Target2; };
+I pi(Q i) { I o; int3 u = int3(int2(i.p.xy) / int(i.c.w), 0); float2 v = V.Load(u); o.z = VZ.Load(u); bool no = v.x > 9500; o.v = no ? float2(0, 0) : (i.c.xy - v) * i.c.z; o.r = no && o.z < 1 ? 0.9 : 0; return o; }
+Texture2D A:register(t2); Texture2D<float> Z:register(t3);
+struct D { float4 c:SV_Target; float z:SV_Depth; };
+D pd(Q i) { D o; float2 u = i.p.xy / i.c.xy; o.c = A.SampleLevel(L, u, 0); o.z = Z.Load(int3(int2(u * i.c.zw), 0)); return o; }
+Texture2D B:register(t4);
+D pu(Q i) { D o; int3 q = int3(int2(i.p.xy), 0), s = int3(int2(i.p.xy / i.c.xy * i.c.zw), 0); o.c = float4(A.Load(q).rgb, B.Load(s).a); o.z = Z.Load(s); return o; }
+"""
+
+
 def vk_sum():
     """tells whether a native_vulkan.bin was made from these very programs"""
     import zlib
     a, b = GPU_C.index("static const char hlsl_draw[]"), GPU_C.index("typedef struct { uint64_t key; ID3D11")
-    return zlib.crc32((GPU_C[a:b] + SMAA_PACKED["hlsl"] + MOVE_HLSL + SEE_HLSL + TAA_HLSL + repr((VK_LIST, VK_MADE))).encode())
+    return zlib.crc32((GPU_C[a:b] + SMAA_PACKED["hlsl"] + MOVE_HLSL + SEE_HLSL + TAA_HLSL + FSR_HLSL + repr((VK_LIST, VK_MADE))).encode())
 
 
 def vk_ready(path):
@@ -2755,22 +2810,25 @@ def vk_programs():
     own = draw.replace("#define SPA(n) spa[n]\n#define LOOPA [unroll]", "#define SPA(n) spaf(n)\n#define LOOPA [unroll]")
     if own == draw:
         raise ValueError("SPEC's part of hlsl_draw has changed: vk_programs must follow")
-    # motion: the same points, with their place in the last picture beside them; pm: only the motion, ps_movt: where the
-    # whole draw program would leave a pixel out, so does this one
+    # motion: the same points, with their place in the last picture beside them. vm, pm: solid things - only the place and the
+    # motion; vs, ps (ps_movt): where the whole draw program would leave a pixel out, so does this one, and ps_movs is that
+    # made for one set-up (SPEC). A weak card needs those: with the general program alone this took 31 to 62 ms on an Intel UHD
     def swap(t, *pairs):
         for a, b in pairs:
             if t.count(a) != 1:
                 raise ValueError("hlsl_draw has changed: vk_programs must follow (%s)" % a[:40])
             t = t.replace(a, b)
         return t
+    a, b = draw.index(" o.cd = float3(1, 1, 1);"), draw.index(" o.c0 = v.c0; o.c1 = v.c1;\n")
     move = swap(draw, ("float3 t6:T6; float3 t7:T7; };\nstruct VO", "float3 t6:T6; float3 t7:T7; float4 q:Q; };\nstruct VO"),
                 ("float3 t7:T7; float3 cd:SV_ClipDistance0; };", "float3 t7:T7; float4 m0:M0; float3 m1:M1; float3 cd:SV_ClipDistance0; };"),
                 ("VO vs(VI v) { VO o;", "VO vs(VI v) { VO o; o.m0 = v.q; "),
                 (" o.c0 = v.c0; o.c1 = v.c1;\n", " o.c0 = v.c0; o.c1 = v.c1; o.m1 = float3(sx, sy, w);\n"),
-                ("struct PO { float4 c:SV_Target0; float4 a:SV_Target1; };", MOVE_HLSL),
+                ("struct PO { float4 c:SV_Target0; float4 a:SV_Target1; };", MOVE_HLSL.replace("@@PLACE@@", draw[a:b].rstrip())),
                 ("PO ps(VO i) {", "float2 ps(VO i) : SV_Target {"),
-                (" PO o2; o2.c = float4(e.rgb, m1.z >= 0 ? m1.z : e.a) / 255.0; o2.a = (e.a / 255.0).xxxx; return o2; }", " return moved(i); }"))
-    known = {"vs_move": move, "ps_move": move, "ps_movt": move, "ps_see": SEE_HLSL, "ps_taa": TAA_HLSL, "vs_draw": draw, "ps_draw": draw, "ps_one": "#define ONE 1\n" + draw, "ps_spec": spec + own, "ps_fxaa": fxaa}
+                (" PO o2; o2.c = float4(e.rgb, m1.z >= 0 ? m1.z : e.a) / 255.0; o2.a = (e.a / 255.0).xxxx; return o2; }", " return moved(i.m0, i.m1); }"))
+    movs = spec + swap(move, ("#define SPA(n) spa[n]\n#define LOOPA [unroll]", "#define SPA(n) spaf(n)\n#define LOOPA [unroll]"))
+    known = {"vs_move": move, "vs_mov1": move, "ps_move": move, "ps_movt": move, "ps_movs": movs, "ps_see": SEE_HLSL, "ps_taa": TAA_HLSL, "ps_fin": FSR_HLSL, "ps_fdn": FSR_HLSL, "ps_fup": FSR_HLSL, "vs_draw": draw, "ps_draw": draw, "ps_one": "#define ONE 1\n" + draw, "ps_spec": spec + own, "ps_fxaa": fxaa}
     return [(n, e, known.get(n) or (smaa if n[3:] in ("se", "sb", "sn") else rest)) for n, e in VK_LIST]
 
 
@@ -2855,9 +2913,9 @@ def vk_shaders(folders, say=print):
 
 
 def taa_c():
-    """the programs of Direct3D 11's temporal anti-aliasing as C strings, for recomp_gpu.c: the very ones Vulkan uses"""
+    """the programs of Direct3D 11's temporal anti-aliasing and upscaling as C strings, for recomp_gpu.c: the very ones Vulkan uses"""
     out = []
-    for name, text in (("hlsl_move", next(t for n, _, t in vk_programs() if n == "vs_move")), ("hlsl_taa", TAA_HLSL)):
+    for name, text in (("hlsl_move", next(t for n, _, t in vk_programs() if n == "vs_move")), ("hlsl_taa", TAA_HLSL), ("hlsl_fsr", FSR_HLSL)):
         out.append("static const char %s[] =" % name)
         out += ['"' + ln.replace("\\", "\\\\").replace('"', '\\"') + '\\n"' for ln in text.split("\n") if ln.strip()]
         out.append(";")
@@ -2882,21 +2940,21 @@ VK_C = r"""/* recomp_vk.c - draws the recorded pictures with the graphics card t
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 /* From Khronos' vulkan_core.h (Copyright 2015-2024 The Khronos Group Inc.; Apache License 2.0, see VULKAN_LICENSE.txt),
    changed: only what is used below, and enumerations as plain numbers. (64-bit PCs only.) */
 typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32; typedef uint64_t VkDeviceSize; typedef uint64_t VkDeviceAddress; typedef uint32_t VkSampleMask;
 #define VK_NULL_HANDLE NULL
-#define VK_QUERY_RESULT_64_BIT 0x00000001
-#define VK_QUERY_TYPE_TIMESTAMP 2
-#define VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO 11
 #define VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT 0x00000080ULL
 #define VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT 0x00000100ULL
 #define VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT 0x00000200ULL
 #define VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT 0x00000400ULL
 #define VK_ACCESS_2_HOST_READ_BIT 0x00002000ULL
 #define VK_ACCESS_2_SHADER_SAMPLED_READ_BIT 0x100000000ULL
+#define VK_ACCESS_2_SHADER_STORAGE_READ_BIT 0x200000000ULL
+#define VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT 0x400000000ULL
 #define VK_ACCESS_2_TRANSFER_READ_BIT 0x00000800ULL
 #define VK_ACCESS_2_TRANSFER_WRITE_BIT 0x00001000ULL
 #define VK_API_VERSION_1_3 ((1u << 22) | (3u << 12))
@@ -2928,6 +2986,8 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_CULL_MODE_NONE 0
 #define VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE 2
 #define VK_DESCRIPTOR_TYPE_SAMPLER 0
+#define VK_DESCRIPTOR_TYPE_STORAGE_IMAGE 3
+#define VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER 6
 #define VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC 8
 #define VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT 1000455010
 #define VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT 1000455011
@@ -2946,9 +3006,14 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT 0x00000200
 #define VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT 0x00000001
 #define VK_FORMAT_R16G16B16A16_SFLOAT 97
-#define VK_FORMAT_R32G32_SFLOAT 103
+#define VK_FORMAT_R16G16_SFLOAT 83
+#define VK_FORMAT_R16_SFLOAT 76
+#define VK_FORMAT_R16_SNORM 71
 #define VK_FORMAT_R32G32B32A32_SFLOAT 109
 #define VK_FORMAT_R32G32B32_SFLOAT 106
+#define VK_FORMAT_R32G32_SFLOAT 103
+#define VK_FORMAT_R32_SFLOAT 100
+#define VK_FORMAT_R32_UINT 98
 #define VK_FORMAT_R8G8B8A8_UNORM 37
 #define VK_FORMAT_R8G8_UNORM 16
 #define VK_FORMAT_R8_UNORM 9
@@ -2960,6 +3025,7 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_IMAGE_ASPECT_STENCIL_BIT 0x00000004
 #define VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL 2
 #define VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL 3
+#define VK_IMAGE_LAYOUT_GENERAL 1
 #define VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL 5
 #define VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL 7
 #define VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL 6
@@ -2969,6 +3035,7 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT 0x00000010
 #define VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT 0x00000020
 #define VK_IMAGE_USAGE_SAMPLED_BIT 0x00000004
+#define VK_IMAGE_USAGE_STORAGE_BIT 0x00000008
 #define VK_IMAGE_USAGE_TRANSFER_DST_BIT 0x00000002
 #define VK_IMAGE_USAGE_TRANSFER_SRC_BIT 0x00000001
 #define VK_IMAGE_VIEW_TYPE_2D 1
@@ -2984,16 +3051,20 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT 0x00000002
 #define VK_PHYSICAL_DEVICE_TYPE_CPU 4
 #define VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU 2
+#define VK_PIPELINE_BIND_POINT_COMPUTE 1
 #define VK_PIPELINE_BIND_POINT_GRAPHICS 0
 #define VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT 0x00010000ULL
 #define VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT 0x00001000ULL
 #define VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT 0x00000400ULL
+#define VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT 0x00000800ULL
 #define VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT 0x00000100ULL
 #define VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT 0x00000080ULL
 #define VK_PIPELINE_STAGE_2_HOST_BIT 0x00004000ULL
 #define VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT 0x00000200ULL
 #define VK_POLYGON_MODE_FILL 0
 #define VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST 3
+#define VK_QUERY_RESULT_64_BIT 0x00000001
+#define VK_QUERY_TYPE_TIMESTAMP 2
 #define VK_QUEUE_FAMILY_IGNORED (~0U)
 #define VK_QUEUE_GRAPHICS_BIT 0x00000001
 #define VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE 2
@@ -3001,6 +3072,7 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_SAMPLER_ADDRESS_MODE_REPEAT 0
 #define VK_SAMPLER_MIPMAP_MODE_LINEAR 1
 #define VK_SAMPLER_MIPMAP_MODE_NEAREST 0
+#define VK_SHADER_STAGE_COMPUTE_BIT 0x00000020
 #define VK_SHADER_STAGE_FRAGMENT_BIT 0x00000010
 #define VK_SHADER_STAGE_VERTEX_BIT 0x00000001
 #define VK_STRUCTURE_TYPE_APPLICATION_INFO 0
@@ -3009,6 +3081,7 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO 40
 #define VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO 42
 #define VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO 39
+#define VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO 29
 #define VK_STRUCTURE_TYPE_DEPENDENCY_INFO 1000314003
 #define VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO 33
 #define VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO 34
@@ -3023,6 +3096,7 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO 1
 #define VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE 6
 #define VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO 5
+#define VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 1000314000
 #define VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_3_FEATURES_EXT 1000455000
 #define VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 1000059000
 #define VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES 53
@@ -3038,6 +3112,7 @@ typedef uint32_t VkFlags; typedef uint64_t VkFlags64; typedef uint32_t VkBool32;
 #define VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO 18
 #define VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO 19
 #define VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO 22
+#define VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO 11
 #define VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO 1000044001
 #define VK_STRUCTURE_TYPE_RENDERING_INFO 1000044000
 #define VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO 31
@@ -3114,6 +3189,7 @@ typedef struct VkExtent3D { uint32_t width; uint32_t height; uint32_t depth; } V
 typedef struct VkBufferImageCopy { VkDeviceSize bufferOffset; uint32_t bufferRowLength; uint32_t bufferImageHeight; VkImageSubresourceLayers imageSubresource; VkOffset3D imageOffset; VkExtent3D imageExtent; } VkBufferImageCopy;
 typedef void (__stdcall *PFN_vkCmdCopyBufferToImage)(VkCommandBuffer commandBuffer, VkBuffer srcBuffer, VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount, const VkBufferImageCopy* pRegions);
 typedef void (__stdcall *PFN_vkCmdCopyImageToBuffer)(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout, VkBuffer dstBuffer, uint32_t regionCount, const VkBufferImageCopy* pRegions);
+typedef void (__stdcall *PFN_vkCmdDispatch)(VkCommandBuffer commandBuffer, uint32_t groupCountX, uint32_t groupCountY, uint32_t groupCountZ);
 typedef void (__stdcall *PFN_vkCmdDraw)(VkCommandBuffer commandBuffer, uint32_t vertexCount, uint32_t instanceCount, uint32_t firstVertex, uint32_t firstInstance);
 typedef void (__stdcall *PFN_vkCmdDrawIndexed)(VkCommandBuffer commandBuffer, uint32_t indexCount, uint32_t instanceCount, uint32_t firstIndex, int32_t vertexOffset, uint32_t firstInstance);
 typedef void (__stdcall *PFN_vkCmdEndRendering)(VkCommandBuffer commandBuffer);
@@ -3125,6 +3201,8 @@ typedef struct VkBufferMemoryBarrier2 { VkStructureType sType; const void* pNext
 typedef struct VkImageMemoryBarrier2 { VkStructureType sType; const void* pNext; VkPipelineStageFlags2 srcStageMask; VkAccessFlags2 srcAccessMask; VkPipelineStageFlags2 dstStageMask; VkAccessFlags2 dstAccessMask; VkImageLayout oldLayout; VkImageLayout newLayout; uint32_t srcQueueFamilyIndex; uint32_t dstQueueFamilyIndex; VkImage image; VkImageSubresourceRange subresourceRange; } VkImageMemoryBarrier2;
 typedef struct VkDependencyInfo { VkStructureType sType; const void* pNext; VkDependencyFlags dependencyFlags; uint32_t memoryBarrierCount; const VkMemoryBarrier2* pMemoryBarriers; uint32_t bufferMemoryBarrierCount; const VkBufferMemoryBarrier2* pBufferMemoryBarriers; uint32_t imageMemoryBarrierCount; const VkImageMemoryBarrier2* pImageMemoryBarriers; } VkDependencyInfo;
 typedef void (__stdcall *PFN_vkCmdPipelineBarrier2)(VkCommandBuffer commandBuffer, const VkDependencyInfo* pDependencyInfo);
+typedef struct VkQueryPool_T *VkQueryPool;
+typedef void (__stdcall *PFN_vkCmdResetQueryPool)(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount);
 typedef struct VkImageResolve { VkImageSubresourceLayers srcSubresource; VkOffset3D srcOffset; VkImageSubresourceLayers dstSubresource; VkOffset3D dstOffset; VkExtent3D extent; } VkImageResolve;
 typedef void (__stdcall *PFN_vkCmdResolveImage)(VkCommandBuffer commandBuffer, VkImage srcImage, VkImageLayout srcImageLayout, VkImage dstImage, VkImageLayout dstImageLayout, uint32_t regionCount, const VkImageResolve* pRegions);
 typedef void (__stdcall *PFN_vkCmdSetColorBlendEnableEXT)(VkCommandBuffer commandBuffer, uint32_t firstAttachment, uint32_t attachmentCount, const VkBool32* pColorBlendEnables);
@@ -3143,6 +3221,7 @@ typedef void (__stdcall *PFN_vkCmdSetDepthWriteEnable)(VkCommandBuffer commandBu
 typedef void (__stdcall *PFN_vkCmdSetScissor)(VkCommandBuffer commandBuffer, uint32_t firstScissor, uint32_t scissorCount, const VkRect2D* pScissors);
 typedef struct VkViewport { float x; float y; float width; float height; float minDepth; float maxDepth; } VkViewport;
 typedef void (__stdcall *PFN_vkCmdSetViewport)(VkCommandBuffer commandBuffer, uint32_t firstViewport, uint32_t viewportCount, const VkViewport* pViewports);
+typedef void (__stdcall *PFN_vkCmdWriteTimestamp2)(VkCommandBuffer commandBuffer, VkPipelineStageFlags2 stage, VkQueryPool queryPool, uint32_t query);
 typedef VkFlags VkBufferCreateFlags;
 typedef VkFlags VkBufferUsageFlags;
 typedef int32_t VkSharingMode;
@@ -3151,6 +3230,16 @@ typedef VkResult (__stdcall *PFN_vkCreateBuffer)(VkDevice device, const VkBuffer
 typedef VkFlags VkCommandPoolCreateFlags;
 typedef struct VkCommandPoolCreateInfo { VkStructureType sType; const void* pNext; VkCommandPoolCreateFlags flags; uint32_t queueFamilyIndex; } VkCommandPoolCreateInfo;
 typedef VkResult (__stdcall *PFN_vkCreateCommandPool)(VkDevice device, const VkCommandPoolCreateInfo* pCreateInfo, const void* pAllocator, VkCommandPool* pCommandPool);
+typedef struct VkPipelineCache_T *VkPipelineCache;
+typedef VkFlags VkPipelineCreateFlags;
+typedef VkFlags VkPipelineShaderStageCreateFlags;
+typedef int32_t VkShaderStageFlagBits;
+typedef struct VkShaderModule_T *VkShaderModule;
+typedef struct VkSpecializationMapEntry { uint32_t constantID; uint32_t offset; size_t size; } VkSpecializationMapEntry;
+typedef struct VkSpecializationInfo { uint32_t mapEntryCount; const VkSpecializationMapEntry* pMapEntries; size_t dataSize; const void* pData; } VkSpecializationInfo;
+typedef struct VkPipelineShaderStageCreateInfo { VkStructureType sType; const void* pNext; VkPipelineShaderStageCreateFlags flags; VkShaderStageFlagBits stage; VkShaderModule module; const char* pName; const VkSpecializationInfo* pSpecializationInfo; } VkPipelineShaderStageCreateInfo;
+typedef struct VkComputePipelineCreateInfo { VkStructureType sType; const void* pNext; VkPipelineCreateFlags flags; VkPipelineShaderStageCreateInfo stage; VkPipelineLayout layout; VkPipeline basePipelineHandle; int32_t basePipelineIndex; } VkComputePipelineCreateInfo;
+typedef VkResult (__stdcall *PFN_vkCreateComputePipelines)(VkDevice device, VkPipelineCache pipelineCache, uint32_t createInfoCount, const VkComputePipelineCreateInfo* pCreateInfos, const void* pAllocator, VkPipeline* pPipelines);
 typedef VkFlags VkDescriptorPoolCreateFlags;
 typedef int32_t VkDescriptorType;
 typedef struct VkDescriptorPoolSize { VkDescriptorType type; uint32_t descriptorCount; } VkDescriptorPoolSize;
@@ -3173,14 +3262,6 @@ typedef VkFlags VkFenceCreateFlags;
 typedef struct VkFenceCreateInfo { VkStructureType sType; const void* pNext; VkFenceCreateFlags flags; } VkFenceCreateInfo;
 typedef struct VkFence_T *VkFence;
 typedef VkResult (__stdcall *PFN_vkCreateFence)(VkDevice device, const VkFenceCreateInfo* pCreateInfo, const void* pAllocator, VkFence* pFence);
-typedef struct VkPipelineCache_T *VkPipelineCache;
-typedef VkFlags VkPipelineCreateFlags;
-typedef VkFlags VkPipelineShaderStageCreateFlags;
-typedef int32_t VkShaderStageFlagBits;
-typedef struct VkShaderModule_T *VkShaderModule;
-typedef struct VkSpecializationMapEntry { uint32_t constantID; uint32_t offset; size_t size; } VkSpecializationMapEntry;
-typedef struct VkSpecializationInfo { uint32_t mapEntryCount; const VkSpecializationMapEntry* pMapEntries; size_t dataSize; const void* pData; } VkSpecializationInfo;
-typedef struct VkPipelineShaderStageCreateInfo { VkStructureType sType; const void* pNext; VkPipelineShaderStageCreateFlags flags; VkShaderStageFlagBits stage; VkShaderModule module; const char* pName; const VkSpecializationInfo* pSpecializationInfo; } VkPipelineShaderStageCreateInfo;
 typedef VkFlags VkPipelineVertexInputStateCreateFlags;
 typedef int32_t VkVertexInputRate;
 typedef struct VkVertexInputBindingDescription { uint32_t binding; uint32_t stride; VkVertexInputRate inputRate; } VkVertexInputBindingDescription;
@@ -3238,6 +3319,10 @@ typedef VkFlags VkPipelineLayoutCreateFlags;
 typedef struct VkPushConstantRange { VkShaderStageFlags stageFlags; uint32_t offset; uint32_t size; } VkPushConstantRange;
 typedef struct VkPipelineLayoutCreateInfo { VkStructureType sType; const void* pNext; VkPipelineLayoutCreateFlags flags; uint32_t setLayoutCount; const VkDescriptorSetLayout* pSetLayouts; uint32_t pushConstantRangeCount; const VkPushConstantRange* pPushConstantRanges; } VkPipelineLayoutCreateInfo;
 typedef VkResult (__stdcall *PFN_vkCreatePipelineLayout)(VkDevice device, const VkPipelineLayoutCreateInfo* pCreateInfo, const void* pAllocator, VkPipelineLayout* pPipelineLayout);
+typedef VkFlags VkQueryPoolCreateFlags;
+typedef int32_t VkQueryType;
+typedef struct VkQueryPoolCreateInfo { VkStructureType sType; const void* pNext; VkQueryPoolCreateFlags flags; VkQueryType queryType; uint32_t queryCount; VkQueryPipelineStatisticFlags pipelineStatistics; } VkQueryPoolCreateInfo;
+typedef VkResult (__stdcall *PFN_vkCreateQueryPool)(VkDevice device, const VkQueryPoolCreateInfo* pCreateInfo, const void* pAllocator, VkQueryPool* pQueryPool);
 typedef VkFlags VkSamplerCreateFlags;
 typedef int32_t VkSamplerMipmapMode;
 typedef int32_t VkSamplerAddressMode;
@@ -3285,6 +3370,8 @@ typedef void (__stdcall *PFN_vkGetPhysicalDeviceProperties)(VkPhysicalDevice phy
 typedef VkFlags VkQueueFlags;
 typedef struct VkQueueFamilyProperties { VkQueueFlags queueFlags; uint32_t queueCount; uint32_t timestampValidBits; VkExtent3D minImageTransferGranularity; } VkQueueFamilyProperties;
 typedef void (__stdcall *PFN_vkGetPhysicalDeviceQueueFamilyProperties)(VkPhysicalDevice physicalDevice, uint32_t* pQueueFamilyPropertyCount, VkQueueFamilyProperties* pQueueFamilyProperties);
+typedef VkFlags VkQueryResultFlags;
+typedef VkResult (__stdcall *PFN_vkGetQueryPoolResults)(VkDevice device, VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount, size_t dataSize, void* pData, VkDeviceSize stride, VkQueryResultFlags flags);
 typedef struct VkMappedMemoryRange { VkStructureType sType; const void* pNext; VkDeviceMemory memory; VkDeviceSize offset; VkDeviceSize size; } VkMappedMemoryRange;
 typedef VkResult (__stdcall *PFN_vkInvalidateMappedMemoryRanges)(VkDevice device, uint32_t memoryRangeCount, const VkMappedMemoryRange* pMemoryRanges);
 typedef VkFlags VkMemoryMapFlags;
@@ -3305,15 +3392,6 @@ typedef struct VkWriteDescriptorSet { VkStructureType sType; const void* pNext; 
 typedef struct VkCopyDescriptorSet { VkStructureType sType; const void* pNext; VkDescriptorSet srcSet; uint32_t srcBinding; uint32_t srcArrayElement; VkDescriptorSet dstSet; uint32_t dstBinding; uint32_t dstArrayElement; uint32_t descriptorCount; } VkCopyDescriptorSet;
 typedef void (__stdcall *PFN_vkUpdateDescriptorSets)(VkDevice device, uint32_t descriptorWriteCount, const VkWriteDescriptorSet* pDescriptorWrites, uint32_t descriptorCopyCount, const VkCopyDescriptorSet* pDescriptorCopies);
 typedef VkResult (__stdcall *PFN_vkWaitForFences)(VkDevice device, uint32_t fenceCount, const VkFence* pFences, VkBool32 waitAll, uint64_t timeout);
-typedef struct VkQueryPool_T *VkQueryPool;
-typedef void (__stdcall *PFN_vkCmdResetQueryPool)(VkCommandBuffer commandBuffer, VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount);
-typedef void (__stdcall *PFN_vkCmdWriteTimestamp2)(VkCommandBuffer commandBuffer, VkPipelineStageFlags2 stage, VkQueryPool queryPool, uint32_t query);
-typedef VkFlags VkQueryPoolCreateFlags;
-typedef int32_t VkQueryType;
-typedef struct VkQueryPoolCreateInfo { VkStructureType sType; const void* pNext; VkQueryPoolCreateFlags flags; VkQueryType queryType; uint32_t queryCount; VkQueryPipelineStatisticFlags pipelineStatistics; } VkQueryPoolCreateInfo;
-typedef VkResult (__stdcall *PFN_vkCreateQueryPool)(VkDevice device, const VkQueryPoolCreateInfo* pCreateInfo, const void* pAllocator, VkQueryPool* pQueryPool);
-typedef VkFlags VkQueryResultFlags;
-typedef VkResult (__stdcall *PFN_vkGetQueryPoolResults)(VkDevice device, VkQueryPool queryPool, uint32_t firstQuery, uint32_t queryCount, size_t dataSize, void* pData, VkDeviceSize stride, VkQueryResultFlags flags);
 typedef struct VkPhysicalDeviceExtendedDynamicState3FeaturesEXT { VkStructureType sType; void* pNext; VkBool32 extendedDynamicState3TessellationDomainOrigin; VkBool32 extendedDynamicState3DepthClampEnable; VkBool32 extendedDynamicState3PolygonMode; VkBool32 extendedDynamicState3RasterizationSamples; VkBool32 extendedDynamicState3SampleMask; VkBool32 extendedDynamicState3AlphaToCoverageEnable; VkBool32 extendedDynamicState3AlphaToOneEnable; VkBool32 extendedDynamicState3LogicOpEnable; VkBool32 extendedDynamicState3ColorBlendEnable; VkBool32 extendedDynamicState3ColorBlendEquation; VkBool32 extendedDynamicState3ColorWriteMask; VkBool32 extendedDynamicState3RasterizationStream; VkBool32 extendedDynamicState3ConservativeRasterizationMode; VkBool32 extendedDynamicState3ExtraPrimitiveOverestimationSize; VkBool32 extendedDynamicState3DepthClipEnable; VkBool32 extendedDynamicState3SampleLocationsEnable; VkBool32 extendedDynamicState3ColorBlendAdvanced; VkBool32 extendedDynamicState3ProvokingVertexMode; VkBool32 extendedDynamicState3LineRasterizationMode; VkBool32 extendedDynamicState3LineStippleEnable; VkBool32 extendedDynamicState3DepthClipNegativeOneToOne; VkBool32 extendedDynamicState3ViewportWScalingEnable; VkBool32 extendedDynamicState3ViewportSwizzle; VkBool32 extendedDynamicState3CoverageToColorEnable; VkBool32 extendedDynamicState3CoverageToColorLocation; VkBool32 extendedDynamicState3CoverageModulationMode; VkBool32 extendedDynamicState3CoverageModulationTableEnable; VkBool32 extendedDynamicState3CoverageModulationTable; VkBool32 extendedDynamicState3CoverageReductionMode; VkBool32 extendedDynamicState3RepresentativeFragmentTestEnable; VkBool32 extendedDynamicState3ShadingRateImageEnable; } VkPhysicalDeviceExtendedDynamicState3FeaturesEXT;
 typedef struct VkPhysicalDeviceVulkan13Features { VkStructureType sType; void* pNext; VkBool32 robustImageAccess; VkBool32 inlineUniformBlock; VkBool32 descriptorBindingInlineUniformBlockUpdateAfterBind; VkBool32 pipelineCreationCacheControl; VkBool32 privateData; VkBool32 shaderDemoteToHelperInvocation; VkBool32 shaderTerminateInvocation; VkBool32 subgroupSizeControl; VkBool32 computeFullSubgroups; VkBool32 synchronization2; VkBool32 textureCompressionASTC_HDR; VkBool32 shaderZeroInitializeWorkgroupMemory; VkBool32 dynamicRendering; VkBool32 shaderIntegerDotProduct; VkBool32 maintenance4; } VkPhysicalDeviceVulkan13Features;
 typedef struct VkPipelineRenderingCreateInfo { VkStructureType sType; const void* pNext; uint32_t viewMask; uint32_t colorAttachmentCount; const VkFormat* pColorAttachmentFormats; VkFormat depthAttachmentFormat; VkFormat stencilAttachmentFormat; } VkPipelineRenderingCreateInfo;
@@ -3335,7 +3413,7 @@ typedef struct VkPipelineRenderingCreateInfo { VkStructureType sType; const void
     F(vkAllocateCommandBuffers) F(vkBeginCommandBuffer) F(vkEndCommandBuffer) F(vkCreateFence) F(vkResetFences) F(vkWaitForFences) \
     F(vkQueueSubmit) F(vkCmdPipelineBarrier2) F(vkCmdBeginRendering) F(vkCmdEndRendering) F(vkCmdBindPipeline) F(vkCmdBindDescriptorSets) \
     F(vkCreateQueryPool) F(vkCmdResetQueryPool) F(vkCmdWriteTimestamp2) F(vkGetQueryPoolResults) F(vkCmdBindVertexBuffers) F(vkCmdBindIndexBuffer) F(vkCmdSetViewport) F(vkCmdSetScissor) F(vkCmdSetCullMode) F(vkCmdSetDepthTestEnable) \
-    F(vkCmdSetDepthWriteEnable) F(vkCmdSetDepthCompareOp) F(vkCmdDraw) F(vkCmdDrawIndexed) F(vkCmdCopyBufferToImage) F(vkCmdCopyImageToBuffer) \
+    F(vkCmdSetDepthWriteEnable) F(vkCmdSetDepthCompareOp) F(vkCmdDraw) F(vkCreateComputePipelines) F(vkCmdDispatch) F(vkCmdDrawIndexed) F(vkCmdCopyBufferToImage) F(vkCmdCopyImageToBuffer) \
     F(vkCmdBlitImage) F(vkCmdResolveImage) F(vkCmdClearColorImage) F(vkCmdClearDepthStencilImage)
 #define F(n) static PFN_##n n;
 VK_FIRST(F) VK_INST(F) VK_DEV(F)
@@ -3365,15 +3443,18 @@ int vkr_place = -1; uint32_t *vkr_lent;
 static VkFormat ZF;                                       /* the depth's kind: whole numbers of 24 bits, or (AMD) floats */
 static int eds3;                                          /* the card changes its blending without a new pipeline */
 static int S = 1, lost, on;                               /* on: a picture is being recorded */
+static float sc = 1;                                      /* pixels per Wii pixel of what is drawn into now: S, or less while an upscaled picture's 3D is drawn */
+#define PX(v) ((int)lrintf((float)(v) * sc))
 static uint32_t turn = 1;
 static Slot slots[2]; static int cur;
 static Slot *L = &slots[0];
 static VkCommandBuffer C;                                 /* (the picture's main list) */
 static VkDescriptorSetLayout dsl; static VkPipelineLayout pl; static VkPipelineCache pcache;
 static VkShaderModule mods[VK_CODES];
-static VkSampler samp[36], s_lin, s_pt;
+static VkSampler samp[72], s_lin, s_pt;              /* (the second half: sharper, for a picture that is upscaled) */
 static Img ec, ez, ecm, ezm, none, vel, velz, seen, hist[2], ecn, velo, aa_t, sm_e, sm_b, sm_area, sm_search, outs[2];
 static int MS = 1, ms_dirty, post, fresh_start = 1;
+static int can_fsr;                                       /* the card has what FSR 3 needs */
 static SetKept sets[SETS];
 static const VkFormat BGRA = VK_FORMAT_B8G8R8A8_UNORM;
 
@@ -3530,7 +3611,8 @@ static void arena_again(Arena *a)                         /* (unusually big piec
 /* ---- what a picture is used for: the card finishes the one before the other ---- */
 static void img_to(VkCommandBuffer c, Img *m, VkImageLayout to)
 {
-    static const struct { VkImageLayout l; VkPipelineStageFlags2 s; VkAccessFlags2 a; } how[6] = {
+    static const struct { VkImageLayout l; VkPipelineStageFlags2 s; VkAccessFlags2 a; } how[7] = {
+        {VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT},   /* (FSR 3's) */
         {VK_IMAGE_LAYOUT_UNDEFINED, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0},
         {VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT},
         {VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
@@ -3539,8 +3621,8 @@ static void img_to(VkCommandBuffer c, Img *m, VkImageLayout to)
         {VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_READ_BIT},
         {VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT}};
     if (m->now == to && (to == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL || to == VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)) return;
-    int f = 0, t = 0;
-    for (int i = 0; i < 6; i++) { if (how[i].l == m->now) f = i; if (how[i].l == to) t = i; }
+    int f = 1, t = 1;
+    for (int i = 0; i < 7; i++) { if (how[i].l == m->now) f = i; if (how[i].l == to) t = i; }
     VkImageMemoryBarrier2 b = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2, .srcStageMask = how[f].s, .srcAccessMask = how[f].a, .dstStageMask = how[t].s,
         .dstAccessMask = how[t].a, .oldLayout = m->now, .newLayout = to, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
         .image = m->i, .subresourceRange = {m->asp, 0, (uint32_t)m->levels, 0, 1}};
@@ -3611,13 +3693,14 @@ static VkPipeline pipe_make(int vs, int ps, const int32_t *spec, int nspec, VkFo
     VkPipelineShaderStageCreateInfo st[2] = {
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = mods[vs], .pName = vk_code[vs].entry},
         {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = mods[ps], .pName = vk_code[ps].entry, .pSpecializationInfo = nspec ? &si : NULL}};
-    /* (game: 0 no points, 1 the game's, 2 with their last places) */
+    /* (game: 0 no points, 1 the game's, 2 with their last places, 3 nothing but both places) */
     VkVertexInputBindingDescription vb[2] = {{0, VERT, VK_VERTEX_INPUT_RATE_VERTEX}, {1, 16, VK_VERTEX_INPUT_RATE_VERTEX}};
     VkVertexInputAttributeDescription va[12] = {{0, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 0}, {1, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 16}, {2, 0, VK_FORMAT_R32G32B32A32_SFLOAT, 32}};
     for (uint32_t i = 0; i < 8; i++) { va[3 + i].location = 3 + i; va[3 + i].binding = 0; va[3 + i].format = VK_FORMAT_R32G32B32_SFLOAT; va[3 + i].offset = 48 + 12 * i; }
     va[11].location = 11; va[11].binding = 1; va[11].format = VK_FORMAT_R32G32B32A32_SFLOAT; va[11].offset = 0;
-    VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = (uint32_t)game,
-        .pVertexBindingDescriptions = vb, .vertexAttributeDescriptionCount = game == 2 ? 12 : game ? 11 : 0, .pVertexAttributeDescriptions = va};
+    if (game == 3) { va[1] = va[11]; va[1].location = 1; }
+    VkPipelineVertexInputStateCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO, .vertexBindingDescriptionCount = game > 2 ? 2 : (uint32_t)game,
+        .pVertexBindingDescriptions = vb, .vertexAttributeDescriptionCount = game == 3 ? 2 : game == 2 ? 12 : game ? 11 : 0, .pVertexAttributeDescriptions = va};
     VkPipelineInputAssemblyStateCreateInfo ia = {.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
     VkPipelineViewportStateCreateInfo vp = {.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
     /* (depthClamp: a depth outside the range is held at its end, nothing is cut there - as with recomp_gpu.c's states) */
@@ -3629,9 +3712,9 @@ static VkPipeline pipe_make(int vs, int ps, const int32_t *spec, int nspec, VkFo
     VkDynamicState dy[9] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR, VK_DYNAMIC_STATE_CULL_MODE, VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE, VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
         VK_DYNAMIC_STATE_DEPTH_COMPARE_OP, VK_DYNAMIC_STATE_COLOR_BLEND_ENABLE_EXT, VK_DYNAMIC_STATE_COLOR_BLEND_EQUATION_EXT, VK_DYNAMIC_STATE_COLOR_WRITE_MASK_EXT};
     VkPipelineDynamicStateCreateInfo di = {.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = game == 1 && eds3 ? 9 : 6, .pDynamicStates = dy};
-    const VkFormat cols[2] = {col, BGRA}; VkPipelineColorBlendAttachmentState mix2[2];
+    const VkFormat cols[3] = {col, ps == VK_CODE_ps_fin ? VK_FORMAT_R32_SFLOAT : BGRA, VK_FORMAT_R8_UNORM}; VkPipelineColorBlendAttachmentState mix2[3];
     VkPipelineRenderingCreateInfo ri = {.sType = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = col != VK_FORMAT_UNDEFINED, .pColorAttachmentFormats = cols, .depthAttachmentFormat = dep};
-    if (ps == VK_CODE_ps_taa) { mix2[0] = mix2[1] = *mix; cb.pAttachments = mix2; cb.attachmentCount = ri.colorAttachmentCount = 2; }   /* (the history, and the game's picture beside it) */
+    if (ps == VK_CODE_ps_taa || ps == VK_CODE_ps_fin) { mix2[0] = mix2[1] = mix2[2] = *mix; cb.pAttachments = mix2; cb.attachmentCount = ri.colorAttachmentCount = ps == VK_CODE_ps_fin ? 3 : 2; }   /* (the history, and the game's picture beside it) */
     VkGraphicsPipelineCreateInfo gi = {.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri, .stageCount = 2, .pStages = st, .pVertexInputState = &vi, .pInputAssemblyState = &ia,
         .pViewportState = &vp, .pRasterizationState = &rs, .pMultisampleState = &ms, .pDepthStencilState = &ds, .pColorBlendState = &cb, .pDynamicState = &di, .layout = pl};
     VkPipeline p = VK_NULL_HANDLE;
@@ -3672,6 +3755,8 @@ static Spec sp_tab[SP_N];
 static int sp_q[SP_N]; static volatile LONG sp_qw, sp_qr;
 static HANDLE sp_wake, sp_thr;
 static int sp_off;
+#define SP_MOVE 4096                                      /* (instead of a blending: for the motion pass) */
+static const VkPipelineColorBlendAttachmentState move_mix = {.colorWriteMask = 3};
 static DWORD WINAPI sp_worker(LPVOID u)
 {
     (void)u;
@@ -3680,7 +3765,7 @@ static DWORD WINAPI sp_worker(LPVOID u)
         Spec *e = &sp_tab[sp_q[sp_qr % SP_N]];
         int32_t c[69] = {0};
         memcpy(c, e->k + 1, (size_t)(e->nk - 1) * 4);
-        e->p = game_pipe(VK_CODE_ps_spec, c, 69, e->k[0]);
+        e->p = e->k[0] == SP_MOVE ? pipe_make(VK_CODE_vs_move, VK_CODE_ps_movs, c, 69, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 2) : game_pipe(VK_CODE_ps_spec, c, 69, e->k[0]);
         InterlockedExchange(&e->state, e->p ? 3 : 4);
         InterlockedIncrement(&sp_qr);
     }
@@ -3690,7 +3775,7 @@ static VkPipeline spec_get(const GpuDraw *d, int blend)
 {
     if (sp_off || d->ind[0] || d->m0[0] < 1 || d->m0[0] > 16) return VK_NULL_HANDLE;
     int32_t k[SP_K]; int nk = 0;
-    k[nk++] = eds3 ? 0 : blend & 4095;
+    k[nk++] = blend == SP_MOVE ? blend : eds3 ? 0 : blend & 4095;
     k[nk++] = d->m0[0]; k[nk++] = d->m0[1]; k[nk++] = d->m0[2]; k[nk++] = d->m0[3]; k[nk++] = d->ind[2];
     for (int n = 0; n < d->m0[0]; n++) for (int j = 0; j < 4; j++) k[nk++] = d->st[n * 2][j];
     uint32_t h = 2166136261u;
@@ -3757,11 +3842,11 @@ static VkDescriptorSet set_of(const VkImageView *v, const VkSampler *s, VkBuffer
     memcpy(old->key, key, sizeof key); old->s = r; old->used = turn;
     return r;
 }
-static VkSampler samp_make(int linear, int aniso, VkSamplerAddressMode u, VkSamplerAddressMode v, float maxlod)
+static VkSampler samp_make(int linear, int aniso, VkSamplerAddressMode u, VkSamplerAddressMode v, float maxlod, float bias)
 {
     VkSamplerCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST, .minFilter = linear ? VK_FILTER_LINEAR : VK_FILTER_NEAREST,
         .mipmapMode = aniso ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST, .addressModeU = u, .addressModeV = v, .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
-        .anisotropyEnable = aniso > 1, .maxAnisotropy = aniso > 1 ? (float)aniso : 1.f, .maxLod = maxlod};
+        .anisotropyEnable = aniso > 1, .maxAnisotropy = aniso > 1 ? (float)aniso : 1.f, .maxLod = maxlod, .mipLodBias = bias};
     if (ci.maxAnisotropy > LIM.maxSamplerAnisotropy) ci.maxAnisotropy = LIM.maxSamplerAnisotropy;
     VkSampler s = VK_NULL_HANDLE;
     wrong(vkCreateSampler(D, &ci, NULL, &s));
@@ -3770,8 +3855,8 @@ static VkSampler samp_make(int linear, int aniso, VkSamplerAddressMode u, VkSamp
 static VkSampler sampler_of(const GpuTex *t)
 {
     static const VkSamplerAddressMode am[3] = {VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_REPEAT, VK_SAMPLER_ADDRESS_MODE_MIRRORED_REPEAT};
-    int ws = t->wrap_s % 3, wt = t->wrap_t % 3, k = (t->smooth ? (t->mips ? 3 : 2) : t->mips ? 1 : 0) * 9 + ws * 3 + wt;
-    if (!samp[k]) samp[k] = samp_make(t->smooth, t->smooth && t->mips ? (gpu_aniso < 1 ? 1 : gpu_aniso > 16 ? 16 : gpu_aniso) : 0, am[ws], am[wt], t->mips ? 20.f : 0.f);
+    int ws = t->wrap_s % 3, wt = t->wrap_t % 3, k = (t->smooth ? (t->mips ? 3 : 2) : t->mips ? 1 : 0) * 9 + ws * 3 + wt + (sc != (float)S ? 36 : 0);
+    if (!samp[k]) samp[k] = samp_make(t->smooth, t->smooth && t->mips ? (gpu_aniso < 1 ? 1 : gpu_aniso > 16 ? 16 : gpu_aniso) : 0, am[ws], am[wt], t->mips ? 20.f : 0.f, k >= 36 ? log2f(sc / (float)S) : 0.f);
     return samp[k];
 }
 
@@ -3785,11 +3870,12 @@ static void view(int w, int h)
     VkRect2D r = {{0, 0}, {(uint32_t)w, (uint32_t)h}};
     vkCmdSetViewport(C, 0, 1, &v); vkCmdSetScissor(C, 0, 1, &r);
 }
-static Img *second;                                       /* the next pass draws into this one too */
+static Img *second, *third;                               /* the next pass draws into these too */
 static void pass_begin(Img *col, Img *dep, int clear, int w, int h, int kind)
 {
     pass_end();
     if (second) img_to(C, second, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+    if (third) img_to(C, third, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     if (col) img_to(C, col, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     if (dep) img_to(C, dep, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
     VkRenderingAttachmentInfo c = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = col ? col->v : VK_NULL_HANDLE, .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -3799,8 +3885,9 @@ static void pass_begin(Img *col, Img *dep, int clear, int w, int h, int kind)
     if (clear == 3) { c.clearValue.color.float32[0] = c.clearValue.color.float32[1] = 10000.f; z.clearValue.depthStencil.depth = 1.f; }   /* (the motion: unknown, and farthest) */
     VkRenderingInfo r = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {(uint32_t)w, (uint32_t)h}}, .layerCount = 1, .colorAttachmentCount = col != NULL,
         .pColorAttachments = &c, .pDepthAttachment = dep ? &z : NULL};
-    VkRenderingAttachmentInfo cc[2] = {c, c};
+    VkRenderingAttachmentInfo cc[3] = {c, c, c};
     if (second) { cc[1].imageView = second->v; r.pColorAttachments = cc; r.colorAttachmentCount = 2; second = NULL; }
+    if (third) { cc[2].imageView = third->v; r.colorAttachmentCount = 3; third = NULL; }
     vkCmdBeginRendering(C, &r);
     view(w, h);
     in_pass = kind; quad_on = 1;
@@ -3808,7 +3895,7 @@ static void pass_begin(Img *col, Img *dep, int clear, int w, int h, int kind)
 static void to_draw(void)
 {
     ms_dirty = 1;
-    if (in_pass != 1) pass_begin(MS > 1 ? &ecm : &ec, MS > 1 ? &ezm : &ez, 0, EW * S, EH * S, 1);
+    if (in_pass != 1) pass_begin(MS > 1 ? &ecm : &ec, MS > 1 ? &ezm : &ez, 0, PX(EW), PX(EH), 1);
     if (!quad_on) return;
     VkDeviceSize zero = 0;
     vkCmdBindVertexBuffers(C, 0, 1, &L->vb.b, &zero);
@@ -3824,7 +3911,7 @@ static void depth_state(int z)                            /* 1 on, 2.. how to co
 }
 static void scissor(int x0, int y0, int x1, int y1)       /* (Vulkan wants the box inside the picture) */
 {
-    const int W = EW * S, H = EH * S;
+    const int W = PX(EW), H = PX(EH);
     x0 = x0 < 0 ? 0 : x0 > W ? W : x0; y0 = y0 < 0 ? 0 : y0 > H ? H : y0; x1 = x1 < x0 ? x0 : x1 > W ? W : x1; y1 = y1 < y0 ? y0 : y1 > H ? H : y1;
     VkRect2D r = {{x0, y0}, {(uint32_t)(x1 - x0), (uint32_t)(y1 - y0)}};
     vkCmdSetScissor(C, 0, 1, &r);
@@ -3901,7 +3988,7 @@ static Img *post_run(void)                                /* FXAA / SMAA over th
    Wii's pixels; 10000: not known). The blending of the game's draws leaves no room for a second picture beside theirs, so
    what covers the picture for good (what writes depth, and the backdrop before it) is noted while it is drawn and drawn
    once more at the end, with a depth of its own - then it doesn't matter what became of the real one on the way. */
-typedef struct { VkDescriptorSet s; uint32_t off, z; int kind, cull, depth, test, first, n; int32_t box[4]; } Again;   /* kind: 0 a clear, 1 triangles */
+typedef struct { VkDescriptorSet s; uint32_t off, z; int kind, cull, depth, test, first, n; VkPipeline p; int32_t box[4]; } Again;   /* kind: 0 a clear, 1 triangles */
 static Again *again; static int nagain, cagain;
 static int taa, hist_i, hist_ok, scene_done;              /* TAA: on; the history written last, usable; this picture's 3D is over */
 static float jit0[2];                                     /* ... and the last one's (velo: its motion) */
@@ -3924,6 +4011,7 @@ static void motion_state(const GpuDraw *d, int depth, const int *box)
     Again *a = &mv_st.a;
     a->kind = 1; a->s = set_now; a->off = off_now; a->cull = d->ind[3] & 3; a->depth = depth;
     a->test = !((a0 == 7 && a1 == 7 && l != 2) || (l == 1 && (a0 == 7 || a1 == 7)));   /* (pixels can be left out by their alpha) */
+    a->p = a->test ? spec_get(d, SP_MOVE) : VK_NULL_HANDLE;   /* (its own small program: the general one is far too much for a weak card) */
     memcpy(a->box, box, sizeof a->box);
 }
 static void motion_draw(int first, int n)
@@ -3935,17 +4023,17 @@ static void motion_draw(int first, int n)
     if (!(a = again_new())) return;
     *a = mv_st.a; a->first = first; a->n = n;
 }
-static VkPipeline move_pipe(int test)
+static VkPipeline move_pipe(int test)                     /* (test: until this set-up's own program is there, see motion_state) */
 {
     static VkPipeline p[2];
-    static const VkPipelineColorBlendAttachmentState mix = {.colorWriteMask = 3};
-    if (!p[test] && !(p[test] = pipe_make(VK_CODE_vs_move, test ? VK_CODE_ps_movt : VK_CODE_ps_move, NULL, 0, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &mix, 2))) lost = 1;
+    if (!p[test] && !(p[test] = test ? pipe_make(VK_CODE_vs_move, VK_CODE_ps_movt, NULL, 0, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 2) :
+                                       pipe_make(VK_CODE_vs_mov1, VK_CODE_ps_move, NULL, 0, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 3))) lost = 1;
     return p[test];
 }
 static void motion_pass(void)
 {
-    velk = S >= 3 || getenv("TFU2_HALFMV") ? 2 : 1;                                /* (fine enough: it only says where a pixel came from) */
-    const int W = EW * S / velk, H = EH * S / velk, U = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    velk = sc >= 3 || getenv("TFU2_HALFMV") ? 2 : 1;                                /* (fine enough: it only says where a pixel came from) */
+    const int W = PX(EW) / velk, H = PX(EH) / velk, U = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     if (!vel.i && (!img_make(W, H, 1, 1, VK_FORMAT_R32G32_SFLOAT, U | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &vel) ||
                    !img_make(W, H, 1, 1, ZF, U | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &velz))) { img_free(&vel); gpu_show_motion = 0; return; }
     scene_done = 1;
@@ -3970,14 +4058,14 @@ static void motion_pass(void)
             vkCmdBindIndexBuffer(C, L->ib.b, 0, VK_INDEX_TYPE_UINT32);
             quad_on = 0;
         }
-        const VkPipeline p = move_pipe(a->test);
+        const VkPipeline p = a->p ? a->p : move_pipe(a->test);
         if (!p) return;
         const uint32_t o[2] = {a->off, 0};
         vkCmdBindPipeline(C, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
         vkCmdBindDescriptorSets(C, VK_PIPELINE_BIND_POINT_GRAPHICS, pl, 0, 1, &a->s, 2, o);
         vkCmdSetCullMode(C, a->cull == 1 ? VK_CULL_MODE_BACK_BIT : a->cull == 2 ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_NONE);
         depth_state(a->depth);
-        scissor(a->box[0] * S / velk, a->box[1] * S / velk, ((a->box[2] + 1) * S + velk - 1) / velk, ((a->box[3] + 1) * S + velk - 1) / velk);
+        scissor(PX(a->box[0]) / velk, PX(a->box[1]) / velk, (PX(a->box[2] + 1) + velk - 1) / velk, (PX(a->box[3] + 1) + velk - 1) / velk);
         vkCmdDrawIndexed(C, (uint32_t)a->n * 3, 1, (uint32_t)a->first * 3, 0, 0);
     }
     pass_end();
@@ -3989,10 +4077,190 @@ static Img *motion_look(Img *under)                       /* the motion, coloure
     pass_begin(&seen, NULL, 2, EW * S, EH * S, 2);
     VkImageView v[8] = {under->v, vel.v};
     memset(rest, 0, sizeof rest);
-    ((float *)rest)[12] = jit[0]; ((float *)rest)[13] = jit[1]; ((float *)rest)[14] = (float)velk;
+    ((float *)rest)[12] = jit[0]; ((float *)rest)[13] = jit[1]; ((float *)rest)[14] = (float)velk * (float)S / (gpu_fsr ? fsr.sc : (float)S);
     quad(VK_CODE_vs_quad, VK_CODE_ps_see, BGRA, VK_FORMAT_UNDEFINED, 1, 15, 0, v);
     pass_end();
     return &seen;
+}
+/* ---- upscaling (FSR 3) ----
+   The picture's 3D is drawn into a smaller picture (scene_begin puts it in ec's place: everything above then draws there, sc
+   times the Wii's size), a fraction of a pixel aside each time like TAA. When the 3D is done, AMD's upscaler makes the full
+   picture out of it and the last ones, and the HUD is drawn on that. native_fsr3.dll holds AMD's code; what it wants
+   done on the card, it asks of the four functions here. */
+typedef struct { Img m; VkImageView mip[16]; void *init; int bytes; } FTex;
+typedef struct { VkPipeline p; VkDescriptorSetLayout l; VkPipelineLayout pl; int n; Fsr3Slot s[32]; } FProg;
+static FProg fprog[16]; static int nfprog;
+static VkDescriptorPool fpool[2];
+static FTex *f_move, *f_react, *f_depth, *f_out, f_color;
+static Img small_c, small_z; static int f_small;            /* the smaller picture and its depth (while f_small: the full one's) */
+static float fj[2];                                       /* this picture's shift, in drawn pixels */
+static void *f_tex(int fmt, int w, int h, int mips, const void *init, int bytes)
+{
+    static const VkFormat vf[12] = {VK_FORMAT_R32G32B32A32_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R32G32_SFLOAT, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R32_SFLOAT, VK_FORMAT_R16_SFLOAT,
+        VK_FORMAT_R8_UNORM, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R32_UINT, VK_FORMAT_R16_SNORM, VK_FORMAT_R8_UNORM, VK_FORMAT_R16G16_SFLOAT};
+    FTex *t = calloc(1, sizeof *t);
+    if (!t) return NULL;
+    const int use = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (fmt == FT_R16SN ? 0 : VK_IMAGE_USAGE_STORAGE_BIT) |
+                    (fmt == FT_RG16F || fmt == FT_R8 || fmt == FT_R32F ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0);
+    if (!img_make(w, h, mips, 1, vf[fmt], use, &t->m)) { free(t); return NULL; }
+    for (int i = 0; i < mips && i < 16; i++) {
+        VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = t->m.i, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = vf[fmt],
+            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)i, 1, 0, 1}};
+        if (vkCreateImageView(D, &vi, NULL, &t->mip[i]) < 0) return NULL;
+    }
+    if (init && (t->init = malloc((size_t)bytes))) { memcpy(t->init, init, (size_t)bytes); t->bytes = bytes; }   /* (goes to the card with the first picture) */
+    return t;
+}
+static int f_program(const char *name, const void *code, int size, const Fsr3Slot *sl, int n)
+{
+    (void)name;
+    FProg *p = &fprog[nfprog];
+    VkDescriptorSetLayoutBinding b[34];
+    memset(b, 0, sizeof b);
+    if (nfprog == 16) return -1;
+    for (int i = 0; i < n; i++) {
+        b[i].binding = (uint32_t)sl[i].slot; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        b[i].descriptorType = sl[i].kind == 0 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : sl[i].kind == 1 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    }
+    for (int i = 0; i < 2; i++) {
+        b[n + i].binding = 1000 + (uint32_t)i; b[n + i].descriptorCount = 1; b[n + i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+        b[n + i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER; b[n + i].pImmutableSamplers = i ? &s_lin : &s_pt;
+    }
+    VkDescriptorSetLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = (uint32_t)n + 2, .pBindings = b};
+    VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = (size_t)size, .pCode = code};
+    VkShaderModule m;
+    if (vkCreateDescriptorSetLayout(D, &li, NULL, &p->l) < 0 || vkCreateShaderModule(D, &mi, NULL, &m) < 0) return -1;
+    VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &p->l};
+    if (vkCreatePipelineLayout(D, &pi, NULL, &p->pl) < 0) return -1;
+    VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
+        .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = p->pl};
+    if (vkCreateComputePipelines(D, pcache, 1, &ci, NULL, &p->p) < 0) return -1;
+    p->n = n; memcpy(p->s, sl, (size_t)n * sizeof *sl);
+    return nfprog++;
+}
+static void f_wait(void)                                  /* what was written before is there for what comes now */
+{
+    const VkMemoryBarrier2 b = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, .srcStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+        .srcAccessMask = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT, .dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+        .dstAccessMask = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT};
+    const VkDependencyInfo d = {.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO, .memoryBarrierCount = 1, .pMemoryBarriers = &b};
+    vkCmdPipelineBarrier2(C, &d);
+}
+static void f_there(FTex *t)
+{
+    if (t->init) { img_fill(&t->m, t->init, (size_t)t->bytes); free(t->init); t->init = NULL; }
+    if (t->m.now == VK_IMAGE_LAYOUT_UNDEFINED) img_to(C, &t->m, VK_IMAGE_LAYOUT_GENERAL);
+}
+static void f_clear(void *tex, const float *v)
+{
+    FTex *t = tex;
+    VkClearColorValue c;
+    memcpy(&c, v, 16);
+    const VkImageSubresourceRange r = {VK_IMAGE_ASPECT_COLOR_BIT, 0, (uint32_t)t->m.levels, 0, 1};
+    f_there(t);
+    if (t->m.now != VK_IMAGE_LAYOUT_GENERAL) img_to(C, &t->m, VK_IMAGE_LAYOUT_GENERAL);
+    f_wait();
+    vkCmdClearColorImage(C, t->m.i, VK_IMAGE_LAYOUT_GENERAL, &c, 1, &r);
+}
+static void f_run(int program, void *const *tex, const int *mip, const void *const *data, const int *bytes, int x, int y)
+{
+    const FProg *p = &fprog[program];
+    VkDescriptorSet d;
+    VkDescriptorSetAllocateInfo ai = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = fpool[cur], .descriptorSetCount = 1, .pSetLayouts = &p->l};
+    if (lost || wrong(vkAllocateDescriptorSets(D, &ai, &d))) return;
+    VkWriteDescriptorSet w[32]; VkDescriptorImageInfo im[32]; VkDescriptorBufferInfo bi[32];
+    memset(w, 0, sizeof w); memset(im, 0, sizeof im); memset(bi, 0, sizeof bi);
+    for (int i = 0; i < p->n; i++) {
+        w[i].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET; w[i].dstSet = d; w[i].dstBinding = (uint32_t)p->s[i].slot; w[i].descriptorCount = 1;
+        if (p->s[i].kind == 2) {
+            uint32_t off;
+            void *to = take(&L->uni, 512, LIM.minUniformBufferOffsetAlignment > 16 ? LIM.minUniformBufferOffsetAlignment : 16, &bi[i].buffer, &off);
+            if (!to || !data[i]) { lost = 1; return; }
+            memcpy(to, data[i], (size_t)bytes[i]);
+            bi[i].offset = off; bi[i].range = 512;
+            w[i].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER; w[i].pBufferInfo = &bi[i];
+        } else {
+            FTex *t = tex[i];
+            if (!t) { im[i].imageView = none.v; im[i].imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL; }
+            else {
+                f_there(t);
+                const int m = mip[i] < t->m.levels ? mip[i] : t->m.levels - 1;
+                im[i].imageView = p->s[i].kind ? t->mip[m] : t->m.v; im[i].imageLayout = t->m.now;
+            }
+            w[i].descriptorType = p->s[i].kind ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE; w[i].pImageInfo = &im[i];
+        }
+    }
+    vkUpdateDescriptorSets(D, (uint32_t)p->n, w, 0, NULL);
+    f_wait();
+    vkCmdBindPipeline(C, VK_PIPELINE_BIND_POINT_COMPUTE, p->p);
+    vkCmdBindDescriptorSets(C, VK_PIPELINE_BIND_POINT_COMPUTE, p->pl, 0, 1, &d, 0, NULL);
+    vkCmdDispatch(C, (uint32_t)x, (uint32_t)y, 1);
+}
+static int fsr_start(char *why, size_t n)
+{
+    static const Fsr3Host host = {FSR3_VERSION, f_tex, f_program, f_clear, f_run};
+    const VkDescriptorPoolSize ps[3] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 64}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 256}, {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 256}};
+    const VkDescriptorPoolSize pt = {VK_DESCRIPTOR_TYPE_SAMPLER, 64};
+    const VkDescriptorPoolSize pz[4] = {ps[0], ps[1], ps[2], pt};
+    const VkDescriptorPoolCreateInfo pc = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 32, .poolSizeCount = 4, .pPoolSizes = pz};
+    const int T = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (!can_fsr) { snprintf(why, n, "this card's Vulkan lacks a part it needs"); return 0; }
+    for (int i = 0; i < 2; i++) if (vkCreateDescriptorPool(D, &pc, NULL, &fpool[i]) < 0) return 0;
+    if (!fsr_load(&host, S, why, n)) return 0;
+    f_move = f_tex(FT_RG16F, fsr.rw, fsr.rh, 1, NULL, 0); f_react = f_tex(FT_R8, fsr.rw, fsr.rh, 1, NULL, 0); f_depth = f_tex(FT_R32F, fsr.rw, fsr.rh, 1, NULL, 0);
+    f_out = f_tex(FT_RGBA8, EW * S, EH * S, 1, NULL, 0);
+    if (!f_move || !f_react || !f_depth || !f_out || !img_make(fsr.rw, fsr.rh, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &small_c) ||
+        !img_make(fsr.rw, fsr.rh, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &small_z)) { snprintf(why, n, "not enough memory on the card"); return 0; }
+    return 1;
+}
+static void f_swap(void) { Img t = ec; ec = small_c; small_c = t; t = ez; ez = small_z; small_z = t; f_small ^= 1; sc = f_small ? fsr.sc : (float)S; }
+void vkr_scene_begin(void)                                /* from here on into the smaller picture; it starts as the full one is */
+{
+    if (!gpu_fsr || !moving || lost || scene_done || f_small) return;
+    pass_end();
+    img_to(C, &ec, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); img_to(C, &ez, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    const VkImageView v[8] = {VK_NULL_HANDLE, VK_NULL_HANDLE, ec.v, ez.v};
+    pass_begin(&small_c, &small_z, 2, fsr.rw, fsr.rh, 2);
+    memset(rest, 0, sizeof rest);
+    float *c = (float *)&rest[12];
+    c[0] = (float)fsr.rw; c[1] = (float)fsr.rh; c[2] = (float)(EW * S); c[3] = (float)(EH * S);
+    quad(VK_CODE_vs_quad, VK_CODE_ps_fdn, BGRA, ZF, 1, 15, 1 | 7 << 1 | 16, v);
+    pass_end();
+    f_swap();
+    fsr.jitter(turn, &fj[0], &fj[1]);
+    jit[0] = fj[0] / fsr.sc; jit[1] = fj[1] / fsr.sc;
+}
+static void fsr_run(void)
+{
+    if (lost || !vel.i) { lost = 1; return; }
+    img_to(C, &vel, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); img_to(C, &velz, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    const VkImageView v[8] = {vel.v, velz.v};
+    second = &f_depth->m; third = &f_react->m;
+    pass_begin(&f_move->m, NULL, 2, fsr.rw, fsr.rh, 2);
+    memset(rest, 0, sizeof rest);
+    float *c = (float *)&rest[12];
+    c[0] = jit[0]; c[1] = jit[1]; c[2] = fsr.sc; c[3] = (float)velk;
+    quad(VK_CODE_vs_quad, VK_CODE_ps_fin, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_UNDEFINED, 1, 15, 0, v);
+    pass_end();
+    img_to(C, &ec, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    f_color.m = ec;
+    Img *in[4] = {&f_color.m, &f_move->m, &f_react->m, &f_depth->m};
+    for (int i = 0; i < 4; i++) img_to(C, in[i], VK_IMAGE_LAYOUT_GENERAL);   /* (for its programs) */
+    img_to(C, &f_out->m, VK_IMAGE_LAYOUT_GENERAL);
+    vkResetDescriptorPool(D, fpool[cur], 0);
+    Fsr3Frame f = {&f_color, f_depth, f_move, f_react, f_out, fj[0], fj[1]};
+    fsr_fill(&f, !hist_ok || gpu_cut);
+    if (!fsr.frame(&f)) lost = 1;
+    ec.now = VK_IMAGE_LAYOUT_GENERAL;
+    f_swap();
+    hist_ok = 1; quad_on = 1; memset(&last, 0, sizeof last);
+    img_to(C, &f_out->m, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); img_to(C, &small_c, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); img_to(C, &small_z, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    const VkImageView u[8] = {VK_NULL_HANDLE, VK_NULL_HANDLE, f_out->m.v, small_z.v, small_c.v};
+    pass_begin(&ec, &ez, 2, EW * S, EH * S, 2);
+    memset(rest, 0, sizeof rest);
+    c[0] = (float)(EW * S); c[1] = (float)(EH * S); c[2] = (float)fsr.rw; c[3] = (float)fsr.rh;
+    quad(VK_CODE_vs_quad, VK_CODE_ps_fup, BGRA, ZF, 1, 15, 1 | 7 << 1 | 16, u);
+    pass_end();
 }
 /* ---- temporal anti-aliasing ----
    Every picture is drawn a fraction of a pixel off the last one (jit: eight places in turn), and mixed into what the ones
@@ -4006,6 +4274,7 @@ void vkr_scene_end(void)
     const int W = EW * S, H = EH * S;
     pass_end(); mark(1);
     motion_pass(); mark(2);
+    if (f_small) { fsr_run(); mark(3); return; }
     if (!taa || lost || !vel.i) return;
     for (int i = 0; i < 2; i++) if (!hist[i].i && !img_make(W, H, 1, 1, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &hist[i])) { taa = 0; return; }
     if (!ecn.i && !img_make(W, H, 1, 1, BGRA, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT, &ecn)) { taa = 0; return; }
@@ -4065,8 +4334,10 @@ static int code_load(char *note, size_t n)                /* native_vulkan.bin: 
     }
     return 1;
 }
+static int fsr_start(char *why, size_t n);
 static int parts(char *note, size_t n, const char *name)
 {
+    char why[200] = "";
     const int W = EW * S, H = EH * S, T = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     snprintf(note, n, "Vulkan on %s: a part could not be set up", name);
     for (int i = 0; i < VK_CODES; i++) {
@@ -4099,10 +4370,11 @@ static int parts(char *note, size_t n, const char *name)
         s->uni.chunk = 4 << 20; s->uni.use = VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT; s->uni.kind = 0;
         s->stage.chunk = 16 << 20; s->stage.use = VK_BUFFER_USAGE_TRANSFER_SRC_BIT; s->stage.kind = 1;
     }
-    s_lin = samp_make(1, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0);
-    s_pt = samp_make(0, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0);
+    s_lin = samp_make(1, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0, 0);
+    s_pt = samp_make(0, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0, 0);
     if (lost || !img_make(1, 1, 1, 1, BGRA, T, &none) || !img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ec) ||
         !img_make(W, H, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ez)) return 0;
+    if (gpu_upscale) { if (fsr_start(why, sizeof why)) { gpu_fsr = 1; gpu_aa = 0; } else gpu_aa = 6; }   /* (TAA: the nearest to it) */
     if (gpu_aa == 6) taa = 1;
     else if (gpu_aa >= 3) {                               /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
         int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
@@ -4120,6 +4392,8 @@ static int parts(char *note, size_t n, const char *name)
     if (!general(0, 0x155D) || !general(1, 0x155D)) return 0;   /* (built now rather than in the first picture) */
     if (MS > 1) snprintf(note, n, "%s (Vulkan), MSAA %dx", name, MS);
     else snprintf(note, n, "%s (Vulkan)%s", name, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : taa ? ", TAA" : gpu_aa ? ", anti-aliasing not available" : "");
+    if (gpu_fsr) fsr_name(note, n, S);
+    if (why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", why); }
     return 1;
 }
 static int only_check;                                    /* (see vkr_check) */
@@ -4175,6 +4449,8 @@ int vkr_start(int scale, char *note, size_t n)
     VkPhysicalDeviceExtendedDynamicState3FeaturesEXT g3 = {.sType = f3.sType, .extendedDynamicState3ColorBlendEnable = VK_TRUE, .extendedDynamicState3ColorBlendEquation = VK_TRUE, .extendedDynamicState3ColorWriteMask = VK_TRUE};
     VkPhysicalDeviceVulkan13Features g13 = {.sType = f13.sType, .pNext = eds3 ? &g3 : NULL, .dynamicRendering = VK_TRUE, .synchronization2 = VK_TRUE};
     VkPhysicalDeviceFeatures2 g2 = {.sType = f2.sType, .pNext = &g13};
+    can_fsr = f2.features.shaderStorageImageExtendedFormats && f2.features.shaderStorageImageWriteWithoutFormat;
+    g2.features.shaderStorageImageExtendedFormats = g2.features.shaderStorageImageWriteWithoutFormat = can_fsr;   /* (only FSR 3 needs them) */
     g2.features.dualSrcBlend = g2.features.depthClamp = g2.features.shaderClipDistance = g2.features.samplerAnisotropy = VK_TRUE;
     const VkFormat zk[3] = {VK_FORMAT_X8_D24_UNORM_PACK32, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D32_SFLOAT};
     for (int i = getenv("TFU2_VK_PLAIN") ? 2 : 0; i < 3 && !ZF; i++) {
@@ -4200,7 +4476,7 @@ int vkr_start(int scale, char *note, size_t n)
     if (eds3) { F(vkCmdSetColorBlendEnableEXT) F(vkCmdSetColorBlendEquationEXT) F(vkCmdSetColorWriteMaskEXT) }
 #undef F
     vkGetDeviceQueue(D, QF, 0, &Q);
-    S = scale;
+    S = scale; sc = (float)scale;
     static char nm[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
     snprintf(nm, sizeof nm, "%s", name);
     return parts(note, n, nm);
@@ -4235,7 +4511,7 @@ void vkr_times(char *t, size_t n)
     t[0] = 0;
     if (!tm.pics) return;
     const double c = tm.n ? 1. / (double)tm.n : 0, p = 1e-3 / (double)tm.pics;
-    snprintf(t, n, "  Vulkan, a picture in a level (%llu of them), ms on the card: drawing up to the end of the 3D %.2f, motion %.2f, TAA %.2f, the rest of the drawing %.2f, smoothing and the window's size %.2f, back to the processor %.2f\n"
+    snprintf(t, n, "  Vulkan, a picture in a level (%llu of them), ms on the card: drawing up to the end of the 3D %.2f, motion %.2f, TAA or FSR 3 %.2f, the rest of the drawing %.2f, smoothing and the window's size %.2f, back to the processor %.2f\n"
              "  The drawing thread, ms a picture: waiting for the card %.2f, copying the picture %.2f (%llu of %llu handed on without a copy); set-ups drawn with the slower general program: %llu of %llu\n",
              tm.n, tm.part[1] * c, tm.part[2] * c, tm.part[3] * c, tm.part[4] * c, tm.part[5] * c, tm.part[6] * c,
              (double)tm.wait_us * p, (double)tm.copy_us * p, (unsigned long long)tm.lent, (unsigned long long)tm.pics, tm.slow, tm.all);
@@ -4320,7 +4596,7 @@ void vkr_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
     if (!p) return;
     if (p != last.p) { vkCmdBindPipeline(C, VK_PIPELINE_BIND_POINT_GRAPHICS, p); last.p = p; }
     static GpuDraw off_d;
-    if (moving && taa && !scene_done && (d->ind[3] & 4) && (d->vp0[0] >= 250 || d->vp0[0] <= -250)) {   /* 3D of the whole view: a fraction of a pixel aside */
+    if (moving && (taa || gpu_fsr) && !scene_done && (d->ind[3] & 4) && (d->vp0[0] >= 250 || d->vp0[0] <= -250)) {   /* 3D of the whole view: a fraction of a pixel aside */
         off_d = *d; off_d.vp0[2] += jit[0]; off_d.vp0[3] += jit[1]; d = &off_d;
     }
     VkImageView v[8]; VkSampler s[8];
@@ -4336,7 +4612,7 @@ void vkr_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
         vkCmdSetColorBlendEnableEXT(C, 0, 1, &m.blendEnable); vkCmdSetColorBlendEquationEXT(C, 0, 1, &e); vkCmdSetColorWriteMaskEXT(C, 0, 1, &m.colorWriteMask);
         last.blend = blend;
     }
-    if (memcmp(last.box, box, sizeof last.box)) { scissor(box[0] * S, box[1] * S, (box[2] + 1) * S, (box[3] + 1) * S); memcpy(last.box, box, sizeof last.box); }
+    if (memcmp(last.box, box, sizeof last.box)) { scissor(PX(box[0]), PX(box[1]), PX(box[2] + 1), PX(box[3] + 1)); memcpy(last.box, box, sizeof last.box); }
     if (moving) motion_state(d, depth, box);
     skip = 0;
 }
@@ -4353,16 +4629,16 @@ void vkr_clear(int x0, int y0, int w, int h, uint32_t colour, uint32_t keep, int
     rest[8] = -1; rest[4] = (int32_t)(z & 0xFFFFFFu);
     c[0] = (float)(colour >> 16 & 255) / 255.f; c[1] = (float)(colour >> 8 & 255) / 255.f; c[2] = (float)(colour & 255) / 255.f; c[3] = (float)(colour >> 24) / 255.f;
     to_draw();
-    scissor(x0 * S, y0 * S, (x0 + w) * S, (y0 + h) * S);
+    scissor(PX(x0), PX(y0), PX(x0 + w), PX(y0 + h));
     quad(VK_CODE_vs_quad, VK_CODE_ps_fill, BGRA, ZF, MS, (keep & 0xFFFFFFu ? 0 : 7) | (keep >> 24 ? 0 : 8), depth_too ? 1 | 7 << 1 | 16 : 0, NULL);
     if (moving && depth_too) {
         Again *a = again_new();
-        if (a) { memset(a, 0, sizeof *a); a->z = z & 0xFFFFFFu; a->box[0] = x0 * S; a->box[1] = y0 * S; a->box[2] = (x0 + w) * S; a->box[3] = (y0 + h) * S; }
+        if (a) { memset(a, 0, sizeof *a); a->z = z & 0xFFFFFFu; a->box[0] = PX(x0); a->box[1] = PX(y0); a->box[2] = PX(x0 + w); a->box[3] = PX(y0 + h); }
         if (w >= EW * 3 / 4 && h >= EH * 3 / 4) solid_yet = 0;
     }
 }
 #define COPIES 128
-static struct { uint32_t at; int W, H, fmt; Img *m; uint32_t used; } copies[COPIES];
+static struct { uint32_t at; int W, H, fmt; Img *m; uint32_t used; float sc; } copies[COPIES];
 static void img_drop(Img *m) { Trash *t = bin(); t->m = *m; t->cell = m; }
 void *vkr_copied(uint32_t at, int *W, int *H, int *fmt)
 {
@@ -4381,23 +4657,23 @@ void vkr_copy(const GpuCopy *k)
         if (copies[old].m && (!copies[i].m || copies[i].used < copies[old].used)) old = i;
     }
     if (c < 0) c = old;
-    if (copies[c].m && (copies[c].W != k->W || copies[c].H != k->H)) { img_drop(copies[c].m); memset(&copies[c], 0, sizeof copies[c]); }
+    if (copies[c].m && (copies[c].W != k->W || copies[c].H != k->H || copies[c].sc != sc)) { img_drop(copies[c].m); memset(&copies[c], 0, sizeof copies[c]); }
     if (!copies[c].m) {
         Img *m = calloc(1, sizeof *m);
         if (!m) return;
-        if (!img_make(k->W * S, k->H * S, 1, 1, BGRA, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, m)) { free(m); lost = 1; return; }
-        copies[c].m = m; copies[c].W = k->W; copies[c].H = k->H;
+        if (!img_make(PX(k->W), PX(k->H), 1, 1, BGRA, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, m)) { free(m); lost = 1; return; }
+        copies[c].m = m; copies[c].W = k->W; copies[c].H = k->H; copies[c].sc = sc;
     }
     Img *m = copies[c].m;
     copies[c].at = k->dst; copies[c].fmt = k->fmt; copies[c].used = turn;
     memset(rest, 0, sizeof rest);
-    rest[0] = k->x0 * S; rest[1] = k->y0 * S; rest[2] = S; rest[3] = k->half;
+    rest[0] = PX(k->x0); rest[1] = PX(k->y0); rest[2] = sc < 1 ? 1 : PX(1); rest[3] = k->half;
     rest[4] = k->filt[0]; rest[5] = k->filt[1]; rest[6] = k->filt[2]; rest[7] = k->pixfmt;
     rest[8] = k->fmt; rest[9] = k->inten; rest[10] = k->W; rest[11] = k->H;
     ((float *)rest)[12] = k->gamma;
     pass_end();
     img_to(C, &ec, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); img_to(C, &ez, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    pass_begin(m, NULL, 2, k->W * S, k->H * S, 2);
+    pass_begin(m, NULL, 2, PX(k->W), PX(k->H), 2);
     VkImageView v[8] = {ec.v, ez.v};
     quad(VK_CODE_vs_quad, VK_CODE_ps_copy, BGRA, VK_FORMAT_UNDEFINED, 1, 15, 0, v);
     pass_end();
@@ -4468,9 +4744,9 @@ int vkr_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
     if (lost || !on) return 0;
     ms_resolve(); pass_end(); mark(4);
     Img *src = post_run();
-    if (moving && !scene_done) { motion_pass(); hist_ok = 0; }
+    if (moving && !scene_done) { if (!gpu_fsr) motion_pass(); hist_ok = 0; }   /* (upscaling: the motion is for the smaller picture, and only with 3D) */
     if (!moving) hist_ok = 0;
-    if (moving && gpu_show_motion && !lost) src = motion_look(src);
+    if (moving && gpu_show_motion && !lost && (!gpu_fsr || scene_done)) src = motion_look(src);
     pass_end();
     img_to(C, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     for (int i = 0; i < 2; i++) {
@@ -4559,6 +4835,7 @@ int gpu_api;
 char gpu_vk_file[1100];
 int gpu_show_motion, gpu_cut;
 int gpu_vk;                                               /* 1: recomp_vk.c draws, and every call below goes there */
+int gpu_upscale, gpu_quality, gpu_fsr; char gpu_fsr_files[3][1100]; float gpu_cam[3] = {1, 1000, 1};
 int gpu_suits(unsigned vendor, unsigned flags, unsigned long long own_mem, int chip)
 {
     if (flags & 2) return 0;                              /* Windows' software renderer */
@@ -4584,6 +4861,11 @@ void *gpu_tex_find(uint64_t key) { return NULL; }
 void *gpu_tex_make(uint64_t key, int w, int h, const uint32_t *px) { return NULL; }
 int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, uint32_t *big) { return 0; }
 int gpu_peek(uint32_t *colour, uint32_t *z) { return 0; }
+float *gpu_motion(int nv) { return NULL; }
+void gpu_scene_begin(void) {}
+void gpu_scene_end(void) {}
+void gpu_times(char *t, size_t n) { t[0] = 0; }
+int gpu_fsr_shaders(const char *folder) { return 0; }
 #else
 #define COBJMACROS
 #define INITGUID
@@ -4594,6 +4876,7 @@ int gpu_peek(uint32_t *colour, uint32_t *z) { return 0; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 /* recomp_vk.c: the same calls through Vulkan */
 int vkr_start(int scale, char *note, size_t n);
 int vkr_begin(int nv, int ntri, void **verts, uint32_t **index);
@@ -4745,7 +5028,7 @@ static const char hlsl_rest[] =
 /* MSAA: the depth of the many-sample picture into the plain one (sample 0), for the game's copies of it */
 "Texture2DMS<float> ZM:register(t2);\n"
 "float pz(Q i) : SV_Depth { return ZM.Load(int2(i.p.xy), 0); }\n"
-"int4 at(int2 q) { int2 lim = int2(640, 528) * k0.z - 1; q = clamp(q, 0, lim);\n"
+"int4 at(int2 q) { uint aw, ah; A.GetDimensions(aw, ah); int2 lim = int2(aw, ah) - 1; q = clamp(q, 0, lim);\n"
 " if (k1.w == 3) { int z = int(round(Z.Load(int3(q, 0)) * 16777215.0)); return int4((z >> 16) & 255, (z >> 8) & 255, z & 255, 255); }\n"
 " int4 v = int4(round(A.Load(int3(q, 0)) * 255.0)); int al = k1.w == 1 ? v.a : 255;\n"
 " if (k1.x != 0 || k1.y != 64 || k1.z != 0) { int4 u = int4(round(A.Load(int3(clamp(q - int2(0, k0.z), 0, lim), 0)) * 255.0)), d = int4(round(A.Load(int3(clamp(q + int2(0, k0.z), 0, lim), 0)) * 255.0));\n"
@@ -4815,12 +5098,14 @@ static const char hlsl_smaa_tail[] =
 "float4 pn(float4 p:SV_Position, float2 uv:TEXCOORD0, float4 o:TEXCOORD1) : SV_Target { return SMAANeighborhoodBlendingPS(uv, o, colorTex, blendTex); }\n";
 
 typedef struct { uint64_t key; ID3D11ShaderResourceView *v; uint32_t used, size; } Kept;
-typedef struct { uint32_t at; int W, H, fmt; ID3D11Texture2D *t; ID3D11ShaderResourceView *v; ID3D11RenderTargetView *r; uint32_t used; } Copied;
+typedef struct { uint32_t at; int W, H, fmt; ID3D11Texture2D *t; ID3D11ShaderResourceView *v; ID3D11RenderTargetView *r; uint32_t used; float sc; } Copied;
 @@TAA@@
 typedef struct { int w, h; ID3D11Texture2D *t, *back[2]; ID3D11RenderTargetView *r; } Out;   /* (two read-back copies: see gpu_show) */
 static ID3D11Device *D;
 static ID3D11DeviceContext *X;
 static int S = 1, lost;
+static float sc = 1;                                      /* pixels per Wii pixel of what is drawn into now (see recomp_vk.c) */
+#define PX(v) ((int)lrintf((float)(v) * sc))
 static uint32_t turn = 1;
 static ID3D11Texture2D *ec, *ez;
 static ID3D11RenderTargetView *ec_r;
@@ -4835,7 +5120,7 @@ static size_t vb_n, ib_n;
 static ID3D11RasterizerState *rast, *rast_box, *rast_cull[2];   /* rast_cull: backs, fronts turned away (with the box) */
 static ID3D11BlendState *blends[4096], *masks[16];
 static ID3D11DepthStencilState *depths[32];
-static ID3D11SamplerState *samplers[36], *soft;
+static ID3D11SamplerState *samplers[72], *soft;          /* (the second half: sharper, for a picture that is upscaled) */
 #define KEPT 8192
 static Kept kept[KEPT];
 #define COPIES 128
@@ -4860,8 +5145,8 @@ typedef struct { ID3D11Texture2D *t; ID3D11RenderTargetView *r; ID3D11ShaderReso
 static int taa, velk = 1;                                 /* on; the motion is this many times coarser than the picture (each way) */
 static Pic hist[2], vel, velo, ecn;                       /* the history (two in turn), this picture's motion and the last one's, the game's picture as it comes out */
 static ID3D11Texture2D *velz; static ID3D11DepthStencilView *velz_d; static ID3D11ShaderResourceView *velz_v;
-static ID3D11VertexShader *vs_move; static ID3D11PixelShader *ps_move, *ps_movt, *ps_taa;
-static ID3D11InputLayout *layout_mv; static ID3D11Buffer *mb; static size_t mb_n; static int mb_open;
+static ID3D11VertexShader *vs_move, *vs_mov1; static ID3D11PixelShader *ps_move, *ps_movt, *ps_taa;
+static ID3D11InputLayout *layout_mv, *layout_m1; static ID3D11Buffer *mb; static size_t mb_n; static int mb_open;
 static int moving, scene_done, hist_i, hist_ok;
 static float jit[2], jit0[2];                             /* this picture's shift and the last one's, in the Wii's pixels */
 static int wrong(HRESULT h) { if (FAILED(h)) { lost = 1; return 1; } return 0; }
@@ -4945,8 +5230,8 @@ static ID3D11VertexShader *vs_from(pD3DCompile comp, const char *src, const char
 static int taa_setup(pD3DCompile comp)                    /* 0: this card or its driver can't: SMAA then */
 {
     char note[600];
-    velk = S >= 3 || getenv("TFU2_HALFMV") ? 2 : 1;
-    const int W = EW * S, H = EH * S, w = W / velk, h = H / velk;
+    velk = (gpu_fsr ? fsr.sc : (float)S) >= 3 || getenv("TFU2_HALFMV") ? 2 : 1;
+    const int W = EW * S, H = EH * S, w = (gpu_fsr ? fsr.rw : W) / velk, h = (gpu_fsr ? fsr.rh : H) / velk;
     ID3DBlob *b = build(comp, hlsl_move, "vs", "vs_5_0", note, sizeof note);
     if (!b) return 0;
     D3D11_INPUT_ELEMENT_DESC ie[12] = {{"P", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0}, {"C", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 16}, {"C", 1, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 32}};
@@ -4955,7 +5240,12 @@ static int taa_setup(pD3DCompile comp)                    /* 0: this card or its
     const int ok = !FAILED(ID3D11Device_CreateVertexShader(D, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &vs_move)) &&
                    !FAILED(ID3D11Device_CreateInputLayout(D, ie, 12, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), &layout_mv));
     ID3D10Blob_Release(b);
-    if (!ok || !(ps_move = ps_from(comp, hlsl_move, "pm")) || !(ps_movt = ps_from(comp, hlsl_move, "ps")) || !(ps_taa = ps_from(comp, hlsl_taa, "ps"))) return 0;
+    if (!(b = build(comp, hlsl_move, "vm", "vs_5_0", note, sizeof note))) return 0;
+    const D3D11_INPUT_ELEMENT_DESC i1[2] = {ie[0], ie[11]};   /* (solid things: nothing but both places) */
+    const int ok1 = !FAILED(ID3D11Device_CreateVertexShader(D, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), NULL, &vs_mov1)) &&
+                    !FAILED(ID3D11Device_CreateInputLayout(D, i1, 2, ID3D10Blob_GetBufferPointer(b), ID3D10Blob_GetBufferSize(b), &layout_m1));
+    ID3D10Blob_Release(b);
+    if (!ok || !ok1 || !(ps_move = ps_from(comp, hlsl_move, "pm")) || !(ps_movt = ps_from(comp, hlsl_move, "ps")) || (!gpu_fsr && !(ps_taa = ps_from(comp, hlsl_taa, "ps")))) return 0;
     D3D11_TEXTURE2D_DESC d;
     memset(&d, 0, sizeof d);
     d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = 1; d.ArraySize = 1; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT;
@@ -4968,10 +5258,13 @@ static int taa_setup(pD3DCompile comp)                    /* 0: this card or its
     zv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; zv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; zv.Texture2D.MipLevels = 1;
     if (FAILED(ID3D11Device_CreateTexture2D(D, &d, NULL, &velz)) || FAILED(ID3D11Device_CreateDepthStencilView(D, RES(velz), &zd, &velz_d)) ||
         FAILED(ID3D11Device_CreateShaderResourceView(D, RES(velz), &zv, &velz_v))) return 0;
+    if (gpu_fsr) return rt_view(w, h, DXGI_FORMAT_R32G32_FLOAT, &vel.t, &vel.r, &vel.v);
     for (int i = 0; i < 2; i++) if (!rt_view(W, H, DXGI_FORMAT_R16G16B16A16_FLOAT, &hist[i].t, &hist[i].r, &hist[i].v)) return 0;
     return rt_view(w, h, DXGI_FORMAT_R32G32_FLOAT, &vel.t, &vel.r, &vel.v) && rt_view(w, h, DXGI_FORMAT_R32G32_FLOAT, &velo.t, &velo.r, &velo.v) &&
            rt_view(W, H, DXGI_FORMAT_B8G8R8A8_UNORM, &ecn.t, &ecn.r, &ecn.v);
 }
+static char fsr_why[200];                                 /* why there is no FSR 3 although it was asked for */
+static int fsr_start(pD3DCompile comp, char *why, size_t n);
 static void aa_setup(pD3DCompile comp)                    /* what the launcher's Anti-Aliasing asks for, as far as the card can */
 {
     const int W = EW * S, H = EH * S;
@@ -4982,6 +5275,10 @@ static void aa_setup(pD3DCompile comp)                    /* what the launcher's
     if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lin))) return;
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
     if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_pt))) return;
+    if (gpu_upscale) {
+        if (fsr_start(comp, fsr_why, sizeof fsr_why)) { gpu_aa = 0; return; }
+        gpu_fsr = 0; gpu_aa = 6;                          /* (TAA: the nearest to it) */
+    }
     if (gpu_aa == 6) { if (taa_setup(comp)) { taa = 1; return; } gpu_aa = 2; }   /* (SMAA is the nearest it has) */
     if (gpu_aa >= 3) {                                    /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
         int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
@@ -5059,10 +5356,12 @@ static int d3d_start(int scale, char *note, size_t n)
     }
     if (gpu_soft) wcscpy(bd.Description, L"software renderer");
     if (!best && !gpu_soft) { snprintf(note, n, gpu_chip ? "no Intel graphics chip found" : "no NVIDIA or AMD graphics card found"); return 0; }
-    D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
-    HRESULT h = create((IDXGIAdapter *)best, gpu_soft ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_UNKNOWN, NULL, D3D11_CREATE_DEVICE_SINGLETHREADED, &fl, 1, D3D11_SDK_VERSION, &D, NULL, &X);
+    D3D_FEATURE_LEVEL fl[2] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};   /* (11.1 only for FSR 3, which writes into nine pictures at once) */
+    HRESULT h = E_FAIL;
+    for (int i = gpu_upscale ? 0 : 1; i < 2 && FAILED(h); i++)
+        h = create((IDXGIAdapter *)best, gpu_soft ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_UNKNOWN, NULL, D3D11_CREATE_DEVICE_SINGLETHREADED, &fl[i], 2 - (UINT)i, D3D11_SDK_VERSION, &D, NULL, &X);
     if (FAILED(h)) { snprintf(note, n, "%ls did not start (%08lX)", bd.Description, (unsigned long)h); return 0; }
-    S = scale;
+    S = scale; sc = (float)scale;
     ID3DBlob *v1 = build(comp, hlsl_draw, "vs", "vs_5_0", note, n), *p1 = v1 ? build(comp, hlsl_draw, "ps", "ps_5_0", note, n) : NULL;
     ID3DBlob *v2 = p1 ? build(comp, hlsl_rest, "vq", "vs_5_0", note, n) : NULL, *p2 = v2 ? build(comp, hlsl_rest, "pc", "ps_5_0", note, n) : NULL;
     ID3DBlob *p3 = p2 ? build(comp, hlsl_rest, "pk", "ps_5_0", note, n) : NULL, *p4 = p3 ? build(comp, hlsl_rest, "pw", "ps_5_0", note, n) : NULL;
@@ -5121,6 +5420,8 @@ static int d3d_start(int scale, char *note, size_t n)
     aa_setup(comp);
     if (MS > 1) snprintf(note, n, "%ls, MSAA %dx", bd.Description, MS);
     else snprintf(note, n, "%ls%s", bd.Description, taa ? ", TAA" : post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
+    if (gpu_fsr) fsr_name(note, n, S);
+    if (fsr_why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", fsr_why); }
     return 1;
 }
 static ID3D11BlendState *blend_of(int b)                  /* 1 on, 2 subtract, 4 colour, 8 alpha, 16 has see-through, 32 fixed alpha, 64.. source factor, 512.. target factor */
@@ -5176,7 +5477,7 @@ static ID3D11DepthStencilState *depth_of(int z)           /* 1 on, 2.. how to co
 }
 static ID3D11SamplerState *sampler_of(const GpuTex *t)
 {
-    int ws = t->wrap_s % 3, wt = t->wrap_t % 3, k = (t->smooth ? (t->mips ? 3 : 2) : t->mips ? 1 : 0) * 9 + ws * 3 + wt;
+    int ws = t->wrap_s % 3, wt = t->wrap_t % 3, k = (t->smooth ? (t->mips ? 3 : 2) : t->mips ? 1 : 0) * 9 + ws * 3 + wt + (sc != (float)S ? 36 : 0);
     if (samplers[k]) return samplers[k];
     static const D3D11_TEXTURE_ADDRESS_MODE am[3] = {D3D11_TEXTURE_ADDRESS_CLAMP, D3D11_TEXTURE_ADDRESS_WRAP, D3D11_TEXTURE_ADDRESS_MIRROR};
     D3D11_SAMPLER_DESC d;
@@ -5187,6 +5488,7 @@ static ID3D11SamplerState *sampler_of(const GpuTex *t)
     d.AddressU = am[ws]; d.AddressV = am[wt]; d.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     d.ComparisonFunc = D3D11_COMPARISON_NEVER;
     d.MaxLOD = t->mips ? 20.f : 0.f;
+    if (k >= 36) d.MipLODBias = log2f(sc / (float)S);
     wrong(ID3D11Device_CreateSamplerState(D, &d, &samplers[k]));
     return samplers[k];
 }
@@ -5207,7 +5509,7 @@ static HANDLE sp_wake, sp_thr;
 static DWORD WINAPI sp_worker(LPVOID u)
 {
     (void)u;
-    static char src[sizeof hlsl_draw + 4096];
+    static char src[(sizeof hlsl_draw > sizeof hlsl_move ? sizeof hlsl_draw : sizeof hlsl_move) + 4096];
     for (;;) {
         if (sp_qr == sp_qw) { WaitForSingleObject(sp_wake, 200); continue; }
         Spec *e = &sp_tab[sp_q[sp_qr % SP_N]];
@@ -5217,7 +5519,7 @@ static DWORD WINAPI sp_worker(LPVOID u)
                           nst, k[1], k[2], k[3], k[4], nst);
         for (int n = 0; n < nst; n++) at += snprintf(src + at, 4096 - at, "%sint4(%d, %d, %d, %d)", n ? ", " : "", k[5 + 4 * n], k[6 + 4 * n], k[7 + 4 * n], k[8 + 4 * n]);
         at += snprintf(src + at, 4096 - at, "};\n");
-        memcpy(src + at, hlsl_draw, sizeof hlsl_draw);
+        if (k[e->nk - 1]) memcpy(src + at, hlsl_move, sizeof hlsl_move); else memcpy(src + at, hlsl_draw, sizeof hlsl_draw);
         ID3DBlob *b = NULL, *er = NULL;
         if (!FAILED(sp_comp(src, strlen(src), NULL, NULL, NULL, "ps", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &er)) && b) { e->blob = b; InterlockedExchange(&e->state, 2); }
         else InterlockedExchange(&e->state, 4);
@@ -5226,12 +5528,13 @@ static DWORD WINAPI sp_worker(LPVOID u)
     }
     return 0;
 }
-static ID3D11PixelShader *spec_get(const GpuDraw *d)       /* this set-up's own program, if there is one by now */
+static ID3D11PixelShader *spec_get(const GpuDraw *d, int move)   /* move: the one for the motion pass; this set-up's own program, if there is one by now */
 {
     if (!sp_comp || d->ind[0] || d->m0[0] < 1 || d->m0[0] > 16) return NULL;
     int32_t k[SP_K]; int nk = 0;
     k[nk++] = d->m0[0]; k[nk++] = d->m0[1]; k[nk++] = d->m0[2]; k[nk++] = d->m0[3]; k[nk++] = d->ind[2];
     for (int n = 0; n < d->m0[0]; n++) for (int j = 0; j < 4; j++) k[nk++] = d->st[n * 2][j];
+    k[nk++] = move;
     uint32_t h = 2166136261u;
     for (int i = 0; i < nk; i++) { h ^= (uint32_t)k[i]; h *= 16777619u; }
     for (int t = 0; t < 32; t++) {
@@ -5266,7 +5569,7 @@ static void to_draw(void)
     UINT stride = VERT, off = 0;
     ID3D11RenderTargetView *rt = MS > 1 ? ecm_r : ec_r;
     ID3D11DeviceContext_OMSetRenderTargets(X, 1, &rt, MS > 1 ? ezm_d : ez_d);
-    view(EW * S, EH * S);
+    view(PX(EW), PX(EH));
     ID3D11DeviceContext_IASetInputLayout(X, layout);
     ID3D11DeviceContext_IASetPrimitiveTopology(X, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     if (vb) ID3D11DeviceContext_IASetVertexBuffers(X, 0, 1, &vb, &stride, &off);
@@ -5344,7 +5647,7 @@ static ID3D11ShaderResourceView *post_run(void)           /* FXAA / SMAA over th
    The same as recomp_vk.c's, where it is explained: every picture is drawn a fraction of a pixel aside (jit); what covers
    it for good is drawn once more into a picture of its own that says how far everything moved; and the picture is mixed
    into what the ones before added up to, taken from where each pixel was then. All of it only with taa. */
-typedef struct { GpuDraw d; ID3D11ShaderResourceView *v[8]; ID3D11SamplerState *s[8]; int cull, depth, test; int32_t box[4]; } Setup;   /* a set-up to be drawn with again */
+typedef struct { GpuDraw d; ID3D11ShaderResourceView *v[8]; ID3D11SamplerState *s[8]; int cull, depth, test; ID3D11PixelShader *ps; int32_t box[4]; } Setup;   /* a set-up to be drawn with again */
 typedef struct { int setup, first, n; uint32_t z; int32_t box[4]; } Again;   /* setup -1: a clear */
 static Setup *setups; static int nsetups, csetups;
 static Again *again; static int nagain, cagain;
@@ -5354,7 +5657,7 @@ static struct { ID3D11Query *dis, *t[4]; int marks; } tq[6]; static int tq_i, tq
 static double tq_ms[3]; static unsigned long long tq_n;
 static void mark(int k)
 {
-    if (!taa || tq_off) return;
+    if (!(taa || gpu_fsr) || tq_off) return;
     if (!k) {
         if (!tq[tq_i].dis) {
             D3D11_QUERY_DESC q = {D3D11_QUERY_TIMESTAMP_DISJOINT, 0}, c = {D3D11_QUERY_TIMESTAMP, 0};
@@ -5376,7 +5679,7 @@ static void mark(int k)
 }
 static void mark_end(void)                                /* (the picture is on its way) */
 {
-    if (!taa || tq_off || !(tq[tq_i].marks & 1)) return;
+    if (!(taa || gpu_fsr) || tq_off || !(tq[tq_i].marks & 1)) return;
     ID3D11DeviceContext_End(X, (ID3D11Asynchronous *)tq[tq_i].dis);
     tq_i = (tq_i + 1) % 6;
 }
@@ -5384,8 +5687,8 @@ void gpu_times(char *t, size_t n)
 {
     t[0] = 0;
     if (gpu_vk) { vkr_times(t, n); return; }
-    if (tq_n) snprintf(t, n, "  Direct3D 11 with TAA, a picture with 3D in it (%llu of them), ms on the card: drawing up to the end of the 3D %.2f, motion %.2f, TAA %.2f\n",
-                       tq_n, tq_ms[0] / (double)tq_n, tq_ms[1] / (double)tq_n, tq_ms[2] / (double)tq_n);
+    if (tq_n) snprintf(t, n, "  Direct3D 11 with %s, a picture with 3D in it (%llu of them), ms on the card: drawing up to the end of the 3D %.2f, motion %.2f, %s %.2f\n",
+                       gpu_fsr ? "FSR 3" : "TAA", tq_n, tq_ms[0] / (double)tq_n, tq_ms[1] / (double)tq_n, gpu_fsr ? "FSR 3" : "TAA", tq_ms[2] / (double)tq_n);
 }
 static void taa_begin(void)
 {
@@ -5405,6 +5708,8 @@ static void motion_state(const GpuDraw *d, ID3D11ShaderResourceView **v, ID3D11S
     u->d = *d; u->cull = d->ind[3] & 3; u->depth = depth;
     u->test = !((a0 == 7 && a1 == 7 && l != 2) || (l == 1 && (a0 == 7 || a1 == 7)));   /* (pixels can be left out by their alpha) */
     memcpy(u->box, box, sizeof u->box);
+    u->ps = u->test ? spec_get(d, 1) : ps_move;           /* (its own small program: the general one is far too much for a weak card) */
+    if (!u->ps) u->ps = ps_movt;
     if (u->test) for (int i = 0; i < 8; i++) { u->v[i] = v[i]; u->s[i] = s[i]; if (v[i]) ID3D11ShaderResourceView_AddRef(v[i]); }   /* (held until it was drawn with) */
 }
 static Again *again_new(void)
@@ -5430,14 +5735,14 @@ static void motion_pass(void)
 {
     const float far_[4] = {10000.f, 10000.f, 0, 0};       /* (all of it unknown, and farthest) */
     ID3D11ShaderResourceView *none[8] = {NULL};
-    const Pic t = vel; vel = velo; velo = t;
+    if (taa) { const Pic t = vel; vel = velo; velo = t; }
     scene_done = 1;
     ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
     ID3D11DeviceContext_ClearRenderTargetView(X, vel.r, far_);
     ID3D11DeviceContext_ClearDepthStencilView(X, velz_d, D3D11_CLEAR_DEPTH, 1.f, 0);
     ID3D11DeviceContext_OMSetRenderTargets(X, 1, &vel.r, velz_d);
     ID3D11DeviceContext_OMSetBlendState(X, mask_of(15), NULL, 0xFFFFFFFFu);
-    view(EW * S / velk, EH * S / velk);
+    view(PX(EW) / velk, PX(EH) / velk);
     quad_on = 1;
     int ready = 0, had = -1;
     for (int i = 0; i < nagain; i++) {
@@ -5456,11 +5761,9 @@ static void motion_pass(void)
         }
         if (!ready) {
             ID3D11Buffer *b[2] = {vb, mb}; const UINT stride[2] = {VERT, 16}, off[2] = {0, 0};
-            ID3D11DeviceContext_IASetInputLayout(X, layout_mv);
             ID3D11DeviceContext_IASetPrimitiveTopology(X, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             ID3D11DeviceContext_IASetVertexBuffers(X, 0, 2, b, stride, off);
             ID3D11DeviceContext_IASetIndexBuffer(X, ib, DXGI_FORMAT_R32_UINT, 0);
-            ID3D11DeviceContext_VSSetShader(X, vs_move, NULL, 0);
             ID3D11DeviceContext_VSSetConstantBuffers(X, 0, 1, &cb_draw);
             ID3D11DeviceContext_PSSetConstantBuffers(X, 0, 1, &cb_draw);
             ready = 1;
@@ -5469,11 +5772,12 @@ static void motion_pass(void)
         if (a->setup != had) {
             const Setup *w = had < 0 ? NULL : &setups[had];
             fill(cb_draw, &u->d, sizeof u->d);
-            if (!w || w->test != u->test) ID3D11DeviceContext_PSSetShader(X, u->test ? ps_movt : ps_move, NULL, 0);
+            if (!w || w->test != u->test) { ID3D11DeviceContext_IASetInputLayout(X, u->test ? layout_mv : layout_m1); ID3D11DeviceContext_VSSetShader(X, u->test ? vs_move : vs_mov1, NULL, 0); }
+            if (!w || w->ps != u->ps) ID3D11DeviceContext_PSSetShader(X, u->ps, NULL, 0);
             if (u->test) { ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, u->v); ID3D11DeviceContext_PSSetSamplers(X, 0, 8, u->s); }
             if (!w || w->cull != u->cull) ID3D11DeviceContext_RSSetState(X, u->cull == 1 ? rast_cull[0] : u->cull == 2 ? rast_cull[1] : rast_box);
             if (!w || w->depth != u->depth) ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(u->depth), 0);
-            const D3D11_RECT r = {u->box[0] * S / velk, u->box[1] * S / velk, ((u->box[2] + 1) * S + velk - 1) / velk, ((u->box[3] + 1) * S + velk - 1) / velk};
+            const D3D11_RECT r = {PX(u->box[0]) / velk, PX(u->box[1]) / velk, (PX(u->box[2] + 1) + velk - 1) / velk, (PX(u->box[3] + 1) + velk - 1) / velk};
             ID3D11DeviceContext_RSSetScissorRects(X, 1, &r);
             had = a->setup;
         }
@@ -5483,10 +5787,259 @@ static void motion_pass(void)
     motion_drop();
     quad_on = 1;
 }
+/* ---- upscaling (FSR 3) ----
+   As in recomp_vk.c, where it is explained. First what both use. */
+FsrOn fsr;
+static void f_run(int program, void *const *tex, const int *mip, const void *const *data, const int *bytes, int x, int y);
+int fsr_load(const Fsr3Host *h, int scale, char *why, size_t n)
+{
+    static const float by[6] = {1.f, 1.3f, 1.5f, 1.7f, 2.f, 3.f};
+    const int q = gpu_quality < 0 || gpu_quality > 5 ? 0 : gpu_quality;
+    /* sixteenths: what the game places at multiples of 16 (all of its views and copies) then falls on whole pixels; and even
+       ones where the motion is worked out at half the size (velk) */
+    int k = (int)lrintf(16.f * (float)scale / by[q]);
+    if (k >= 48 && (k & 1)) k--;
+    if (k < 4) k = 4;
+    snprintf(why, n, "%s", "");
+    HMODULE m = LoadLibraryA(gpu_fsr_files[0]);
+    if (!m) { snprintf(why, n, "native_fsr3.dll is not there; starting the game from the launcher makes it"); return 0; }
+    int (*open)(const Fsr3Host *, const char *, int, int, int, int, char *, int) = (int (*)(const Fsr3Host *, const char *, int, int, int, int, char *, int))(void *)GetProcAddress(m, "fsr3_open");
+    fsr.frame = (int (*)(const Fsr3Frame *))(void *)GetProcAddress(m, "fsr3_frame");
+    fsr.jitter = (void (*)(unsigned, float *, float *))(void *)GetProcAddress(m, "fsr3_jitter");
+    fsr.sc = (float)k / 16.f; fsr.rw = EW * k / 16; fsr.rh = EH * k / 16;
+    if (!open || !fsr.frame || !fsr.jitter) { snprintf(why, n, "native_fsr3.dll is damaged"); return 0; }
+    return open(h, gpu_fsr_files[gpu_vk || h->run != f_run ? 2 : 1], fsr.rw, fsr.rh, EW * scale, EH * scale, why, (int)n);
+}
+void fsr_fill(Fsr3Frame *f, int reset)
+{
+    static LARGE_INTEGER q, was;
+    LARGE_INTEGER now;
+    if (!q.QuadPart) QueryPerformanceFrequency(&q);
+    QueryPerformanceCounter(&now);
+    f->ms = was.QuadPart ? (float)((double)(now.QuadPart - was.QuadPart) * 1e3 / (double)q.QuadPart) : 16.7f;
+    was = now;
+    if (f->ms < 1) f->ms = 1;
+    if (f->ms > 100) f->ms = 100;
+    f->znear = gpu_cam[0]; f->zfar = gpu_cam[1]; f->fov = gpu_cam[2];
+    f->sharp = 0.3f; f->reset = reset;
+}
+void fsr_name(char *note, size_t n, int scale)
+{
+    static const char *const name[6] = {"Native", "Ultra Quality", "Quality", "Balanced", "Performance", "Ultra Performance"};
+    const size_t k = strlen(note);
+    snprintf(note + k, n - k, ", FSR 3 %s (%d x %d to %d x %d)", name[gpu_quality < 0 || gpu_quality > 5 ? 0 : gpu_quality], fsr.rw, fsr.rh, EW * scale, EH * scale);
+}
+/* ... and Direct3D 11's side of it */
+typedef struct { ID3D11Texture2D *t; ID3D11ShaderResourceView *v; ID3D11UnorderedAccessView *u[16]; ID3D11RenderTargetView *r; int whole, mips; } FTex;   /* whole: written as whole numbers */
+typedef struct { ID3D11ComputeShader *p; int n, info; Fsr3Slot s[32]; } FProg;   /* info: which slot is AMD's rw_frame_info, or -1 */
+static FProg fprog[16]; static int nfprog;
+static FTex *f_move, *f_react, *f_depth, *f_out, *f_info, f_color;
+static ID3D11Buffer *f_cb[2];
+static ID3D11PixelShader *ps_fin, *ps_fdn, *ps_fup;
+static Pic small_c; static ID3D11Texture2D *small_z; static ID3D11DepthStencilView *small_zd; static ID3D11ShaderResourceView *small_zv;
+static int f_small; static float fj[2];
+static void *f_tex(int fmt, int w, int h, int mips, const void *init, int bytes)
+{
+    /* what is read back while it is written has to be a plain 32 bit number here: the locks a float, the small brightness
+       pictures' two halves one number (make_fsr3.py changes the programs to match) */
+    static const DXGI_FORMAT tf[12] = {DXGI_FORMAT_R32G32B32A32_FLOAT, DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32G32_FLOAT, DXGI_FORMAT_R16G16_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16_FLOAT,
+        DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R32_UINT, DXGI_FORMAT_R16_SNORM, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_TYPELESS};
+    FTex *t = calloc(1, sizeof *t);
+    if (!t) return NULL;
+    D3D11_TEXTURE2D_DESC d;
+    memset(&d, 0, sizeof d);
+    d.Width = (UINT)w; d.Height = (UINT)h; d.MipLevels = (UINT)mips; d.ArraySize = 1; d.Format = tf[fmt]; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | (fmt == FT_R16SN ? 0 : D3D11_BIND_UNORDERED_ACCESS) | (fmt == FT_RG16F || fmt == FT_R8 || fmt == FT_R32F ? D3D11_BIND_RENDER_TARGET : 0);
+    const D3D11_SUBRESOURCE_DATA s = {init, (UINT)bytes, 0};
+    if (FAILED(ID3D11Device_CreateTexture2D(D, &d, init ? &s : NULL, &t->t))) { free(t); return NULL; }
+    t->whole = fmt == FT_R32U || fmt == FT_MIPS; t->mips = mips;
+    D3D11_SHADER_RESOURCE_VIEW_DESC sd;
+    memset(&sd, 0, sizeof sd);
+    sd.Format = fmt == FT_MIPS ? DXGI_FORMAT_R16G16_FLOAT : tf[fmt]; sd.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; sd.Texture2D.MipLevels = (UINT)mips;
+    int ok = !FAILED(ID3D11Device_CreateShaderResourceView(D, RES(t->t), &sd, &t->v));
+    for (int i = 0; ok && i < mips && i < 16 && (d.BindFlags & D3D11_BIND_UNORDERED_ACCESS); i++) {
+        D3D11_UNORDERED_ACCESS_VIEW_DESC ud;
+        memset(&ud, 0, sizeof ud);
+        ud.Format = fmt == FT_MIPS ? DXGI_FORMAT_R32_UINT : tf[fmt]; ud.ViewDimension = D3D11_UAV_DIMENSION_TEXTURE2D; ud.Texture2D.MipSlice = (UINT)i;
+        ok = !FAILED(ID3D11Device_CreateUnorderedAccessView(D, RES(t->t), &ud, &t->u[i]));
+    }
+    if (ok && (d.BindFlags & D3D11_BIND_RENDER_TARGET)) ok = !FAILED(ID3D11Device_CreateRenderTargetView(D, RES(t->t), NULL, &t->r));
+    return ok ? t : NULL;
+}
+static int f_program(const char *name, const void *code, int size, const Fsr3Slot *sl, int n)
+{
+    (void)name;
+    FProg *p = &fprog[nfprog];
+    if (nfprog == 16 || FAILED(ID3D11Device_CreateComputeShader(D, code, (SIZE_T)size, NULL, &p->p))) return -1;
+    p->n = n; p->info = -1; memcpy(p->s, sl, (size_t)n * sizeof *sl);
+    for (int i = 0; i < n; i++) if (!strcmp(sl[i].name, "rw_frame_info")) p->info = i;
+    return nfprog++;
+}
+static void f_clear(void *tex, const float *v)
+{
+    FTex *t = tex;
+    UINT whole[4];
+    memcpy(whole, v, 16);                                 /* (the same bits: what AMD's own code for Direct3D 12 does) */
+    for (int i = 0; i < t->mips && i < 16; i++) {
+        if (t->whole) ID3D11DeviceContext_ClearUnorderedAccessViewUint(X, t->u[i], whole);
+        else ID3D11DeviceContext_ClearUnorderedAccessViewFloat(X, t->u[i], v);
+    }
+}
+static void f_run(int program, void *const *tex, const int *mip, const void *const *data, const int *bytes, int x, int y)
+{
+    const FProg *p = &fprog[program];
+    ID3D11ShaderResourceView *v[16] = {NULL}, *nov[16] = {NULL};
+    ID3D11UnorderedAccessView *u[16] = {NULL}, *nou[16] = {NULL};
+    int nu = 0, ncb = 0;
+    if (p->info >= 0 && tex[p->info]) {                   /* (AMD's program reads the last picture's brightness from what it writes: here from a copy) */
+        ID3D11DeviceContext_CopyResource(X, RES(f_info->t), RES(((FTex *)tex[p->info])->t));
+        v[9] = f_info->v;
+    }
+    for (int i = 0; i < p->n; i++) {
+        const FTex *t = tex[i];
+        const int at = p->s[i].slot & 15;
+        if (p->s[i].kind == 0) v[at] = t ? t->v : NULL;
+        else if (p->s[i].kind == 1) { u[at] = t && mip[i] < t->mips ? t->u[mip[i]] : NULL; if (at >= nu) nu = at + 1; }
+        else if (data[i] && ncb < 2) {
+            static unsigned char all[512];
+            memset(all, 0, sizeof all); memcpy(all, data[i], bytes[i] > 512 ? 512 : (size_t)bytes[i]);
+            fill(f_cb[ncb], all, sizeof all);
+            ID3D11DeviceContext_CSSetConstantBuffers(X, (UINT)at, 1, &f_cb[ncb]); ncb++;
+        }
+    }
+    ID3D11SamplerState *sm[2] = {sm_pt, sm_lin};
+    ID3D11DeviceContext_CSSetShader(X, p->p, NULL, 0);
+    ID3D11DeviceContext_CSSetSamplers(X, 0, 2, sm);
+    ID3D11DeviceContext_CSSetUnorderedAccessViews(X, 0, (UINT)nu, u, NULL);
+    ID3D11DeviceContext_CSSetShaderResources(X, 0, 16, v);
+    ID3D11DeviceContext_Dispatch(X, (UINT)x, (UINT)y, 1);
+    ID3D11DeviceContext_CSSetShaderResources(X, 0, 16, nov);
+    ID3D11DeviceContext_CSSetUnorderedAccessViews(X, 0, (UINT)nu, nou, NULL);
+}
+static int fsr_start(pD3DCompile comp, char *why, size_t n)
+{
+    static const Fsr3Host host = {FSR3_VERSION, f_tex, f_program, f_clear, f_run};
+    if (ID3D11Device_GetFeatureLevel(D) < D3D_FEATURE_LEVEL_11_1) { snprintf(why, n, "this card or its driver lacks Direct3D 11.1"); return 0; }
+    if (!fsr_load(&host, S, why, n)) return 0;
+    snprintf(why, n, "a part of it could not be set up");
+    gpu_fsr = 1;
+    if (!taa_setup(comp) || !(ps_fin = ps_from(comp, hlsl_fsr, "pi")) || !(ps_fdn = ps_from(comp, hlsl_fsr, "pd")) || !(ps_fup = ps_from(comp, hlsl_fsr, "pu")) ||
+        !make_buf(512, D3D11_BIND_CONSTANT_BUFFER, &f_cb[0]) || !make_buf(512, D3D11_BIND_CONSTANT_BUFFER, &f_cb[1]) ||
+        !(f_move = f_tex(FT_RG16F, fsr.rw, fsr.rh, 1, NULL, 0)) || !(f_react = f_tex(FT_R8, fsr.rw, fsr.rh, 1, NULL, 0)) || !(f_depth = f_tex(FT_R32F, fsr.rw, fsr.rh, 1, NULL, 0)) ||
+        !(f_out = f_tex(FT_RGBA8, EW * S, EH * S, 1, NULL, 0)) || !(f_info = f_tex(FT_RGBA32F, 1, 1, 1, NULL, 0)) ||
+        !rt_view(fsr.rw, fsr.rh, DXGI_FORMAT_B8G8R8A8_UNORM, &small_c.t, &small_c.r, &small_c.v)) return 0;
+    D3D11_TEXTURE2D_DESC d;
+    memset(&d, 0, sizeof d);
+    d.Width = (UINT)fsr.rw; d.Height = (UINT)fsr.rh; d.MipLevels = 1; d.ArraySize = 1; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT;
+    d.Format = DXGI_FORMAT_R24G8_TYPELESS; d.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+    D3D11_DEPTH_STENCIL_VIEW_DESC zd;
+    memset(&zd, 0, sizeof zd);
+    zd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; zd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    D3D11_SHADER_RESOURCE_VIEW_DESC zv;
+    memset(&zv, 0, sizeof zv);
+    zv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; zv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; zv.Texture2D.MipLevels = 1;
+    if (FAILED(ID3D11Device_CreateTexture2D(D, &d, NULL, &small_z)) || FAILED(ID3D11Device_CreateDepthStencilView(D, RES(small_z), &zd, &small_zd)) ||
+        FAILED(ID3D11Device_CreateShaderResourceView(D, RES(small_z), &zv, &small_zv))) return 0;
+    why[0] = 0;
+    return 1;
+}
+static void f_swap(void)
+{
+    const Pic c = {ec, ec_r, ec_v};
+    ec = small_c.t; ec_r = small_c.r; ec_v = small_c.v; small_c = c;
+    ID3D11Texture2D *t = ez; ID3D11DepthStencilView *d = ez_d; ID3D11ShaderResourceView *v = ez_v;
+    ez = small_z; ez_d = small_zd; ez_v = small_zv; small_z = t; small_zd = d; small_zv = v;
+    f_small ^= 1; sc = f_small ? fsr.sc : (float)S;
+}
+static void f_quad(ID3D11PixelShader *ps, ID3D11RenderTargetView **to, int nto, ID3D11DepthStencilView *z, ID3D11ShaderResourceView **in, int w, int h)
+{
+    ID3D11ShaderResourceView *none[8] = {NULL};
+    ID3D11RenderTargetView *no[3] = {NULL, NULL, NULL};
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
+    to_quad(ps, 0);
+    ID3D11DeviceContext_OMSetRenderTargets(X, (UINT)nto, to, z);
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 5, in);
+    ID3D11DeviceContext_PSSetSamplers(X, 0, 1, &sm_lin);
+    ID3D11DeviceContext_OMSetBlendState(X, mask_of(15), NULL, 0xFFFFFFFFu);
+    ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(z ? 1 | 7 << 1 | 16 : 0), 0);
+    view(w, h);
+    ID3D11DeviceContext_Draw(X, 3, 0);
+    ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
+    ID3D11DeviceContext_OMSetRenderTargets(X, 3, no, NULL);
+}
+void gpu_scene_begin(void)
+{
+    if (gpu_vk) { vkr_scene_begin(); return; }
+    if (!gpu_fsr || !moving || lost || scene_done || f_small) return;
+    ID3D11ShaderResourceView *in[5] = {NULL, NULL, ec_v, ez_v, NULL};
+    memset(rest, 0, sizeof rest);
+    float *c = (float *)&rest[12];
+    c[0] = (float)fsr.rw; c[1] = (float)fsr.rh; c[2] = (float)(EW * S); c[3] = (float)(EH * S);
+    f_quad(ps_fdn, &small_c.r, 1, small_zd, in, fsr.rw, fsr.rh);
+    f_swap();
+    fsr.jitter(turn, &fj[0], &fj[1]);
+    jit[0] = fj[0] / fsr.sc; jit[1] = fj[1] / fsr.sc;
+}
+static void fsr_run(void)
+{
+    ID3D11ShaderResourceView *in[5] = {vel.v, velz_v, NULL, NULL, NULL};
+    ID3D11RenderTargetView *to[3] = {f_move->r, f_depth->r, f_react->r};
+    memset(rest, 0, sizeof rest);
+    float *c = (float *)&rest[12];
+    c[0] = jit[0]; c[1] = jit[1]; c[2] = fsr.sc; c[3] = (float)velk;
+    f_quad(ps_fin, to, 3, NULL, in, fsr.rw, fsr.rh);
+    f_color.v = ec_v; f_color.mips = 1;
+    Fsr3Frame f = {&f_color, f_depth, f_move, f_react, f_out, fj[0], fj[1]};
+    fsr_fill(&f, !hist_ok || gpu_cut);
+    if (!fsr.frame(&f)) lost = 1;
+    f_swap();
+    hist_ok = 1;
+    ID3D11ShaderResourceView *up[5] = {NULL, NULL, f_out->v, small_zv, small_c.v};
+    memset(rest, 0, sizeof rest);
+    c[0] = (float)(EW * S); c[1] = (float)(EH * S); c[2] = (float)fsr.rw; c[3] = (float)fsr.rh;
+    f_quad(ps_fup, &ec_r, 1, ez_d, up, EW * S, EH * S);
+}
+int gpu_fsr_shaders(const char *folder)                   /* Windows' own compiler makes AMD's programs for Direct3D 11 */
+{
+    HMODULE dc = LoadLibraryA("d3dcompiler_47.dll");
+    pD3DCompile comp = dc ? (pD3DCompile)(void *)GetProcAddress(dc, "D3DCompile") : NULL;
+    WIN32_FIND_DATAA fd;
+    char at[1200];
+    int all = 0;
+    if (!comp) { printf("d3dcompiler_47.dll is not there\n"); return 0; }
+    snprintf(at, sizeof at, "%s\\*.hlsl", folder);
+    HANDLE h = FindFirstFileA(at, &fd);
+    if (h == INVALID_HANDLE_VALUE) { printf("nothing to compile in %s\n", folder); return 0; }
+    do {
+        snprintf(at, sizeof at, "%s\\%s", folder, fd.cFileName);
+        FILE *f = fopen(at, "rb");
+        char *text = f ? malloc((size_t)fd.nFileSizeLow + 1) : NULL;
+        const size_t n = text ? fread(text, 1, fd.nFileSizeLow, f) : 0;
+        if (f) fclose(f);
+        ID3DBlob *b = NULL, *e = NULL;
+        const HRESULT r = text ? comp(text, n, NULL, NULL, NULL, "CS", "cs_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &b, &e) : E_FAIL;
+        free(text);
+        if (FAILED(r)) {
+            const char *m = e ? ID3D10Blob_GetBufferPointer(e) : "?", *q = strstr(m, "error");
+            printf("%s: %.900s\n", fd.cFileName, q ? q : m);
+            FindClose(h);
+            return 0;
+        }
+        snprintf(at + strlen(at) - 5, 8, ".out");
+        f = fopen(at, "wb");
+        const int ok = f && fwrite(ID3D10Blob_GetBufferPointer(b), 1, ID3D10Blob_GetBufferSize(b), f) == ID3D10Blob_GetBufferSize(b);
+        if (f) fclose(f);
+        ID3D10Blob_Release(b);
+        if (!ok) { printf("%s could not be written\n", at); FindClose(h); return 0; }
+        all++;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return all > 0;
+}
 float *gpu_motion(int nv)
 {
     if (gpu_vk) return vkr_motion(nv);
-    if (!taa || lost) return NULL;
+    if (!(taa || gpu_fsr) || lost) return NULL;
     const size_t a = (size_t)(nv < 1 ? 1 : nv) * 16;
     D3D11_MAPPED_SUBRESOURCE m;
     if (a > mb_n) {
@@ -5502,9 +6055,10 @@ float *gpu_motion(int nv)
 void gpu_scene_end(void)
 {
     if (gpu_vk) { vkr_scene_end(); return; }
-    if (!taa || !moving || lost || scene_done) return;
+    if (!(taa || gpu_fsr) || !moving || lost || scene_done) return;
     mark(1);
     motion_pass(); mark(2);
+    if (f_small) { fsr_run(); mark(3); return; }
     const int start = !hist_ok || gpu_cut;
     ID3D11ShaderResourceView *in[5] = {ec_v, vel.v, velz_v, start ? NULL : hist[hist_i].v, start ? NULL : velo.v}, *none[8] = {NULL};
     ID3D11RenderTargetView *to[2] = {hist[hist_i ^ 1].r, ecn.r}, *no[2] = {NULL, NULL};
@@ -5532,7 +6086,7 @@ int gpu_begin(int nv, int ntri, void **verts, uint32_t **index)
     D3D11_MAPPED_SUBRESOURCE m;
     size_t a = (size_t)(nv < 1 ? 1 : nv) * VERT, b = (size_t)(ntri < 1 ? 1 : ntri) * 12;
     turn++;
-    if (taa) { motion_drop(); taa_begin(); mark(0); }
+    if (taa || gpu_fsr) { motion_drop(); taa_begin(); mark(0); }
     if (a > vb_n) {
         if (vb) ID3D11Buffer_Release(vb);
         vb = NULL; vb_n = a + a / 2;
@@ -5570,7 +6124,7 @@ void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
     }
     {
         static ID3D11PixelShader *now;
-        ID3D11PixelShader *want = spec_get(d);
+        ID3D11PixelShader *want = spec_get(d, 0);
         if (!want) want = ps_one && d->m0[0] == 1 && !d->ind[0] ? ps_one : ps_draw;
         if (want != now || quad_was) { ID3D11DeviceContext_PSSetShader(X, want, NULL, 0); now = want; quad_was = 0; }
     }
@@ -5586,7 +6140,7 @@ void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
     ID3D11DeviceContext_PSSetSamplers(X, 0, 8, s);
     ID3D11DeviceContext_OMSetBlendState(X, blend_of(blend), NULL, 0xFFFFFFFFu);
     ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(depth), 0);
-    D3D11_RECT r = {box[0] * S, box[1] * S, (box[2] + 1) * S, (box[3] + 1) * S};
+    D3D11_RECT r = {PX(box[0]), PX(box[1]), PX(box[2] + 1), PX(box[3] + 1)};
     ID3D11DeviceContext_RSSetScissorRects(X, 1, &r);
     if (moving && !scene_done) motion_state(d, v, s, depth, box); else mv_take = 0;
 }
@@ -5605,14 +6159,14 @@ void gpu_clear(int x0, int y0, int w, int h, uint32_t colour, uint32_t keep, int
     c[0] = (float)(colour >> 16 & 255) / 255.f; c[1] = (float)(colour >> 8 & 255) / 255.f; c[2] = (float)(colour & 255) / 255.f; c[3] = (float)(colour >> 24) / 255.f;
     to_draw();
     to_quad(ps_fill, 1);
-    D3D11_RECT r = {x0 * S, y0 * S, (x0 + w) * S, (y0 + h) * S};
+    D3D11_RECT r = {PX(x0), PX(y0), PX(x0 + w), PX(y0 + h)};
     ID3D11DeviceContext_RSSetScissorRects(X, 1, &r);
     ID3D11DeviceContext_OMSetBlendState(X, mask_of((keep & 0xFFFFFFu ? 0 : 7) | (keep >> 24 ? 0 : 8)), NULL, 0xFFFFFFFFu);
     ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(depth_too ? 1 | 7 << 1 | 16 : 0), 0);
     ID3D11DeviceContext_Draw(X, 3, 0);
     if (moving && !scene_done && depth_too) {
         Again *a = again_new();
-        if (a) { a->setup = -1; a->n = 0; a->z = z & 0xFFFFFFu; a->box[0] = x0 * S; a->box[1] = y0 * S; a->box[2] = (x0 + w) * S; a->box[3] = (y0 + h) * S; }
+        if (a) { a->setup = -1; a->n = 0; a->z = z & 0xFFFFFFu; a->box[0] = PX(x0); a->box[1] = PX(y0); a->box[2] = PX(x0 + w); a->box[3] = PX(y0 + h); }
         if (w >= EW * 3 / 4 && h >= EH * 3 / 4) solid_yet = 0;
     }
 }
@@ -5637,18 +6191,18 @@ void gpu_copy(const GpuCopy *k)
     if (!c) c = old;
     ID3D11ShaderResourceView *none[8] = {NULL};
     ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
-    if (c->v && (c->W != k->W || c->H != k->H)) {
+    if (c->v && (c->W != k->W || c->H != k->H || c->sc != sc)) {
         ID3D11ShaderResourceView_Release(c->v); ID3D11RenderTargetView_Release(c->r); ID3D11Texture2D_Release(c->t);
         memset(c, 0, sizeof *c);
     }
     if (!c->v) {
-        c->W = k->W; c->H = k->H;
-        if (!make_tex(k->W * S, k->H * S, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &c->t)) return;
+        c->W = k->W; c->H = k->H; c->sc = sc;
+        if (!make_tex(PX(k->W), PX(k->H), 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &c->t)) return;
         if (wrong(ID3D11Device_CreateShaderResourceView(D, RES(c->t), NULL, &c->v)) || wrong(ID3D11Device_CreateRenderTargetView(D, RES(c->t), NULL, &c->r))) { c->v = NULL; return; }
     }
     c->at = k->dst; c->fmt = k->fmt; c->used = turn;
     memset(rest, 0, sizeof rest);
-    rest[0] = k->x0 * S; rest[1] = k->y0 * S; rest[2] = S; rest[3] = k->half;
+    rest[0] = PX(k->x0); rest[1] = PX(k->y0); rest[2] = sc < 1 ? 1 : PX(1); rest[3] = k->half;
     rest[4] = k->filt[0]; rest[5] = k->filt[1]; rest[6] = k->filt[2]; rest[7] = k->pixfmt;
     rest[8] = k->fmt; rest[9] = k->inten; rest[10] = k->W; rest[11] = k->H;
     ((float *)rest)[12] = k->gamma;
@@ -5658,7 +6212,7 @@ void gpu_copy(const GpuCopy *k)
     ID3D11DeviceContext_PSSetShaderResources(X, 0, 2, in);
     ID3D11DeviceContext_OMSetBlendState(X, mask_of(15), NULL, 0xFFFFFFFFu);
     ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(0), 0);
-    view(k->W * S, k->H * S);
+    view(PX(k->W), PX(k->H));
     ID3D11DeviceContext_Draw(X, 3, 0);
 }
 static Kept *place(uint64_t key)
@@ -5726,7 +6280,7 @@ int gpu_show(int x0, int y0, int w, int h, uint32_t *small_px, int bw, int bh, u
         if (wrong(ID3D11Device_CreateSamplerState(D, &d, &soft))) return 0;
     }
     ms_resolve();
-    if (taa && !scene_done) hist_ok = 0;                  /* (a picture without 3D: what comes after it starts anew) */
+    if ((taa || gpu_fsr) && !scene_done) hist_ok = 0;                  /* (a picture without 3D: what comes after it starts anew) */
     ID3D11ShaderResourceView *src = post_run();
     ID3D11ShaderResourceView *none[8] = {NULL};
     ID3D11DeviceContext_PSSetShaderResources(X, 0, 8, none);
@@ -8399,6 +8953,7 @@ typedef struct {
     GxClear *clr; int nclr, cclr;
     GxTlut *tl; int ntl, ctl;
     GxCopy *cp; int ncp, ccp;
+    float cam[3]; int cam_n;                              /* the camera of its biggest 3D draw (gpu_cam), and how big that is */
     struct GxMove *mv; int nmv, cmv;                      /* its 3D draws (only while motion is wanted, see gx_moves) */
     uint8_t *pool; size_t npool, cpool;
     int sx, sy, sw, sh;
@@ -8539,7 +9094,7 @@ static void gx_frame_reset(GxFrame *f, int keep_tables)  /* a dropped picture st
 {
     int k = 0;
     if (keep_tables) for (int j = 0; j < f->nj; j++) if (f->job[j].kind == 4) f->job[k++] = f->job[j];
-    f->nj = k; f->nst = 0; f->ntri = 0; f->nv = 0; f->nclr = 0; f->ncp = 0; f->nmv = 0; f->raw = 0;
+    f->nj = k; f->nst = 0; f->ntri = 0; f->nv = 0; f->nclr = 0; f->ncp = 0; f->nmv = 0; f->cam_n = 0; f->raw = 0;
     gx_dirty = 1;                                         /* the new picture needs its first set-up */
     if (!keep_tables) { f->ntl = 0; f->npool = 0; }
 }
@@ -8861,6 +9416,13 @@ static unsigned long __stdcall gpu_init_thread(void *arg)
                  !strncmp(a + 3, "msaa4", 5) ? 4 : !strncmp(a + 3, "msaa8", 5) ? 5 : !strncmp(a + 3, "taa", 3) ? 6 : 0;
         const char *r = strstr(w, "api=");
         cfg_path(gpu_vk_file, sizeof gpu_vk_file, "native_vulkan.bin");
+        const char *u = strstr(w, "upscale="), *uq = strstr(w, "quality=");   /* (the launcher's Upscaling) */
+        static const char *const qn[6] = {"native", "ultraquality", "quality", "balanced", "performance", "ultraperformance"};
+        gpu_upscale = u && !strncmp(u + 8, "fsr3", 4);
+        for (int i = 0; uq && i < 6; i++) if (!strncmp(uq + 8, qn[i], strlen(qn[i]))) gpu_quality = i;
+        cfg_path(gpu_fsr_files[0], sizeof gpu_fsr_files[0], "native_fsr3.dll");
+        cfg_path(gpu_fsr_files[1], sizeof gpu_fsr_files[1], "native_fsr3_dx.bin");
+        cfg_path(gpu_fsr_files[2], sizeof gpu_fsr_files[2], "native_fsr3_vk.bin");
         gpu_show_motion = getenv("TFU2_SHOW_MOTION") != NULL;   /* (the launcher's Debug page) */
         gpu_api = r && !strncmp(r + 4, "vulkan", 6);      /* (the launcher's Renderer: Vulkan, an experiment) */
         const char *b = strstr(w, "aniso=");
@@ -9197,7 +9759,7 @@ static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone
     for (int b = 0, left = f->nv; left > 0; b++, left -= GX_VB)
         memcpy((uint8_t *)v + (size_t)b * GX_VB * sizeof(GxVert), f->vb[b], (size_t)(left < GX_VB ? left : GX_VB) * sizeof(GxVert));
     for (int i = 0; i < f->ntri; i++) for (int j = 0; j < 3; j++) *ix++ = (uint32_t)(f->tri[i][j]->kept - 1);
-    gx_moving = (gpu_vk && gpu_show_motion) || gpu_aa == 6;   /* (from the next recorded picture on) */
+    gx_moving = (gpu_vk && gpu_show_motion) || gpu_aa == 6 || gpu_fsr;   /* (from the next recorded picture on) */
     if (gx_moving) { float *mv = gpu_motion(f->nv); if (mv) gx_moves(f, mv); }
     gpu_ready();
     const GxState *st = NULL;
@@ -9205,6 +9767,10 @@ static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone
     if (gx_moving) {                                      /* where the picture's 3D ends (small views - a shadow being made - don't count) */
         const GxState *q = NULL;
         for (int j = 0; j < f->nj; j++) if (f->job[j].kind == 1) q = &f->st[f->job[j].idx]; else if (f->job[j].kind == 2 && q && q->persp && fabsf(q->wd) >= 250) last3d = j;
+    }
+    if (gpu_fsr && last3d >= 0) {
+        if (f->cam_n) memcpy(gpu_cam, f->cam, sizeof gpu_cam);
+        gpu_scene_begin();
     }
     for (int j = 0; j < f->nj; j++) {
         if (last3d >= 0 && j > last3d) { gpu_scene_end(); last3d = -1; fresh = 1; }
@@ -10233,6 +10799,11 @@ static void gx_draw(uint8_t op, const uint8_t *p, unsigned n)
         m->key = gx_move_key(mv_p, n, vs, type); m->v0 = mv_v0; m->n = mv_n; m->pts = (uint16_t)(n > 65535 ? 65535 : n); m->type = (uint8_t)type;
         m->vp[0] = G.wd; m->vp[1] = G.ht; m->vp[2] = G.xo - G.offx; m->vp[3] = G.yo - G.offy;
         m->vcd = cp_reg[0x50]; m->tex = (uint32_t)G.tex[0].id;
+        if (gpu_fsr && mv_n > fr->cam_n && fabsf(G.wd) >= 250) {   /* (the Wii's way to say it: depth = p4 z + p5, over -z) */
+            const float p2 = fabsf(f_of(xf_reg[0x22])), p4 = f_of(xf_reg[0x24]), p5 = f_of(xf_reg[0x25]);
+            const float zn = p5 / (p4 - 1), zf = p4 != 0 ? p5 / p4 : 0;
+            if (p2 > 1e-3f && zn > 0 && zf > zn && zf < 1e9f) { fr->cam_n = mv_n; fr->cam[0] = zn; fr->cam[1] = zf; fr->cam[2] = 2 * atanf(1 / p2); }
+        }
     }
     if (skinned && bn > 8 && bx0 > -200 && by0 > -200 && bx1 < EFB_W + 200 && by1 < EFB_H + 200 && bx1 - bx0 < 400 && by1 - by0 < 400 &&
         bx1 > 0 && by1 > 0 && bx0 < EFB_W && by0 < EFB_H) blob_add(bx0, by0, bx1, by1, bvx / (float)bn, bvy / (float)bn, bvz / (float)bn, bn, bsx / (float)bn, bsy / (float)bn);
@@ -14016,6 +14587,11 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
         else {
             snprintf(lines[nl], 160, "GPU  %d%%  (game %d%%)%s", stats_gpu, stats_gpu_game < 0 ? 0 : stats_gpu_game, gpu_vk && gpu_have && gpu_want ? "  Vulkan" : "");
             nl++;
+        }
+        if (gpu_upscale && gpu_have && gpu_want) {        /* the upscaler: its quality and sizes, as the report says them */
+            const char *q = gpu_fsr ? strstr(gpu_note, ", FSR 3 ") : NULL, *e = q ? strchr(q, ')') : NULL;
+            if (e) snprintf(lines[nl++], 160, "FSR3 %.*s", (int)(e + 1 - q - 8), q + 8);
+            else snprintf(lines[nl++], 160, "FSR3 not available, TAA instead (see native_report.txt)");
         }
         if (stats_vram_mb >= 0)                           /* graphics memory: all in use, the game's */
             snprintf(lines[nl++], 160, "VRAM %d.%d GB  (game %d.%d GB)", stats_vram_mb / 1024, stats_vram_mb % 1024 * 10 / 1024,
@@ -22357,6 +22933,7 @@ int main(int argc, char **argv)
         fflush(stdout);
         return can ? 0 : 3;
     }
+    if (argc > 2 && !strcmp(argv[1], "--fsr3-shaders")) return gpu_fsr_shaders(argv[2]) ? 0 : 3;   /* (tools/make_fsr3.py) */
     if (fresh_watch(&code)) return code;
     char exe_dir[1024] = ".", dir[1024], dol[1100];
     const char *slash = strrchr(argv[0], '\\');
