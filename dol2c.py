@@ -3445,13 +3445,14 @@ static int eds3;                                          /* the card changes it
 static int S = 1, lost, on;                               /* on: a picture is being recorded */
 static float sc = 1;                                      /* pixels per Wii pixel of what is drawn into now: S, or less while an upscaled picture's 3D is drawn */
 #define PX(v) ((int)lrintf((float)(v) * sc))
+#define PX1(v) (PX(v) > 0 ? PX(v) : 1)                    /* a copy's size: a tiny one is still one pixel */
 static uint32_t turn = 1;
 static Slot slots[2]; static int cur;
 static Slot *L = &slots[0];
 static VkCommandBuffer C;                                 /* (the picture's main list) */
 static VkDescriptorSetLayout dsl; static VkPipelineLayout pl; static VkPipelineCache pcache;
 static VkShaderModule mods[VK_CODES];
-static VkSampler samp[72], s_lin, s_pt;              /* (the second half: sharper, for a picture that is upscaled) */
+static VkSampler samp[72], s_lin, s_pt, s_lod;              /* (the second half: sharper, for a picture that is upscaled) */
 static Img ec, ez, ecm, ezm, none, vel, velz, seen, hist[2], ecn, velo, aa_t, sm_e, sm_b, sm_area, sm_search, outs[2];
 static int MS = 1, ms_dirty, post, fresh_start = 1;
 static int can_fsr;                                       /* the card has what FSR 3 needs */
@@ -4124,7 +4125,7 @@ static int f_program(const char *name, const void *code, int size, const Fsr3Slo
     }
     for (int i = 0; i < 2; i++) {
         b[n + i].binding = 1000 + (uint32_t)i; b[n + i].descriptorCount = 1; b[n + i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-        b[n + i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER; b[n + i].pImmutableSamplers = i ? &s_lin : &s_pt;
+        b[n + i].descriptorType = VK_DESCRIPTOR_TYPE_SAMPLER; b[n + i].pImmutableSamplers = i ? &s_lod : &s_pt;
     }
     VkDescriptorSetLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = (uint32_t)n + 2, .pBindings = b};
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = (size_t)size, .pCode = code};
@@ -4371,6 +4372,7 @@ static int parts(char *note, size_t n, const char *name)
         s->stage.chunk = 16 << 20; s->stage.use = VK_BUFFER_USAGE_TRANSFER_SRC_BIT; s->stage.kind = 1;
     }
     s_lin = samp_make(1, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0, 0);
+    s_lod = samp_make(1, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 20.f, 0);   /* FSR 3 reads smaller copies too */
     s_pt = samp_make(0, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0, 0);
     if (lost || !img_make(1, 1, 1, 1, BGRA, T, &none) || !img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ec) ||
         !img_make(W, H, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ez)) return 0;
@@ -4661,7 +4663,7 @@ void vkr_copy(const GpuCopy *k)
     if (!copies[c].m) {
         Img *m = calloc(1, sizeof *m);
         if (!m) return;
-        if (!img_make(PX(k->W), PX(k->H), 1, 1, BGRA, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, m)) { free(m); lost = 1; return; }
+        if (!img_make(PX1(k->W), PX1(k->H), 1, 1, BGRA, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, m)) { free(m); lost = 1; return; }
         copies[c].m = m; copies[c].W = k->W; copies[c].H = k->H; copies[c].sc = sc;
     }
     Img *m = copies[c].m;
@@ -4673,7 +4675,7 @@ void vkr_copy(const GpuCopy *k)
     ((float *)rest)[12] = k->gamma;
     pass_end();
     img_to(C, &ec, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL); img_to(C, &ez, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    pass_begin(m, NULL, 2, PX(k->W), PX(k->H), 2);
+    pass_begin(m, NULL, 2, PX1(k->W), PX1(k->H), 2);
     VkImageView v[8] = {ec.v, ez.v};
     quad(VK_CODE_vs_quad, VK_CODE_ps_copy, BGRA, VK_FORMAT_UNDEFINED, 1, 15, 0, v);
     pass_end();
@@ -5106,6 +5108,7 @@ static ID3D11DeviceContext *X;
 static int S = 1, lost;
 static float sc = 1;                                      /* pixels per Wii pixel of what is drawn into now (see recomp_vk.c) */
 #define PX(v) ((int)lrintf((float)(v) * sc))
+#define PX1(v) (PX(v) > 0 ? PX(v) : 1)                    /* a copy's size: a tiny one is still one pixel */
 static uint32_t turn = 1;
 static ID3D11Texture2D *ec, *ez;
 static ID3D11RenderTargetView *ec_r;
@@ -5139,7 +5142,7 @@ static ID3D11VertexShader *vs_se, *vs_sb, *vs_sn;
 static ID3D11Texture2D *aa_t, *sm_e, *sm_b;
 static ID3D11RenderTargetView *aa_r, *sm_er, *sm_br;
 static ID3D11ShaderResourceView *aa_v, *sm_ev, *sm_bv, *sm_av, *sm_sv;
-static ID3D11SamplerState *sm_lin, *sm_pt;
+static ID3D11SamplerState *sm_lin, *sm_pt, *sm_lod;
 /* TAA (see "temporal anti-aliasing" below). Nothing of it exists, and nothing below asks for it, unless it was chosen. */
 typedef struct { ID3D11Texture2D *t; ID3D11RenderTargetView *r; ID3D11ShaderResourceView *v; } Pic;
 static int taa, velk = 1;                                 /* on; the motion is this many times coarser than the picture (each way) */
@@ -5273,6 +5276,9 @@ static void aa_setup(pD3DCompile comp)                    /* what the launcher's
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.ComparisonFunc = D3D11_COMPARISON_NEVER; sd.MaxAnisotropy = 1;
     sd.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
     if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lin))) return;
+    sd.MaxLOD = 20.f;                                     /* FSR 3 reads smaller copies too */
+    if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lod))) return;
+    sd.MaxLOD = 0.f;
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
     if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_pt))) return;
     if (gpu_upscale) {
@@ -5907,7 +5913,7 @@ static void f_run(int program, void *const *tex, const int *mip, const void *con
             ID3D11DeviceContext_CSSetConstantBuffers(X, (UINT)at, 1, &f_cb[ncb]); ncb++;
         }
     }
-    ID3D11SamplerState *sm[2] = {sm_pt, sm_lin};
+    ID3D11SamplerState *sm[2] = {sm_pt, sm_lod};
     ID3D11DeviceContext_CSSetShader(X, p->p, NULL, 0);
     ID3D11DeviceContext_CSSetSamplers(X, 0, 2, sm);
     ID3D11DeviceContext_CSSetUnorderedAccessViews(X, 0, (UINT)nu, u, NULL);
@@ -6197,7 +6203,7 @@ void gpu_copy(const GpuCopy *k)
     }
     if (!c->v) {
         c->W = k->W; c->H = k->H; c->sc = sc;
-        if (!make_tex(PX(k->W), PX(k->H), 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &c->t)) return;
+        if (!make_tex(PX1(k->W), PX1(k->H), 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &c->t)) return;
         if (wrong(ID3D11Device_CreateShaderResourceView(D, RES(c->t), NULL, &c->v)) || wrong(ID3D11Device_CreateRenderTargetView(D, RES(c->t), NULL, &c->r))) { c->v = NULL; return; }
     }
     c->at = k->dst; c->fmt = k->fmt; c->used = turn;
@@ -6212,7 +6218,7 @@ void gpu_copy(const GpuCopy *k)
     ID3D11DeviceContext_PSSetShaderResources(X, 0, 2, in);
     ID3D11DeviceContext_OMSetBlendState(X, mask_of(15), NULL, 0xFFFFFFFFu);
     ID3D11DeviceContext_OMSetDepthStencilState(X, depth_of(0), 0);
-    view(PX(k->W), PX(k->H));
+    view(PX1(k->W), PX1(k->H));
     ID3D11DeviceContext_Draw(X, 3, 0);
 }
 static Kept *place(uint64_t key)

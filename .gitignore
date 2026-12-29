@@ -39,6 +39,7 @@ native_modules/
 *.o
 native_*.txt
 native_*.bin
+native_*.dll
 
 # Zig, unpacked from the release exe
 zig/

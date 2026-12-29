@@ -168,7 +168,7 @@ def make_shaders(src, out, api, folder, glslang=None, game=None, **how):
         with open(os.path.join(work, name + "." + ext), "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
     if api == "d3d11":
-        run([game, "--fsr3-shaders", work], os.path.dirname(game) or ".", **how)
+        run([os.path.abspath(game), "--fsr3-shaders", "."], work, **how)   # (".": the folder's own name may have letters the game can't read)
     else:
         for name in PASSES:
             run([glslang, "-V", "--target-env", "vulkan1.2", "-S", "comp", name + ".glsl", "-o", name + ".out"], work, **how)

@@ -39,11 +39,11 @@ Settings. They pick random characters; for fixed ones, write names in the charac
 
 FILES IT MAKES next to the game: TFU2PC_update (the translator), TFU2PC_recomp and TFU2PC_build (the translated code and
 the build), TFU2Native.exe, TFU2PC_saves, native_*.txt (settings and reports; native_report.txt says what happened in the
-last run). The game files themselves are never changed.
+last run), native_vulkan.bin (the Vulkan renderer's shaders), native_fsr3.dll and native_fsr3_*.bin (the FSR 3 upscaler). The game files themselves are never changed.
 
 CREDITS: Wastelander121 (github.com/Wastelander121/tfu2-wii-pc-port) made the saves and movies work, and made the Xbox 360
 controller layout, several players on one PC, the new camera, running new code without a restart, costumes in the pause menu,
-the Vulkan renderer, anti-aliasing (with TAA), faster drawing and loading, smooth 60 FPS, the Cheats page, many bug fixes and
+the Vulkan renderer, anti-aliasing (with TAA), FSR 3 upscaling, faster drawing and loading, smooth 60 FPS, the Cheats page, many bug fixes and
 many of the launcher's settings. The launcher window's look (side bar, LAUNCH button, controller hints), the release layout (one exe to download, README.txt, CHANGELOG.txt and VERSION.txt beside it) and the 0.x.y
 version numbers follow xbenjames' Star Wars Battlefront III PC port (github.com/xbenjames/SWBF3-PC); no code from it is
 used. Thanks also to the Dolphin emulator project (for TFU2PC_font_western.bin and the Wii hardware notes), SMAA (anti-aliasing, by Jorge Jimenez and others, MIT licence, text in dol2c.py), Zig (the C compiler the exe carries, MIT licence: ZIG_LICENSE.txt), glslang (the Khronos

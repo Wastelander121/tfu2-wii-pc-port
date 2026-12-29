@@ -3,6 +3,19 @@
 Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0). Each release raises the last number
 (0.1.1, 0.1.2 ...); the middle one goes up only for a big step (0.2.0).
 
+## Not released yet
+
+**FSR 3 upscaling, experimental** (by Wastelander121, pull request 9)
+- Settings, Graphics has an Upscaling choice: FSR3, with a quality from Native to Ultra Performance. The 3D is drawn smaller
+  and AMD's FSR 3 makes the full picture of it; the health bars and texts stay sharp. It needs a graphics card, and works
+  with Direct3D 11 and Vulkan.
+- The first start with it builds the upscaler from its source on your PC.
+- The motion data that TAA and FSR 3 need is worked out with less effort.
+
+**FSR 3 fixes**
+- It reads the smaller copies of the picture that it makes to notice changes in the light.
+- With the lowest qualities, a very small copied picture can't stop the graphics card's drawing any more.
+
 ## 0.1.5
 
 Mostly by Wastelander121 (pull requests 7 and 8).
