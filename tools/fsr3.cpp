@@ -212,6 +212,7 @@ int programs(const char *file)                   // what make_fsr3.py wrote: "TF
 extern "C" __declspec(dllexport) int fsr3_open(const Fsr3Host *host, const char *file, int render_w, int render_h, int out_w, int out_h, char *note, int n)
 {
     H = host; why = note; why_n = n; note[0] = 0;
+    nprogs = 0;                                  // (opened again: Vulkan began and failed, now it is Direct3D 11 with programs of its own)
     rw = render_w; rh = render_h; ow = out_w; oh = out_h;
     if (host->version != FSR3_VERSION) { snprintf(note, (size_t)n, "native_fsr3.dll is from another version"); return 0; }
     if (!programs(file)) return 0;

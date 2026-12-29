@@ -2684,6 +2684,7 @@ typedef struct {                                          /* what both renderers
 extern FsrOn fsr;
 static void f_run(int program, void *const *tex, const int *mip, const void *const *data, const int *bytes, int x, int y);
 int fsr_load(const Fsr3Host *h, int scale, char *why, size_t n);   /* 1: ready */
+int fsr_fits(const Fsr3Slot *s, int n);                   /* 0: a program's list from native_fsr3_*.bin can't be right (the file is damaged) */
 void fsr_fill(Fsr3Frame *f, int reset);                   /* the numbers of this picture */
 void fsr_name(char *note, size_t n, int scale);           /* ... and for the overlay and the report */
 """
@@ -3334,9 +3335,14 @@ typedef VkFlags VkShaderModuleCreateFlags;
 typedef struct VkShaderModuleCreateInfo { VkStructureType sType; const void* pNext; VkShaderModuleCreateFlags flags; size_t codeSize; const uint32_t* pCode; } VkShaderModuleCreateInfo;
 typedef VkResult (__stdcall *PFN_vkCreateShaderModule)(VkDevice device, const VkShaderModuleCreateInfo* pCreateInfo, const void* pAllocator, VkShaderModule* pShaderModule);
 typedef void (__stdcall *PFN_vkDestroyBuffer)(VkDevice device, VkBuffer buffer, const void* pAllocator);
+typedef void (__stdcall *PFN_vkDestroyDescriptorPool)(VkDevice device, VkDescriptorPool descriptorPool, const void* pAllocator);
+typedef void (__stdcall *PFN_vkDestroyDescriptorSetLayout)(VkDevice device, VkDescriptorSetLayout descriptorSetLayout, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyImage)(VkDevice device, VkImage image, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyImageView)(VkDevice device, VkImageView imageView, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyInstance)(VkInstance instance, const void* pAllocator);
+typedef void (__stdcall *PFN_vkDestroyPipeline)(VkDevice device, VkPipeline pipeline, const void* pAllocator);
+typedef void (__stdcall *PFN_vkDestroyPipelineLayout)(VkDevice device, VkPipelineLayout pipelineLayout, const void* pAllocator);
+typedef void (__stdcall *PFN_vkDestroyShaderModule)(VkDevice device, VkShaderModule shaderModule, const void* pAllocator);
 typedef VkResult (__stdcall *PFN_vkEndCommandBuffer)(VkCommandBuffer commandBuffer);
 typedef struct VkExtensionProperties { char extensionName[VK_MAX_EXTENSION_NAME_SIZE]; uint32_t specVersion; } VkExtensionProperties;
 typedef VkResult (__stdcall *PFN_vkEnumerateDeviceExtensionProperties)(VkPhysicalDevice physicalDevice, const char* pLayerName, uint32_t* pPropertyCount, VkExtensionProperties* pProperties);
@@ -3408,13 +3414,13 @@ typedef struct VkPipelineRenderingCreateInfo { VkStructureType sType; const void
     F(vkEnumerateDeviceExtensionProperties) F(vkCreateDevice) F(vkGetDeviceProcAddr) F(vkDestroyInstance)
 #define VK_DEV(F) F(vkGetDeviceQueue) F(vkCreateImage) F(vkDestroyImage) F(vkGetImageMemoryRequirements) F(vkBindImageMemory) \
     F(vkCreateImageView) F(vkDestroyImageView) F(vkCreateBuffer) F(vkDestroyBuffer) F(vkGetBufferMemoryRequirements) F(vkBindBufferMemory) \
-    F(vkAllocateMemory) F(vkFreeMemory) F(vkMapMemory) F(vkInvalidateMappedMemoryRanges) F(vkCreateSampler) F(vkCreateShaderModule) \
+    F(vkAllocateMemory) F(vkFreeMemory) F(vkMapMemory) F(vkInvalidateMappedMemoryRanges) F(vkCreateSampler) F(vkCreateShaderModule) F(vkDestroyShaderModule) \
     F(vkCreateDescriptorSetLayout) F(vkCreatePipelineLayout) F(vkCreatePipelineCache) F(vkCreateGraphicsPipelines) F(vkCreateDescriptorPool) \
     F(vkResetDescriptorPool) F(vkAllocateDescriptorSets) F(vkUpdateDescriptorSets) F(vkCreateCommandPool) F(vkResetCommandPool) \
     F(vkAllocateCommandBuffers) F(vkBeginCommandBuffer) F(vkEndCommandBuffer) F(vkCreateFence) F(vkResetFences) F(vkWaitForFences) \
     F(vkQueueSubmit) F(vkCmdPipelineBarrier2) F(vkCmdBeginRendering) F(vkCmdEndRendering) F(vkCmdBindPipeline) F(vkCmdBindDescriptorSets) \
     F(vkCreateQueryPool) F(vkCmdResetQueryPool) F(vkCmdWriteTimestamp2) F(vkGetQueryPoolResults) F(vkCmdBindVertexBuffers) F(vkCmdBindIndexBuffer) F(vkCmdSetViewport) F(vkCmdSetScissor) F(vkCmdSetCullMode) F(vkCmdSetDepthTestEnable) \
-    F(vkCmdSetDepthWriteEnable) F(vkCmdSetDepthCompareOp) F(vkCmdDraw) F(vkCreateComputePipelines) F(vkCmdDispatch) F(vkCmdDrawIndexed) F(vkCmdCopyBufferToImage) F(vkCmdCopyImageToBuffer) \
+    F(vkCmdSetDepthWriteEnable) F(vkCmdSetDepthCompareOp) F(vkCmdDraw) F(vkCreateComputePipelines) F(vkCmdDispatch) F(vkDestroyPipeline) F(vkDestroyPipelineLayout) F(vkDestroyDescriptorSetLayout) F(vkDestroyDescriptorPool) F(vkCmdDrawIndexed) F(vkCmdCopyBufferToImage) F(vkCmdCopyImageToBuffer) \
     F(vkCmdBlitImage) F(vkCmdResolveImage) F(vkCmdClearColorImage) F(vkCmdClearDepthStencilImage)
 #define F(n) static PFN_##n n;
 VK_FIRST(F) VK_INST(F) VK_DEV(F)
@@ -4089,11 +4095,11 @@ static Img *motion_look(Img *under)                       /* the motion, coloure
    times the Wii's size), a fraction of a pixel aside each time like TAA. When the 3D is done, AMD's upscaler makes the full
    picture out of it and the last ones, and the HUD is drawn on that. native_fsr3.dll holds AMD's code; what it wants
    done on the card, it asks of the four functions here. */
-typedef struct { Img m; VkImageView mip[16]; void *init; int bytes; } FTex;
+typedef struct FTex { Img m; VkImageView mip[16]; void *init; int bytes; struct FTex *next; } FTex;
 typedef struct { VkPipeline p; VkDescriptorSetLayout l; VkPipelineLayout pl; int n; Fsr3Slot s[32]; } FProg;
 static FProg fprog[16]; static int nfprog;
 static VkDescriptorPool fpool[2];
-static FTex *f_move, *f_react, *f_depth, *f_out, f_color;
+static FTex *f_all, *f_move, *f_react, *f_depth, *f_out, f_color;   /* f_all: every one f_tex made (f_drop) */
 static Img small_c, small_z; static int f_small;            /* the smaller picture and its depth (while f_small: the full one's) */
 static float fj[2];                                       /* this picture's shift, in drawn pixels */
 static void *f_tex(int fmt, int w, int h, int mips, const void *init, int bytes)
@@ -4105,6 +4111,7 @@ static void *f_tex(int fmt, int w, int h, int mips, const void *init, int bytes)
     const int use = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | (fmt == FT_R16SN ? 0 : VK_IMAGE_USAGE_STORAGE_BIT) |
                     (fmt == FT_RG16F || fmt == FT_R8 || fmt == FT_R32F ? VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT : 0);
     if (!img_make(w, h, mips, 1, vf[fmt], use, &t->m)) { free(t); return NULL; }
+    t->next = f_all; f_all = t;
     for (int i = 0; i < mips && i < 16; i++) {
         VkImageViewCreateInfo vi = {.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = t->m.i, .viewType = VK_IMAGE_VIEW_TYPE_2D, .format = vf[fmt],
             .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, (uint32_t)i, 1, 0, 1}};
@@ -4119,7 +4126,8 @@ static int f_program(const char *name, const void *code, int size, const Fsr3Slo
     FProg *p = &fprog[nfprog];
     VkDescriptorSetLayoutBinding b[34];
     memset(b, 0, sizeof b);
-    if (nfprog == 16) return -1;
+    if (nfprog == 16 || !fsr_fits(sl, n)) return -1;
+    if (size < 20 || (size & 3) || *(const uint32_t *)code != 0x07230203u) return -1;   /* (not a program for Vulkan) */
     for (int i = 0; i < n; i++) {
         b[i].binding = (uint32_t)sl[i].slot; b[i].descriptorCount = 1; b[i].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
         b[i].descriptorType = sl[i].kind == 0 ? VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE : sl[i].kind == 1 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -4131,12 +4139,14 @@ static int f_program(const char *name, const void *code, int size, const Fsr3Slo
     VkDescriptorSetLayoutCreateInfo li = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = (uint32_t)n + 2, .pBindings = b};
     VkShaderModuleCreateInfo mi = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = (size_t)size, .pCode = code};
     VkShaderModule m;
-    if (vkCreateDescriptorSetLayout(D, &li, NULL, &p->l) < 0 || vkCreateShaderModule(D, &mi, NULL, &m) < 0) return -1;
+    if (vkCreateDescriptorSetLayout(D, &li, NULL, &p->l) < 0) return -1;
     VkPipelineLayoutCreateInfo pi = {.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &p->l};
-    if (vkCreatePipelineLayout(D, &pi, NULL, &p->pl) < 0) return -1;
+    if (vkCreatePipelineLayout(D, &pi, NULL, &p->pl) < 0 || vkCreateShaderModule(D, &mi, NULL, &m) < 0) return -1;
     VkComputePipelineCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO,
         .stage = {.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_COMPUTE_BIT, .module = m, .pName = "main"}, .layout = p->pl};
-    if (vkCreateComputePipelines(D, pcache, 1, &ci, NULL, &p->p) < 0) return -1;
+    const VkResult r = vkCreateComputePipelines(D, pcache, 1, &ci, NULL, &p->p);
+    vkDestroyShaderModule(D, m, NULL);
+    if (r < 0) return -1;
     p->n = n; memcpy(p->s, sl, (size_t)n * sizeof *sl);
     return nfprog++;
 }
@@ -4198,6 +4208,25 @@ static void f_run(int program, void *const *tex, const int *mip, const void *con
     vkCmdBindDescriptorSets(C, VK_PIPELINE_BIND_POINT_COMPUTE, p->pl, 0, 1, &d, 0, NULL);
     vkCmdDispatch(C, (uint32_t)x, (uint32_t)y, 1);
 }
+static void f_drop(void)                                  /* it did not start: all of it goes again (no picture has used it yet) */
+{
+    for (FTex *t = f_all, *next; t; t = next) {
+        next = t->next;
+        for (int i = 0; i < 16; i++) if (t->mip[i]) vkDestroyImageView(D, t->mip[i], NULL);
+        img_free(&t->m); free(t->init); free(t);
+    }
+    f_all = f_move = f_react = f_depth = f_out = NULL;
+    for (int i = 0; i < 16; i++) {                        /* (one that failed half way is after the last good one) */
+        FProg *p = &fprog[i];
+        if (p->p) vkDestroyPipeline(D, p->p, NULL);
+        if (p->pl) vkDestroyPipelineLayout(D, p->pl, NULL);
+        if (p->l) vkDestroyDescriptorSetLayout(D, p->l, NULL);
+    }
+    memset(fprog, 0, sizeof fprog); nfprog = 0;
+    for (int i = 0; i < 2; i++) if (fpool[i]) { vkDestroyDescriptorPool(D, fpool[i], NULL); fpool[i] = VK_NULL_HANDLE; }
+    img_free(&small_c); img_free(&small_z); img_free(&vel); img_free(&velz);
+    gpu_fsr = 0;
+}
 static int fsr_start(char *why, size_t n)
 {
     static const Fsr3Host host = {FSR3_VERSION, f_tex, f_program, f_clear, f_run};
@@ -4207,12 +4236,15 @@ static int fsr_start(char *why, size_t n)
     const VkDescriptorPoolCreateInfo pc = {.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 32, .poolSizeCount = 4, .pPoolSizes = pz};
     const int T = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     if (!can_fsr) { snprintf(why, n, "this card's Vulkan lacks a part it needs"); return 0; }
-    for (int i = 0; i < 2; i++) if (vkCreateDescriptorPool(D, &pc, NULL, &fpool[i]) < 0) return 0;
+    for (int i = 0; i < 2; i++) if (vkCreateDescriptorPool(D, &pc, NULL, &fpool[i]) < 0) { snprintf(why, n, "a part of it could not be set up"); return 0; }
     if (!fsr_load(&host, S, why, n)) return 0;
+    const int half = fsr.sc >= 3 || getenv("TFU2_HALFMV") ? 2 : 1;   /* (the motion's pictures as motion_pass wants them, now: later there is no way back) */
     f_move = f_tex(FT_RG16F, fsr.rw, fsr.rh, 1, NULL, 0); f_react = f_tex(FT_R8, fsr.rw, fsr.rh, 1, NULL, 0); f_depth = f_tex(FT_R32F, fsr.rw, fsr.rh, 1, NULL, 0);
     f_out = f_tex(FT_RGBA8, EW * S, EH * S, 1, NULL, 0);
     if (!f_move || !f_react || !f_depth || !f_out || !img_make(fsr.rw, fsr.rh, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &small_c) ||
-        !img_make(fsr.rw, fsr.rh, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &small_z)) { snprintf(why, n, "not enough memory on the card"); return 0; }
+        !img_make(fsr.rw, fsr.rh, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &small_z) ||
+        !img_make(fsr.rw / half, fsr.rh / half, 1, 1, VK_FORMAT_R32G32_SFLOAT, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &vel) ||
+        !img_make(fsr.rw / half, fsr.rh / half, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &velz)) { snprintf(why, n, "not enough memory on the card"); return 0; }
     return 1;
 }
 static void f_swap(void) { Img t = ec; ec = small_c; small_c = t; t = ez; ez = small_z; small_z = t; f_small ^= 1; sc = f_small ? fsr.sc : (float)S; }
@@ -4337,6 +4369,7 @@ static int code_load(char *note, size_t n)                /* native_vulkan.bin: 
     return 1;
 }
 static int fsr_start(char *why, size_t n);
+static void f_drop(void);
 static int parts(char *note, size_t n, const char *name)
 {
     char why[200] = "";
@@ -4377,7 +4410,7 @@ static int parts(char *note, size_t n, const char *name)
     s_pt = samp_make(0, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0, 0);
     if (lost || !img_make(1, 1, 1, 1, BGRA, T, &none) || !img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ec) ||
         !img_make(W, H, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ez)) return 0;
-    if (gpu_upscale) { if (fsr_start(why, sizeof why)) { gpu_fsr = 1; gpu_aa = 0; } else gpu_aa = 6; }   /* (TAA: the nearest to it) */
+    if (gpu_upscale) { if (fsr_start(why, sizeof why)) { gpu_fsr = 1; gpu_aa = 0; } else { f_drop(); gpu_aa = 6; } }   /* (TAA: the nearest to it) */
     if (gpu_aa == 6) taa = 1;
     else if (gpu_aa >= 3) {                               /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
         int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
@@ -4392,7 +4425,7 @@ static int parts(char *note, size_t n, const char *name)
              img_make(W, H, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &sm_b) && img_make(160, 560, 1, 1, VK_FORMAT_R8G8_UNORM, T, &sm_area) &&
              img_make(64, 16, 1, 1, VK_FORMAT_R8_UNORM, T, &sm_search)) post = 2;
     sp_off = getenv("TFU2_NO_SPEC") != NULL;              /* (to compare: only the general programs) */
-    if (!general(0, 0x155D) || !general(1, 0x155D)) return 0;   /* (built now rather than in the first picture) */
+    if (!general(0, 0x155D) || !general(1, 0x155D)) { f_drop(); return 0; }   /* (built now rather than in the first picture; Direct3D 11 starts without any of it) */
     if (MS > 1) snprintf(note, n, "%s (Vulkan), MSAA %dx", name, MS);
     else snprintf(note, n, "%s (Vulkan)%s", name, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : taa ? ", TAA" : gpu_aa ? ", anti-aliasing not available" : "");
     if (gpu_fsr) fsr_name(note, n, S);
@@ -5270,6 +5303,7 @@ static int taa_setup(pD3DCompile comp)                    /* 0: this card or its
 }
 static char fsr_why[200];                                 /* why there is no FSR 3 although it was asked for */
 static int fsr_start(pD3DCompile comp, char *why, size_t n);
+static void f_drop(void);
 static void aa_setup(pD3DCompile comp)                    /* what the launcher's Anti-Aliasing asks for, as far as the card can */
 {
     const int W = EW * S, H = EH * S;
@@ -5285,7 +5319,7 @@ static void aa_setup(pD3DCompile comp)                    /* what the launcher's
     if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_pt))) return;
     if (gpu_upscale) {
         if (fsr_start(comp, fsr_why, sizeof fsr_why)) { gpu_aa = 0; return; }
-        gpu_fsr = 0; gpu_aa = 6;                          /* (TAA: the nearest to it) */
+        f_drop(); gpu_aa = 6;                             /* (TAA: the nearest to it) */
     }
     if (gpu_aa == 6) { if (taa_setup(comp)) { taa = 1; return; } gpu_aa = 2; }   /* (SMAA is the nearest it has) */
     if (gpu_aa >= 3) {                                    /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
@@ -5799,6 +5833,17 @@ static void motion_pass(void)
    As in recomp_vk.c, where it is explained. First what both use. */
 FsrOn fsr;
 static void f_run(int program, void *const *tex, const int *mip, const void *const *data, const int *bytes, int x, int y);
+static int fsr_torn;                                      /* fsr_fits said no */
+int fsr_fits(const Fsr3Slot *s, int n)
+{
+    int numbers = 0, ok = n >= 0 && n <= 32;
+    for (int i = 0; ok && i < n; i++) {
+        numbers += s[i].kind == 2;
+        ok = s[i].kind >= 0 && s[i].kind <= 2 && s[i].slot >= 0 && s[i].slot < 16 && memchr(s[i].name, 0, sizeof s[i].name) && numbers <= 3;   /* (3: all AMD's code has room for) */
+    }
+    if (!ok) fsr_torn = 1;
+    return ok;
+}
 int fsr_load(const Fsr3Host *h, int scale, char *why, size_t n)
 {
     static const float by[6] = {1.f, 1.3f, 1.5f, 1.7f, 2.f, 3.f};
@@ -5816,7 +5861,12 @@ int fsr_load(const Fsr3Host *h, int scale, char *why, size_t n)
     fsr.jitter = (void (*)(unsigned, float *, float *))(void *)GetProcAddress(m, "fsr3_jitter");
     fsr.sc = (float)k / 16.f; fsr.rw = EW * k / 16; fsr.rh = EH * k / 16;
     if (!open || !fsr.frame || !fsr.jitter) { snprintf(why, n, "native_fsr3.dll is damaged"); return 0; }
-    return open(h, gpu_fsr_files[gpu_vk || h->run != f_run ? 2 : 1], fsr.rw, fsr.rh, EW * scale, EH * scale, why, (int)n);
+    const int vk = h->run != f_run;
+    fsr_torn = 0;
+    if (open(h, gpu_fsr_files[vk ? 2 : 1], fsr.rw, fsr.rh, EW * scale, EH * scale, why, (int)n)) return 1;
+    if (fsr_torn || !why[0] || strstr(why, "damaged"))    /* (the launcher only looks at the file's first bytes: it wouldn't make it again) */
+        snprintf(why, n, "native_fsr3_%s.bin is damaged; delete it and start the game from the launcher", vk ? "vk" : "dx");
+    return 0;
 }
 void fsr_fill(Fsr3Frame *f, int reset)
 {
@@ -5838,10 +5888,10 @@ void fsr_name(char *note, size_t n, int scale)
     snprintf(note + k, n - k, ", FSR 3 %s (%d x %d to %d x %d)", name[gpu_quality < 0 || gpu_quality > 5 ? 0 : gpu_quality], fsr.rw, fsr.rh, EW * scale, EH * scale);
 }
 /* ... and Direct3D 11's side of it */
-typedef struct { ID3D11Texture2D *t; ID3D11ShaderResourceView *v; ID3D11UnorderedAccessView *u[16]; ID3D11RenderTargetView *r; int whole, mips; } FTex;   /* whole: written as whole numbers */
+typedef struct FTex { ID3D11Texture2D *t; ID3D11ShaderResourceView *v; ID3D11UnorderedAccessView *u[16]; ID3D11RenderTargetView *r; int whole, mips; struct FTex *next; } FTex;   /* whole: written as whole numbers */
 typedef struct { ID3D11ComputeShader *p; int n, info; Fsr3Slot s[32]; } FProg;   /* info: which slot is AMD's rw_frame_info, or -1 */
 static FProg fprog[16]; static int nfprog;
-static FTex *f_move, *f_react, *f_depth, *f_out, *f_info, f_color;
+static FTex *f_all, *f_move, *f_react, *f_depth, *f_out, *f_info, f_color;   /* f_all: every one f_tex made (f_drop) */
 static ID3D11Buffer *f_cb[2];
 static ID3D11PixelShader *ps_fin, *ps_fdn, *ps_fup;
 static Pic small_c; static ID3D11Texture2D *small_z; static ID3D11DepthStencilView *small_zd; static ID3D11ShaderResourceView *small_zv;
@@ -5860,6 +5910,7 @@ static void *f_tex(int fmt, int w, int h, int mips, const void *init, int bytes)
     d.BindFlags = D3D11_BIND_SHADER_RESOURCE | (fmt == FT_R16SN ? 0 : D3D11_BIND_UNORDERED_ACCESS) | (fmt == FT_RG16F || fmt == FT_R8 || fmt == FT_R32F ? D3D11_BIND_RENDER_TARGET : 0);
     const D3D11_SUBRESOURCE_DATA s = {init, (UINT)bytes, 0};
     if (FAILED(ID3D11Device_CreateTexture2D(D, &d, init ? &s : NULL, &t->t))) { free(t); return NULL; }
+    t->next = f_all; f_all = t;
     t->whole = fmt == FT_R32U || fmt == FT_MIPS; t->mips = mips;
     D3D11_SHADER_RESOURCE_VIEW_DESC sd;
     memset(&sd, 0, sizeof sd);
@@ -5878,7 +5929,7 @@ static int f_program(const char *name, const void *code, int size, const Fsr3Slo
 {
     (void)name;
     FProg *p = &fprog[nfprog];
-    if (nfprog == 16 || FAILED(ID3D11Device_CreateComputeShader(D, code, (SIZE_T)size, NULL, &p->p))) return -1;
+    if (nfprog == 16 || !fsr_fits(sl, n) || FAILED(ID3D11Device_CreateComputeShader(D, code, (SIZE_T)size, NULL, &p->p))) return -1;
     p->n = n; p->info = -1; memcpy(p->s, sl, (size_t)n * sizeof *sl);
     for (int i = 0; i < n; i++) if (!strcmp(sl[i].name, "rw_frame_info")) p->info = i;
     return nfprog++;
@@ -5923,6 +5974,24 @@ static void f_run(int program, void *const *tex, const int *mip, const void *con
     ID3D11DeviceContext_Dispatch(X, (UINT)x, (UINT)y, 1);
     ID3D11DeviceContext_CSSetShaderResources(X, 0, 16, nov);
     ID3D11DeviceContext_CSSetUnorderedAccessViews(X, 0, (UINT)nu, nou, NULL);
+}
+#define DROP(p) do { if (p) IUnknown_Release((IUnknown *)(p)); (p) = NULL; } while (0)
+static void f_drop(void)                                  /* it did not start: all of it goes again, taa_setup's part too */
+{
+    for (FTex *t = f_all, *next; t; t = next) {
+        next = t->next;
+        for (int i = 0; i < 16; i++) DROP(t->u[i]);
+        DROP(t->r); DROP(t->v); DROP(t->t); free(t);
+    }
+    f_all = f_move = f_react = f_depth = f_out = f_info = NULL;
+    for (int i = 0; i < nfprog; i++) DROP(fprog[i].p);
+    nfprog = 0;
+    DROP(f_cb[0]); DROP(f_cb[1]); DROP(ps_fin); DROP(ps_fdn); DROP(ps_fup);
+    DROP(small_c.v); DROP(small_c.r); DROP(small_c.t); DROP(small_zv); DROP(small_zd); DROP(small_z);
+    DROP(vs_move); DROP(vs_mov1); DROP(layout_mv); DROP(layout_m1); DROP(ps_move); DROP(ps_movt);
+    DROP(vel.v); DROP(vel.r); DROP(vel.t); DROP(velz_v); DROP(velz_d); DROP(velz);
+    ID3D11DeviceContext_Flush(X);                         /* (only then is the memory free again) */
+    gpu_fsr = 0; lost = 0;                                /* (make_buf may have said so; a card that is really gone says it again) */
 }
 static int fsr_start(pD3DCompile comp, char *why, size_t n)
 {
