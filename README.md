@@ -64,9 +64,28 @@ Press **F1** in the game to show or hide the help bar with your buttons.
 | Saber throw | LT + X | L2 + Square |
 | Force repulse | LT + B | L2 + Circle |
 | Mind trick | LT + Y | L2 + Triangle |
+| Lightsaber special | X, then B | Square, then Circle |
+| Stronger attack: launch an enemy and follow him up (then X, B or Y in the air), or a slam to the ground when already in the air | Hold X | Hold Square |
+| Lock on / off (new camera) | RB | R1 |
+| Pause menu | Start or Back | Options or Create |
+| Debug menu (when it is on in the launcher) | Start + Back | Options + Create |
 | Move / camera | Left / right stick | Left / right stick |
 
-Switch controllers use the buttons in the same places. On the keyboard, move with WASD, strike with the left mouse button and block with the right one. The console window lists every key when the game starts. **F11** switches full screen.
+Switch controllers use the buttons in the same places. While locked on, flick the right stick to pick the next enemy.
+
+On the keyboard, move with WASD, attack with the left mouse button, grip with the right one, block with Ctrl and lock on with the middle mouse button. The console window lists every key when the game starts. **F11** switches full screen.
+
+**Multiplayer duels:**
+
+| Action | Xbox | PlayStation | Keyboard |
+|---|---|---|---|
+| Jump | A | Cross | Space |
+| Attack, get up after a knockdown | X | Square | Left click |
+| Secondary attack | B | Circle | E |
+| Special (hold to charge) | Y or RT | Triangle or R2 | Q or C |
+| Block (hold) | LT | L2 | Right click or Ctrl |
+| Dash | LB or RB | L1 or R1 | Shift |
+| Taunt | D-pad up | D-pad up | 1 |
 
 **More players:** whoever presses first is player 1. Others join with **Back + Start** together on a controller, or **left click + Space** on the keyboard and mouse. With duel bots on, a new player takes a bot's place.
 
