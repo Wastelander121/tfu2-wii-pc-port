@@ -76,7 +76,7 @@ Switch controllers use the buttons in the same places. On the keyboard, move wit
 
 **The picture is black.** Get the [latest version](https://github.com/philippberk3l-ops/tfu2-wii-pc-port/releases/latest): this was fixed in 0.1.2.
 
-**It's slow.** 3D scenes are drawn by the processor, so big scenes can be slow on some PCs. The Intel graphics setting can be even slower.
+**It's slow.** If the processor draws (Settings > Graphics > Renderer > Software), big 3D scenes can be slow on some PCs. The Intel graphics setting can be even slower.
 
 **Windows warns about an unknown program.** The exe isn't signed. All of its code is in this repository, it never connects to the internet, and [SECURITY.md](SECURITY.md) shows how to check it.
 
