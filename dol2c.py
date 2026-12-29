@@ -1053,6 +1053,19 @@ PROBE_SIGN = ((0x800B0D10, 0x808DB81C), (0x800B0D1C, 0x8063ABAC), (0x800B0D30, 0
 # directly through the manager's table, past 800B0D10 / 800B0D60, so they are answered too (rt_leaf_gate):
 # (body, entry, power): Push's Nunchuk shake, and the two kinds of Lightning's.
 LEAF_HOOKS = ((0x800B0D10, 0x800B0D50, 0), (0x800B0D60, 0x800B0DA0, 1), (0x800B0D60, 0x800B0DB0, 1))
+# "Is the Remote held this way?" (method +24, right behind the player's handler in 800B0DC0): the player blocks while it is on
+# its side. LT answers it at once (rt_block_gate): the game's own answer is slow, made to look past an unsteady hand.
+BLOCK_HOOK = (0x800B0DC0, 0x800B1480)
+BLOCK_SIGN = ((0x800B1480, 0x1C040014), (0x800B1488, 0x800300F8), (0x800B10D0, 0x38A00002), (0x800B1100, 0x38A00003), (0x800B10E8, 0x818C0018))
+
+
+def hook_block(text, log=print):
+    one = "void fn_%08X(CPUContext *ctx) { body_%08X(ctx, 0x%08Xu); }" % (BLOCK_HOOK[1], BLOCK_HOOK[0], BLOCK_HOOK[1])
+    if one not in text:
+        log("Note: couldn't hook function %08X (blocking)" % BLOCK_HOOK[1])
+        return text
+    return text.replace(one, "void fn_%08X(CPUContext *ctx) { uint32_t slot = ctx->r[4], way = ctx->r[5]; body_%08X(ctx, 0x%08Xu); rt_block_gate(ctx, slot, way); }"
+                        % (BLOCK_HOOK[1], BLOCK_HOOK[0], BLOCK_HOOK[1]), 1)
 
 
 def hook_leaves(text, start, log=print):
@@ -1439,6 +1452,7 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
     tfu2 = all(word(a) == w for a, w in POWER_SIGN)                            # TFU2: Force powers on buttons
     qte = all(word(a) == w for a, w in QTE_SIGN)                                 # TFU2: quick-time prompts on buttons
     native_ok = all(word(a) == w for a, w in NATIVE_SIGN)                        # TFU2: helpers done in PC code
+    block = all(word(a) == w for a, w in BLOCK_SIGN)                             # TFU2: blocking on a button
     probe = all(word(a) == w for a, w in PROBE_SIGN)                             # TFU2: which power asks which gesture check
     if qte:
         log("Quick-time prompts on buttons: hooked (" + ", ".join(f"{a:08X}" for a in QTE_HOOKS) + ")")
@@ -1483,6 +1497,8 @@ def write_output(dol, outdir, per_file=400, log=print, extra=(), progress=None, 
                 text = hook_probe(text, start, log)
             if m is None and tfu2 and probe and start in (0x800B0D10, 0x800B0D60):
                 text = hook_leaves(text, start, log)
+            if m is None and tfu2 and block and start == BLOCK_HOOK[0]:
+                text = hook_block(text, log)
             if m is None and qte and (start in QTE_HOOKS or any("void fn_%08X(CPUContext *ctx) { body_" % a in text for a in QTE_HOOKS)):
                 text = hook_qte(text, start, log)
             parts.append(text)
@@ -1582,6 +1598,7 @@ extern uint8_t g_seen[];
 void rt_power_gate(CPUContext *ctx, uint32_t who, int power);   /* a Force power's motion check: the runtime may say yes */
 void rt_qte_pre(CPUContext *ctx);                                /* a quick-time prompt element, before its update: may be passed */
 void rt_gate_probe(CPUContext *ctx, uint32_t lr, uint32_t who, int gate);
+void rt_block_gate(CPUContext *ctx, uint32_t slot, uint32_t way);     /* "is the Remote on its side?": LT says so */
 void rt_leaf_gate(CPUContext *ctx, uint32_t lr, uint32_t slot, int power);   /* the input manager's gesture byte read directly */   /* a gesture check answered (Push's: B says yes) */
 void rt_qte_top(CPUContext *ctx);                                /* a whole quick-time prompt, before its update (every state) */
 void rt_qte_input(CPUContext *ctx);
@@ -16170,6 +16187,25 @@ void rt_leaf_gate(CPUContext *ctx, uint32_t lr, uint32_t slot, int power)
     if (forced) { if (!ctx->r[3]) { ctx->r[3] = 1; if (i < 32) lg[i].forced++; } return; }
     if (ctx->r[3]) { ctx->r[3] = 0; if (i < 32) lg[i].refused++; }
 }
+/* Blocking. The player's own update asks every time whether the Remote is on its side (800B1480: way 2, then 3), starts the
+   block as soon as it is and the character can, and ends it when it isn't. The game's answer comes from the motion sensor
+   and is slow (a report had LT down at 221.76 s and the yes at 222.38 s: 0.6 s), so with a controller in play LT is the
+   answer, down and up. The Remote is still turned (wm_pose_rest), for anything else that looks at it. */
+static volatile int pad_block = -1;                       /* 1 block, 0 don't, -1 the game's own answer */
+static volatile uint64_t pad_block_at, pad_block_down;    /* last told; LT went down (0: up) */
+static unsigned long long blk_n, blk_own_n;               /* (report) blocks asked for; those the game's own answer came to as well ... */
+static double blk_own_s, blk_own_max;                     /* ... and how long that took */
+void rt_block_gate(CPUContext *ctx, uint32_t slot, uint32_t way)
+{
+    static uint64_t seen;
+    const int b = pad_block; const uint64_t now = tb_now(), at = pad_block_at, down = pad_block_down;
+    if (slot != 0 || b < 0 || now - at > 60750000u / 3) return;   /* (told long ago: the controller is gone) */
+    if (b && ctx->r[3] && down && down != seen) {
+        const double t = (double)(now - down) / 60750000.0;
+        seen = down; blk_own_n++; blk_own_s += t; if (t > blk_own_max) blk_own_max = t;
+    }
+    ctx->r[3] = b && way == 3;                            /* (either way does; 3 is what the turned Remote gave) */
+}
 /* Every call through a method table into 800B0000-800B1FFF (the input manager's checks): by method and caller,
    how often and how often it answered 1; and the last times an answer turned from 0 to 1 (a gesture seen). */
 static struct { uint32_t addr, lr; unsigned long long n, ones; uint8_t was; } gc[96];
@@ -18383,7 +18419,15 @@ static uint16_t input_read_(void)
                                                                                  takes no aimed power; the reticle was on the enemy and nothing came) */
                     {
                         const int blk = l2 && !combo_busy;                    /* LT / L2: block = the Remote held on its side (let go while a combo runs) */
+                        static uint64_t busy_at;                              /* (a combo just over: a moment before the block comes back, or it
+                                                                                 would cut the throw off - the game's own slowness did that) */
+                        if (combo_busy || now < pw_st_until) busy_at = now;
+                        else if (l2 && !tfu2_l2) busy_at = 0;                 /* (LT pressed anew: a block is meant, at once) */
+                        const int hold = blk && !(busy_at && now - busy_at < T * 3 / 5);
                         if (blk != tfu2_block) { tfu2_block = blk; wm_pose_rest = blk ? 2 : 0; }
+                        if (hold && pad_block != 1) { pad_block_down = now; blk_n++; }
+                        if (!hold) pad_block_down = 0;
+                        pad_block_at = now; pad_block = kb_duel ? -1 : hold;
                     }
                     if (kb_duel) {                                            /* a multiplayer duel: players 2-4's layout */
                         if (st[6] > 60) cz |= 1;                              /* LT held: the Force (Z) */
@@ -18474,6 +18518,7 @@ static uint16_t input_read_(void)
                     tfu2_qte_any(x, st);
                     pad_qte = 0;
                     if (tfu2_block) { tfu2_block = 0; wm_pose_rest = 0; }
+                    pad_block = -1; pad_block_down = 0;
                     if (x & 0x1000) b |= WB_A;                                /* Cross: OK */
                     if (x & 0x2000) b |= WB_B;                                /* Circle: back */
                     if (x & 0x0100) b |= WB_MINUS;                            /* L1 / R1: - and + */
@@ -21955,6 +22000,8 @@ static void rt_stop(const char *fmt, ...)
             }
             out("\n");
         }
+        if (blk_n) out("            blocks with LT: %llu, answered at once; the game's own answer came for %llu of them, after %.2f s on average, %.2f s at most\n",
+                       blk_n, blk_own_n, blk_own_n ? blk_own_s / (double)blk_own_n : 0.0, blk_own_max);
         if (gc_n) {
             out("            input manager methods called through their table (method, caller: calls, answered 1):");
             for (int i = 0; i < gc_n; i++) out("%s%08X %08X: %llu, %llu", i % 4 ? "   " : "\n              ", gc[i].addr, gc[i].lr, gc[i].n, gc[i].ones);
