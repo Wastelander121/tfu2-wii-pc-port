@@ -1146,6 +1146,8 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x800B4590: "rt_repulse",        # the player's input, each step (r3): Force Repulse, Saber Throw and the special asked for by their buttons
              0x802FB810: "rt_duel_in",        # a multiplayer fighter's input, each step (r3): the secondary attack by its button
              0x800D3EA0: "rt_walk_in",        # a character moved for a step (r3 him, r4 his animation's own way): the ambush takes Starkiller up
+             0x800FF9C0: "rt_dbg_menu",       # the game's hotkeys, every frame (r3 the game): the developer menu is run here
+             0x80113EE0: "rt_dbg_ask",        # ... its message box (it waits for an answer in a loop of its own): left out
              0x800D2FD0: "rt_steer_in",       # Frame rate above 60: a push added to a character (r3 him, r4 it): the stick in a match's jumps
              0x8008A210: "rt_hit_in",         # an enemy reacts to a hit (r3 him, r4 the hit): X held's launcher throws him up
              0x802DDE80: "rt_aim_target",     # the aim of the player's moves (r3) is worked out from its target (+100): the locked-on enemy
@@ -1180,13 +1182,13 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
     0x8039ACD0: (("/* 8039AD48 3860007D */ r3 = (uint32_t)125;  /* li */", "/* 8039AD48 3860007D */ r3 = (uint32_t)33;  /* li (PC: was 125) */"),
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
-QTE_SIGN = ((0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
+QTE_SIGN = ((0x800FF9C0, 0x9421FFD0), (0x80113EE0, 0x9421FFE0), (0x8010A130, 0x88630111), (0x8010A010, 0x800300B8), (0x801F8F0C, 0x7CA320AE), (0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
             (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x80222240, 0x9421FFB0), (0x80223390, 0x9421FE70), (0x802233F0, 0x7CFF3B78), (0x80223440, 0x48301CAD), (0x801B7E08, 0xC0029B84), (0x801B5968, 0xC0390040), (0x801B5A48, 0xC0390048), (0x801B5A8C, 0xC039003C), (0x801B5974, 0xC0390044), (0x801B6C64, 0xC0390054), (0x801BDE0C, 0x48063BE5), (0x801BDE2C, 0x48063CD5), (0x801BDCE0, 0x8017002C), (0x801000E4, 0xD03E01B8), (0x801000E8, 0xD02DAD90), (0x8010014C, 0xD03E01AC), (0x80100158, 0xD00DB178), (0x801F27F0, 0xD01E01B0), (0x801F27C4, 0x90BE01B4), (0x80225C50, 0xC0030020), (0x80225C64, 0xC0030024), (0x80225C98, 0xEC23082A), (0x80225CB4, 0xC002A3FC), (0x80225CC4, 0xD0030020), (0x8021AAE0, 0x9421FEF0), (0x8021ABC4, 0x7C7FD214), (0x80222438, 0x809300B0), (0x8022243C, 0x483032A9), (0x805256E4, 0x9421FFF0), (0x805256E8, 0x7C032040), (0x80525720, 0x8C66FFFF), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x800B1660, 0x9421FF70), (0x800B1674, 0x83E30018), (0x800B16A0, 0xD0410030), (0x800B1C74, 0xC05F0390), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071), (0x802FB810, 0x9421FFB0), (0x802FBAF8, 0x881D0930), (0x802DDED8, 0x809E0100), (0x802DD360, 0x80034304), (0x800A7E74, 0x809C01BC),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
-QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
+QTE_MAY_SKIP = (0x80113EE0, 0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 # called again once the game's function is done (after QTE_HOOKS' own): a character drawn - its bones given back as the game
@@ -1625,7 +1627,7 @@ void rt_tag_frame(CPUContext *ctx);                             /* ... a tag's p
 void rt_look_in(CPUContext *ctx);                              /* ... a head's turn to look at someone, faded in and out */
 void rt_look_out(CPUContext *ctx);
 void rt_cin_bone_at(CPUContext *ctx); void rt_cin_bone_turn(CPUContext *ctx);   /* ... and each bone of a character in it */
-void rt_repulse(CPUContext *ctx); void rt_duel_in(CPUContext *ctx); void rt_steer_in(CPUContext *ctx); void rt_aim_target(CPUContext *ctx); void rt_aim_commit(CPUContext *ctx); void rt_aim_side(CPUContext *ctx); void rt_push_in(CPUContext *ctx); void rt_push_out(CPUContext *ctx); void rt_hit_in(CPUContext *ctx); void rt_hit_out(CPUContext *ctx); void rt_walk_in(CPUContext *ctx);   /* Force Repulse, Force Push */
+void rt_repulse(CPUContext *ctx); void rt_duel_in(CPUContext *ctx); void rt_steer_in(CPUContext *ctx); void rt_dbg_menu(CPUContext *ctx); int rt_dbg_ask(CPUContext *ctx); void rt_aim_target(CPUContext *ctx); void rt_aim_commit(CPUContext *ctx); void rt_aim_side(CPUContext *ctx); void rt_push_in(CPUContext *ctx); void rt_push_out(CPUContext *ctx); void rt_hit_in(CPUContext *ctx); void rt_hit_out(CPUContext *ctx); void rt_walk_in(CPUContext *ctx);   /* Force Repulse, Force Push */
 void rt_cape_in(CPUContext *ctx); void rt_cape_out(CPUContext *ctx);   /* ... capes and other hanging bones */
 void rt_step_in(CPUContext *ctx); void rt_step_out(CPUContext *ctx);   /* ... each picture's step, exact */
 void rt_pose_src(CPUContext *ctx);                              /* ... a character drawn: its bones smoothed between poses */
@@ -18772,6 +18774,120 @@ static void dbg_story_look(void)
                                                              in some moves; never in a match) */
     dbg_story = dbg_menus > 0 && ask && ask > mp_at && in_fight && (game_paused || now - ask < 60750000ull * 10);
 }
+/* The developer menu (Back + Start, "Debug menu: On"). Its screens are all in the game, each with its own input (its method +32: what
+   was chosen) - but nothing in the retail game calls that any more, nor closes the menu: it opened, stopped the game and stayed. So
+   that part is here, once a frame (800FF9C0: the game's hotkeys, which open it too; the main loop calls it while the menu is up).
+   The menu object (r13 -31336): +4 its 25 screens, +104 the ones open (+184: which of them is on top; the first is the pause
+   screen), +273 open. The screens ask for a PC keyboard's keys, in a table of "pressed" flags (805E5D58, by scan code) each question
+   clears: 72 / 80 / 75 / 77 the arrows, 28 Enter, 1 Esc. Here: the D-pad or left stick (held: again and again), A, B; or the
+   arrows, Enter and Esc. Start closes it. What a screen answers: 2 close; 8 back; 10 open screen +968; 5 load again (the level, or the
+   checkpoint chosen); 6 quit to the main menu. Left out: loading and saving a game (16, 18: the game saves by itself), and changing buttons (5 to 7: they wait for a real keyboard). */
+static volatile int dbg_open;                             /* it is up: the Wii's buttons say nothing (input_read) */
+static struct { unsigned opened, closed, back, kept, none; int last, screen; } dbg_n;
+static int dbg_held(void)                                 /* what is held: 1 up, 2 down, 4 left, 8 right, 16 A, 32 B, 64 Start / Back */
+{
+    int h = 0;
+    if (in_on() ? in_cur.slot >= 0 : pad_slot >= 0) {
+        const uint8_t *q = in_on() ? in_cur.pad : lock_pad;
+        const int x = q[4] | q[5] << 8, sx = (int16_t)(q[8] | q[9] << 8), sy = (int16_t)(q[10] | q[11] << 8);
+        h = (x & 15) | (x & 0x1000 ? 16 : 0) | (x & 0x2000 ? 32 : 0) | (x & 0x0030 ? 64 : 0);
+        if (!(x & 15)) {                                  /* the stick, one way at a time */
+            const int ax = sx < 0 ? -sx : sx, ay = sy < 0 ? -sy : sy;
+            if (ay > 19000 && ay >= ax) h |= sy > 0 ? 1 : 2; else if (ax > 19000) h |= sx < 0 ? 4 : 8;
+        }
+    }
+    if (in_front()) {
+        if (key_raw(0x26)) h |= 1; if (key_raw(0x28)) h |= 2; if (key_raw(0x25)) h |= 4; if (key_raw(0x27)) h |= 8;
+        if (key_raw(0x0D)) h |= 16; if (key_raw(0x1B) || key_raw(0x08)) h |= 32;
+    }
+    return h;
+}
+static uint32_t dbg_call(CPUContext *ctx, uint32_t fn, uint32_t a, uint32_t b, uint32_t c)
+{
+    const CPUContext keep = *ctx;
+    ctx->r[1] = (keep.r[1] - 128u) & ~15u;                /* room below the game's stack */
+    MEM_WRITE32(ctx->r[1], keep.r[1]);
+    ctx->r[3] = a; ctx->r[4] = b; ctx->r[5] = c; ctx->lr = 0x800FF9C0u;
+    call_indirect(ctx, fn);
+    const uint32_t r = ctx->r[3];
+    *ctx = keep;
+    return r;
+}
+static uint32_t dbg_method(CPUContext *ctx, uint32_t o, uint32_t at, uint32_t b)
+{
+    const uint32_t vt = qte_addr_ok(o) ? MEM_READ32(o) : 0;
+    return qte_addr_ok(vt) ? dbg_call(ctx, MEM_READ32(vt + at), o, b, 0) : 0;
+}
+#define DBG_KEYS 0x805E5D58u
+static void dbg_keys(int now)
+{
+    static const uint16_t code[6] = {72, 80, 75, 77, 28, 1};
+    for (int i = 0; i < 6; i++) MEM_WRITE8(DBG_KEYS + code[i], now >> i & 1);
+    MEM_WRITE8(DBG_KEYS + 524u, 0);
+}
+static void dbg_close(CPUContext *ctx, uint32_t m)
+{
+    for (int d = (int)MEM_READ32(m + 184u); d >= 0; d--) if (d < 20) dbg_method(ctx, MEM_READ32(m + 104u + 4u * (uint32_t)d), 24, 0);   /* each screen left */
+    MEM_WRITE32(m + 184u, 0);
+    MEM_WRITE8(m + 273u, 0);
+    dbg_keys(0);                                          /* (an Esc left there would open it again) */
+    const uint32_t snd = MEM_READ32(0x8070AEE0u - 17936u), g = MEM_READ32(0x8070AEE0u - 18404u);
+    if (snd) dbg_method(ctx, snd, 72, 0);                 /* (opening it: the same with 1) */
+    dbg_method(ctx, g, 152, 0);                           /* the game runs again (opening it: method 156) */
+    dbg_open = 0; dbg_n.closed++;
+}
+void rt_dbg_menu(CPUContext *ctx)
+{
+    static int in, was, act; static uint64_t since, again;
+    if (in) return;
+    const uint32_t m = MEM_READ32(0x8070AEE0u - 31336u);
+    const int open = qte_addr_ok(m) && ram_ok(m, 0x120) && MEM_READ8(m + 273u) != 0, h = dbg_held();
+    const uint64_t now = tb_now(), T = 60750000u;
+    int press = h & ~was;
+    if ((h & 15) != (was & 15)) { since = now; again = now + T * 2 / 5; }
+    else if ((h & 15) && now >= again) { press |= h & 15; again = now + T / 12; }   /* held: again */
+    was = h;
+    if (!open) { dbg_open = 0; act = 0; return; }
+    if (!dbg_open) { dbg_open = 1; dbg_n.opened++; act = 0; press = 0; }
+    if (MEM_READ32(MEM_READ32(0x8070AEE0u - 18404u) + 26996u)) { dbg_keys(0); return; }   /* (nothing is drawn just now: a screen is laid out as it is
+                                                             drawn, and its lists can't be moved in before that) */
+    in = 1;
+    if (act) {                                            /* chosen: once the button is up (it would be a jump or a Push after it) */
+        dbg_keys(0);
+        if (!(h & 112)) {
+            const int a = act;
+            act = 0;
+            dbg_close(ctx, m);
+            const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u) + 0x10000u;
+            if (a == 5) { MEM_WRITE8(0x8070AEE0u - 21804u, 1); MEM_WRITE8(g - 20730u, 1); }   /* (as 800FB360, the pause menu's own restart) */
+            if (a == 6) { MEM_WRITE8(g - 20732u, 1); MEM_WRITE8(0x80600000u + 14072u, 0); MEM_WRITE32(0x8070AEE0u - 21704u, 0xFFFFFFFFu); }   /* (800FB330) */
+        }
+        in = 0;
+        return;
+    }
+    const uint32_t d = MEM_READ32(m + 184u), top = d < 20 ? MEM_READ32(m + 104u + 4u * d) : 0;
+    if (press & 64) act = 2;
+    else if ((press & 16) && !d && qte_addr_ok(top) && dbg_call(ctx, 0x80119590u, top + 1684u, 0, 0) == top + 3488u) act = 6;   /* the pause screen's
+                                                             "Quit" (it asks first, in a box with a loop of its own): as the retail pause menu does it */
+    else if (qte_addr_ok(top)) {
+        dbg_keys(press & 63);
+        const int r = (int)dbg_method(ctx, top, 32, 0);
+        if (r) dbg_n.last = r;
+        if (r == 2 || r == 5 || r == 6) act = r;
+        else if (r == 8) {
+            if (!d) act = 2;
+            else { dbg_method(ctx, top, 24, 0); MEM_WRITE32(m + 184u, d - 1u); dbg_n.back++; }
+        } else if (r == 10) {
+            const uint32_t k = MEM_READ32(top + 968u), to = k < 25 ? MEM_READ32(m + 4u + 4u * k) : 0;
+            dbg_n.screen = (int)k;
+            if (!qte_addr_ok(to) || k == 16 || k == 18 || (k >= 5 && k <= 7) || d >= 18) dbg_n.kept++;
+            else { MEM_WRITE32(m + 184u, d + 1u); dbg_call(ctx, 0x8010A010u, m, k, 0); }
+        } else if (r) dbg_n.none++;
+    } else act = 2;
+    in = 0;
+}
+/* its message boxes run a loop of their own until they are answered: left out (they only say that something is done) */
+int rt_dbg_ask(CPUContext *ctx) { ctx->r[3] = 0; return 1; }
 static uint16_t input_read(void)
 {
     pause_look();
@@ -18781,7 +18897,7 @@ static uint16_t input_read(void)
                (ply_dev[0] < 0 || ply_dev[0] == 5);
     const uint16_t b = input_read_();
     kb_duel = 0; kb_story = 0;
-    return b;
+    return dbg_open ? 0 : b;                              /* (the developer menu: rt_dbg_menu has the buttons) */
 }
 /* Start (a controller) and Esc: while playing they open the pause menu (the Wii's 2, for a moment; + would turn the camera), and
    in it they go back out (B). What a press means is settled as it starts, so the one that opened the menu doesn't close it again
@@ -22948,6 +23064,7 @@ static void rt_stop(const char *fmt, ...)
         out("            left stick: now at %.3f of the Wii's step; turning %.4f (the game's own %.4f), cursors %.3f to %.3f (own %.1f to %.1f), growing %.5f (own %.3f)\n",
             stick_s, stick_put[0], stick_own[0], stick_put[3], stick_put[2], stick_own[3], stick_own[2], stick_put[1], stick_own[1]);
         out("            jumps and glides steered in a match: %llu steps made up for, last by %.2f\n", steer_n, steer_k);
+        if (dbg_n.opened) out("            developer menu: opened %u, closed %u, back %u; screens left out %u (last asked for %d), last answer %d, unknown ones %u\n", dbg_n.opened, dbg_n.closed, dbg_n.back, dbg_n.kept, dbg_n.screen, dbg_n.last, dbg_n.none);
         if (slam.n) out("            slams to the ground: %llu, %llu landed, after %.2f s on average, down %.1f at most\n", slam.n, slam.down, slam.down ? slam.sum / (double)slam.down : 0.0, slam.drop);
         if (landx.n) out("            X on landing: %llu cut the landing short, %llu of them attacks, after %.3f s on average, %.3f s at most\n", landx.n, landx.done, landx.done ? landx.sum / (double)landx.done : 0.0, landx.worst);
         if (hold_lunge) {
