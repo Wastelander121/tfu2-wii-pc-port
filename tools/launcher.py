@@ -28,6 +28,8 @@ import time
 import zipfile, lzma
 import argparse, bisect, collections, marshal, re, struct, types, base64, zlib   # (for the translator, which is loaded from its file)
 
+from zig_run import zig_run
+
 try:
     import make_glslang                      # (TFU2: the compiler for the Vulkan shaders)
 except ImportError:
@@ -297,16 +299,6 @@ def bar(done, total, what, t0):
     sys.stdout.flush()
 
 
-def run_zig(args, **kw):
-    """Runs Zig. Now and then Windows doesn't let it write a file in its cache, and the next try works: up to 3 tries then."""
-    for wait in (1, 3, 0):
-        p = subprocess.run(args, capture_output=True, text=True, creationflags=BELOW_NORMAL, **kw)
-        err = p.stderr or p.stdout or ""
-        if not p.returncode or not wait or not ("cache" in err or "sub-compilation" in err):
-            return p
-        time.sleep(wait)
-
-
 def build(clean=False):
     """Translate (if anything changed), compile what changed, link. True: the game exe is up to date."""
     t0 = time.time()
@@ -352,7 +344,7 @@ def build(clean=False):
 
         def compile_one(job):
             c, h, o = job
-            p = run_zig([zig, "cc", *CFLAGS, "-c", c, "-o", o + ".tmp"], cwd=RECOMP)
+            p = zig_run([zig, "cc", *CFLAGS, "-c", c, "-o", o + ".tmp"], cwd=RECOMP, capture_output=True, creationflags=BELOW_NORMAL)
             if p.returncode:
                 return c, (p.stderr or p.stdout)[-3000:]
             os.replace(o + ".tmp", o)
@@ -388,7 +380,7 @@ def build(clean=False):
     except OSError:
         pass
     objfiles = sorted(os.path.join(BUILD, c[:-2] + ".o") for c in sources)
-    p = run_zig([zig, "cc", *LINKFLAGS, *objfiles, "-o", new])
+    p = zig_run([zig, "cc", *LINKFLAGS, *objfiles, "-o", new], capture_output=True, creationflags=BELOW_NORMAL)
     if p.returncode:
         say("Linking failed:\n" + (p.stderr or p.stdout)[-3000:] + "\nYour last working exe is unchanged.")
         return False
@@ -612,8 +604,8 @@ def open_window():
     if not os.path.isfile(exe) or os.path.getmtime(exe) < os.path.getmtime(src):
         say("Building the launcher window...")
         flags = ["-DGAME_TFU2"] if PREFIX == "TFU2PC" else []
-        p = subprocess.run([find_zig(), "cc", "-target", "x86_64-windows-gnu", "-O2", "-municode", "-Wl,--subsystem,windows", *flags, src,
-                            "-lgdi32", "-luser32", "-lshell32", "-ladvapi32", "-lole32", "-o", exe], capture_output=True, text=True)
+        p = zig_run([find_zig(), "cc", "-target", "x86_64-windows-gnu", "-O2", "-municode", "-Wl,--subsystem,windows", *flags, src,
+                            "-lgdi32", "-luser32", "-lshell32", "-ladvapi32", "-lole32", "-o", exe], capture_output=True)
         if p.returncode:
             say("The launcher window didn't build (playing straight away):\n" + (p.stderr or p.stdout)[-2000:])
             return False

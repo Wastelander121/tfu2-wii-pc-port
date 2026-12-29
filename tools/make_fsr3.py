@@ -27,6 +27,8 @@ import tempfile
 import zipfile
 import zlib
 
+from zig_run import zig_run
+
 VERSION = "1.1.4"
 HERE = os.path.dirname(os.path.abspath(__file__))
 ARCHIVE, BRIDGE = "fsr3-%s-source.tar.xz" % VERSION, "fsr3.cpp"
@@ -69,7 +71,7 @@ class BuildError(RuntimeError):
 
 
 def run(cmd, cwd, **how):
-    p = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **how)
+    p = zig_run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, **how)
     if p.returncode:
         raise BuildError(" ".join(cmd[-3:]) + ":\n" + p.stdout[-3000:])
 

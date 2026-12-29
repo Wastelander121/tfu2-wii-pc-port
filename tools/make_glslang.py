@@ -25,6 +25,8 @@ import tarfile
 import tempfile
 import traceback
 
+from zig_run import zig_run
+
 VERSION = "16.0.0"
 SOURCE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "glslang-%s-source.tar.xz" % VERSION)
 SHA256 = "9798828f46b1ab54931a66d13208bece70302dabbbb2390a12655a033376b764"
@@ -50,7 +52,7 @@ def zig():
 
 
 def run(cmd, cwd, **how):
-    p = subprocess.run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", **how)
+    p = zig_run(cmd, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, **how)
     if p.returncode:
         raise RuntimeError(" ".join(cmd[-3:]) + ":\n" + (p.stderr or p.stdout)[-3000:])
 

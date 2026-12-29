@@ -153,6 +153,7 @@ What's in `tools/`:
 - `menu.c`: the launcher window for both Wii ports (`-DGAME_TFU2` for this one).
 - `make_release.py`: builds the window and adds the packed `launcher.py`, so a release is one exe.
 - `hdpack.py`: makes an HD texture pack. The Lightsaber Duels port uses it too.
+- `zig_run.py`: runs Zig for the builds, and tries a step again if Zig couldn't write a file in its cache.
 - `make_glslang.py`: builds the compiler for the Vulkan renderer's shaders from its own source (`glslang-16.0.0-source.tar.xz`).
 - `make_fsr3.py`: builds the FSR3 upscaler and its shaders from AMD's source (`fsr3-1.1.4-source.tar.xz`). `fsr3.cpp` connects it to the game.
 - `vk_shaders.py`: makes those shaders by hand, if you ever need to.

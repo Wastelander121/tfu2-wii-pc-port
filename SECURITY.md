@@ -27,7 +27,7 @@ Everything in the releases is built from the code in this repository, and you ca
   your disk. Textures are saved only if you switch
   that on yourself, to make an HD pack.
 - No network: nothing connects to the internet, nothing is downloaded, no data is sent anywhere. (You can check:
-  there's no socket, HTTP or download call in `dol2c.py`, `tools/launcher.py`, `tools/menu.c`, `tools/make_glslang.py`, `tools/make_fsr3.py`, `tools/fsr3.cpp` or `tools/make_release.py`.) The window's
+  there's no socket, HTTP or download call in `dol2c.py`, `tools/launcher.py`, `tools/zig_run.py`, `tools/menu.c`, `tools/make_glslang.py`, `tools/make_fsr3.py`, `tools/fsr3.cpp` or `tools/make_release.py`.) The window's
   Releases button only hands the project's GitHub address to your own browser.
 - No changes to Windows: no registry writes (the launcher window only reads the processor's name), no services, no start-up entries, no administrator rights needed.
 - The game files themselves are never changed.
