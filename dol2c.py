@@ -2596,7 +2596,8 @@ def smaa_c():
 
 GPU_API = r"""/* ---- drawing with the graphics card: the few calls between the runtime and recomp_gpu.c ---- */
 typedef struct {                                          /* what one draw needs to know; goes to the card as it is */
-    float vp0[4], vp1[4];                                 /* width, height, x, y of the view; depth range */
+    float vp0[4], vp1[4];                                 /* half the width and height, middle of the view; depth range, and this picture's
+                                                             shift where the draw was left without it (small views; for the motion pass) */
     int32_t m0[4], m1[4];                                 /* stages, alpha test; references, fixed alpha */
     int32_t reg[4][4];                                    /* the colour registers at the start */
     float ts[8][4];                                       /* per texture: part of the picture that is used */
@@ -2702,7 +2703,7 @@ VK_MADE = 5                                               # (one more whenever v
 MOVE_HLSL = """float2 moved(float4 a, float3 b) { if (a.z < 0.999 || a.w <= 1e-5 || b.z <= 1e-5) return float2(10000, 10000);
  return clamp(b.xy / b.z - a.xy / a.w, -9000, 9000); }
 struct WI { float4 p:P; float4 q:Q; }; struct WO { float4 p:SV_Position; float4 m0:M0; float3 m1:M1; float3 cd:SV_ClipDistance0; };
-WO vm(WI v) { WO o; float w = v.p.w; float sx = v.p.x * vp0.x + vp0.z * w, sy = v.p.y * vp0.y + vp0.w * w; o.m0 = v.q; o.m1 = float3(sx, sy, w);
+WO vm(WI v) { WO o; float w = v.p.w; float sx = v.p.x * vp0.x + vp0.z * w, sy = v.p.y * vp0.y + vp0.w * w; o.m0 = v.q; o.m1 = float3(sx + vp1.z * w, sy + vp1.w * w, w);
 @@PLACE@@ return o; }
 float2 pm(WO i) : SV_Target { return moved(i.m0, i.m1); }
 """
@@ -2823,7 +2824,7 @@ def vk_programs():
     move = swap(draw, ("float3 t6:T6; float3 t7:T7; };\nstruct VO", "float3 t6:T6; float3 t7:T7; float4 q:Q; };\nstruct VO"),
                 ("float3 t7:T7; float3 cd:SV_ClipDistance0; };", "float3 t7:T7; float4 m0:M0; float3 m1:M1; float3 cd:SV_ClipDistance0; };"),
                 ("VO vs(VI v) { VO o;", "VO vs(VI v) { VO o; o.m0 = v.q; "),
-                (" o.c0 = v.c0; o.c1 = v.c1;\n", " o.c0 = v.c0; o.c1 = v.c1; o.m1 = float3(sx, sy, w);\n"),
+                (" o.c0 = v.c0; o.c1 = v.c1;\n", " o.c0 = v.c0; o.c1 = v.c1; o.m1 = float3(sx + vp1.z * w, sy + vp1.w * w, w);\n"),
                 ("struct PO { float4 c:SV_Target0; float4 a:SV_Target1; };", MOVE_HLSL.replace("@@PLACE@@", draw[a:b].rstrip())),
                 ("PO ps(VO i) {", "float2 ps(VO i) : SV_Target {"),
                 (" PO o2; o2.c = float4(e.rgb, m1.z >= 0 ? m1.z : e.a) / 255.0; o2.a = (e.a / 255.0).xxxx; return o2; }", " return moved(i.m0, i.m1); }"))
@@ -4598,8 +4599,9 @@ void vkr_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
     if (!p) return;
     if (p != last.p) { vkCmdBindPipeline(C, VK_PIPELINE_BIND_POINT_GRAPHICS, p); last.p = p; }
     static GpuDraw off_d;
-    if (moving && (taa || gpu_fsr) && !scene_done && (d->ind[3] & 4) && (d->vp0[0] >= 250 || d->vp0[0] <= -250)) {   /* 3D of the whole view: a fraction of a pixel aside */
-        off_d = *d; off_d.vp0[2] += jit[0]; off_d.vp0[3] += jit[1]; d = &off_d;
+    if (moving && (taa || gpu_fsr) && !scene_done && (d->ind[3] & 4)) {   /* 3D of the whole view: a fraction of a pixel aside */
+        const int k = d->vp0[0] >= 250 || d->vp0[0] <= -250 ? 0 : 1;   /* (small views stay where they are; the motion takes the shift off everywhere, so it is added there: vp1) */
+        off_d = *d; (k ? off_d.vp1 : off_d.vp0)[2] += jit[0]; (k ? off_d.vp1 : off_d.vp0)[3] += jit[1]; d = &off_d;
     }
     VkImageView v[8]; VkSampler s[8];
     for (int i = 0; i < 8; i++) { const Img *m = tex[i].view; v[i] = m ? m->v : VK_NULL_HANDLE; s[i] = m ? sampler_of(&tex[i]) : VK_NULL_HANDLE; }
@@ -6134,9 +6136,10 @@ void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const 
         if (!want) want = ps_one && d->m0[0] == 1 && !d->ind[0] ? ps_one : ps_draw;
         if (want != now || quad_was) { ID3D11DeviceContext_PSSetShader(X, want, NULL, 0); now = want; quad_was = 0; }
     }
-    if (moving && !scene_done && (d->ind[3] & 4) && (d->vp0[0] >= 250 || d->vp0[0] <= -250)) {   /* (TAA) 3D of the whole view: a fraction of a pixel aside */
+    if (moving && !scene_done && (d->ind[3] & 4)) {   /* (TAA) 3D of the whole view: a fraction of a pixel aside */
         static GpuDraw off_d;
-        off_d = *d; off_d.vp0[2] += jit[0]; off_d.vp0[3] += jit[1]; d = &off_d;
+        const int k = d->vp0[0] >= 250 || d->vp0[0] <= -250 ? 0 : 1;   /* (small views: see vkr_state) */
+        off_d = *d; (k ? off_d.vp1 : off_d.vp0)[2] += jit[0]; (k ? off_d.vp1 : off_d.vp0)[3] += jit[1]; d = &off_d;
     }
     fill(cb_draw, d, sizeof *d);
     ID3D11ShaderResourceView *v[8];
