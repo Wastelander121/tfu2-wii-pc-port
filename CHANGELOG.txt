@@ -15,6 +15,10 @@ Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0)
 **FSR 3 fixes**
 - It reads the smaller copies of the picture that it makes to notice changes in the light.
 - With the lowest qualities, a very small copied picture can't stop the graphics card's drawing any more.
+- 3D drawn in a small part of the picture gets the right motion, for TAA too.
+- If FSR 3 can't start (not enough memory on the card, a damaged file), TAA takes its place and the report says why.
+- The launcher asks the graphics card about Vulkan each time before it makes FSR 3 ready, and doesn't repeat a failed build at
+  every start: it tries again after a day, or when a graphics setting or the game's version changes.
 
 ## 0.1.5
 
