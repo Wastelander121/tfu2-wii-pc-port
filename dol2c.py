@@ -1146,6 +1146,7 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x800B4590: "rt_repulse",        # the player's input, each step (r3): Force Repulse, Saber Throw and the special asked for by their buttons
              0x802FB810: "rt_duel_in",        # a multiplayer fighter's input, each step (r3): the secondary attack by its button
              0x800D3EA0: "rt_walk_in",        # a character moved for a step (r3 him, r4 his animation's own way): the ambush takes Starkiller up
+             0x800D2FD0: "rt_steer_in",       # Frame rate above 60: a push added to a character (r3 him, r4 it): the stick in a match's jumps
              0x8008A210: "rt_hit_in",         # an enemy reacts to a hit (r3 him, r4 the hit): X held's launcher throws him up
              0x802DDE80: "rt_aim_target",     # the aim of the player's moves (r3) is worked out from its target (+100): the locked-on enemy
              0x802DE6F0: "rt_aim_commit",     # a move takes the aim it goes by (r3 the aim, r4 1 the pointer's): Force Push never backwards
@@ -1179,7 +1180,7 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
     0x8039ACD0: (("/* 8039AD48 3860007D */ r3 = (uint32_t)125;  /* li */", "/* 8039AD48 3860007D */ r3 = (uint32_t)33;  /* li (PC: was 125) */"),
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
-QTE_SIGN = ((0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
+QTE_SIGN = ((0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
             (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x80222240, 0x9421FFB0), (0x80223390, 0x9421FE70), (0x802233F0, 0x7CFF3B78), (0x80223440, 0x48301CAD), (0x801B7E08, 0xC0029B84), (0x801B5968, 0xC0390040), (0x801B5A48, 0xC0390048), (0x801B5A8C, 0xC039003C), (0x801B5974, 0xC0390044), (0x801B6C64, 0xC0390054), (0x801BDE0C, 0x48063BE5), (0x801BDE2C, 0x48063CD5), (0x801BDCE0, 0x8017002C), (0x801000E4, 0xD03E01B8), (0x801000E8, 0xD02DAD90), (0x8010014C, 0xD03E01AC), (0x80100158, 0xD00DB178), (0x801F27F0, 0xD01E01B0), (0x801F27C4, 0x90BE01B4), (0x80225C50, 0xC0030020), (0x80225C64, 0xC0030024), (0x80225C98, 0xEC23082A), (0x80225CB4, 0xC002A3FC), (0x80225CC4, 0xD0030020), (0x8021AAE0, 0x9421FEF0), (0x8021ABC4, 0x7C7FD214), (0x80222438, 0x809300B0), (0x8022243C, 0x483032A9), (0x805256E4, 0x9421FFF0), (0x805256E8, 0x7C032040), (0x80525720, 0x8C66FFFF), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x800B1660, 0x9421FF70), (0x800B1674, 0x83E30018), (0x800B16A0, 0xD0410030), (0x800B1C74, 0xC05F0390), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
@@ -1624,7 +1625,7 @@ void rt_tag_frame(CPUContext *ctx);                             /* ... a tag's p
 void rt_look_in(CPUContext *ctx);                              /* ... a head's turn to look at someone, faded in and out */
 void rt_look_out(CPUContext *ctx);
 void rt_cin_bone_at(CPUContext *ctx); void rt_cin_bone_turn(CPUContext *ctx);   /* ... and each bone of a character in it */
-void rt_repulse(CPUContext *ctx); void rt_duel_in(CPUContext *ctx); void rt_aim_target(CPUContext *ctx); void rt_aim_commit(CPUContext *ctx); void rt_aim_side(CPUContext *ctx); void rt_push_in(CPUContext *ctx); void rt_push_out(CPUContext *ctx); void rt_hit_in(CPUContext *ctx); void rt_hit_out(CPUContext *ctx); void rt_walk_in(CPUContext *ctx);   /* Force Repulse, Force Push */
+void rt_repulse(CPUContext *ctx); void rt_duel_in(CPUContext *ctx); void rt_steer_in(CPUContext *ctx); void rt_aim_target(CPUContext *ctx); void rt_aim_commit(CPUContext *ctx); void rt_aim_side(CPUContext *ctx); void rt_push_in(CPUContext *ctx); void rt_push_out(CPUContext *ctx); void rt_hit_in(CPUContext *ctx); void rt_hit_out(CPUContext *ctx); void rt_walk_in(CPUContext *ctx);   /* Force Repulse, Force Push */
 void rt_cape_in(CPUContext *ctx); void rt_cape_out(CPUContext *ctx);   /* ... capes and other hanging bones */
 void rt_step_in(CPUContext *ctx); void rt_step_out(CPUContext *ctx);   /* ... each picture's step, exact */
 void rt_pose_src(CPUContext *ctx);                              /* ... a character drawn: its bones smoothed between poses */
@@ -17852,9 +17853,54 @@ static void script_pace(void)
         MEM_WRITE16(a, (uint16_t)(w >> 16)); MEM_WRITE16(a + 2u, (uint16_t)w);
     }
 }
+/* Frame rate above 30: the left stick where the game moves something by it a fixed amount a picture, whatever its length:
+   - the players' cursors on the multiplayer select screen (802E7280) and on another four-player screen (80324EE0): the stick x a
+     speed of 10 to 30 pixels a picture (r13 -28016, -28012), growing by 0.25 (-28008) with each picture it is held far over;
+   - Starkiller turned by the stick in one of the game's camera modes (800B1AF0, mode 6 and half a second after): the stick x 0.5 x
+     0.2 radians a picture (-32076, only this). (Everywhere else he turns by time: 15 radians a second, 720 degrees at most.)
+   So at 240 pictures a second the cursors went 8 times as fast, and he turned as fast as he can at a touch. These numbers are made
+   for each picture's length here, the Wii's 30 a second being the measure. Nothing else in the game reads them but the screens' own
+   start of a cursor's speed (the lowest). The game reads some from its own settings file when it starts ("Aim_PlayerRotation"), so
+   each is taken as found, and again whenever it isn't what was put there last. The speed kept from picture to picture is in the same measure, so the growth goes by the
+   square; the cursors take an even length (a picture a little shorter would cut the speed kept). */
+static float stick_s = 1.f, stick_own[4], stick_put[4];
+static void stick_pace(void)
+{
+    static const struct { uint32_t at; int pow, even; } v[4] = {
+        {0x8070AEE0u - 32076u, 1, 0}, {0x8070AEE0u - 28008u, 2, 1}, {0x8070AEE0u - 28012u, 1, 1}, {0x8070AEE0u - 28016u, 1, 1}};
+    static float even = 1.f;
+    const float st = cam_f(0x80705C70u) * 30.f;           /* the picture's length in theirs; a slow one: as it was */
+    const float s = !fps_above_30() || !isfinite(st) || st >= 1.f ? 1.f : st < .05f ? .05f : st;
+    even += (s - even) * .05f;
+    if (s == 1.f && even > .98f) even = 1.f;
+    stick_s = even;
+    for (int i = 0; i < 4; i++) {
+        const float now = cam_f(v[i].at), k = v[i].even ? even : s;
+        if (!isfinite(now) || now <= 0.f || now > 1000.f) continue;   /* (not set yet) */
+        if (now != stick_put[i]) stick_own[i] = now;      /* the game's own */
+        stick_put[i] = stick_own[i] * (v[i].pow == 2 ? k * k : k);
+        cam_w(v[i].at, stick_put[i]);
+    }
+}
+/* 800D2FD0: a push (r4) added to what a character (r3) is pushed by. In a match the stick steers a jump (80310EC0) and the glide
+   (802FC770) this way, on every step; the character's speed is set anew on each (800D3EA0) and the push counts for one step of the
+   physics only: speed = push x that step's length. That is 1/60 s at most, on the Wii always - above 60 pictures a second it is
+   less, so he steered at a quarter of the strength at 240 (and glided and rose so). Made up for here, for these two only. */
+static unsigned long long steer_n; static float steer_k = 1.f;
+void rt_steer_in(CPUContext *ctx)
+{
+    const uint32_t from = ctx->lr, v = ctx->r[4], L = MEM_READ32(0x8070AEE0u - 18404u);
+    if ((from != 0x80311224u && from != 0x802FC8E8u) || !fps_above_30() || !ram_ok(v, 12) || !ram_ok(L + 428u, 4)) return;
+    const float st = cam_f(0x80705C70u), ga = cam_f(L + 428u);   /* the picture's length, and in the game's time (slow motion) */
+    if (!(st > 1e-4f && st < 1.f / 30.f) || !(ga > 1e-6f)) return;
+    const float wii = ga / st / 30.f, h = ga < 1.f / 60.f ? ga : 1.f / 60.f, k = (wii < 1.f / 60.f ? wii : 1.f / 60.f) / h;
+    if (!(k > 1.f)) return;
+    steer_n++; steer_k = k > 20.f ? 20.f : k;
+    for (uint32_t i = 0; i < 12; i += 4) cam_w(v + i, cam_f(v + i) * steer_k);
+}
 static void step_exact(void *c);
 void rt_step_in(CPUContext *ctx) { step_lv = ctx->r[3]; }
-void rt_step_out(CPUContext *ctx) { step_exact(ctx); script_pace(); }
+void rt_step_out(CPUContext *ctx) { step_exact(ctx); script_pace(); stick_pace(); }
 static void step_exact(void *c)
 {
     CPUContext *ctx = c;
@@ -22884,6 +22930,9 @@ static void rt_stop(const char *fmt, ...)
                 mva[i].asked, mva[i].taken, mva[i].taken ? mva[i].wait / (double)mva[i].taken : 0.0, mva[i].worst, mva[i].missed);
         if (atk_taken || atk_stray) out("            X presses that became an attack %llu, that didn't %llu; specials that couldn't be, Force Push instead %llu\n", atk_taken, atk_stray, pw_fbs);
         if (hold_n) out("            X held: %llu; ambushes %llu, dives %llu, no stronger one from there %llu, let go or something else first %llu, refused by the game %llu\n", hold_n, hold_lunge, hold_dive, hold_not, hold_off, hold_no);
+        out("            left stick: now at %.3f of the Wii's step; turning %.4f (the game's own %.4f), cursors %.3f to %.3f (own %.1f to %.1f), growing %.5f (own %.3f)\n",
+            stick_s, stick_put[0], stick_own[0], stick_put[3], stick_put[2], stick_own[3], stick_own[2], stick_put[1], stick_own[1]);
+        out("            jumps and glides steered in a match: %llu steps made up for, last by %.2f\n", steer_n, steer_k);
         if (slam.n) out("            slams to the ground: %llu, %llu landed, after %.2f s on average, down %.1f at most\n", slam.n, slam.down, slam.down ? slam.sum / (double)slam.down : 0.0, slam.drop);
         if (landx.n) out("            X on landing: %llu cut the landing short, %llu of them attacks, after %.3f s on average, %.3f s at most\n", landx.n, landx.done, landx.done ? landx.sum / (double)landx.done : 0.0, landx.worst);
         if (hold_lunge) {
