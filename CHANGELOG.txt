@@ -20,6 +20,10 @@ Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0)
 - The launcher asks the graphics card about Vulkan each time before it makes FSR 3 ready, and doesn't repeat a failed build at
   every start: it tries again after a day, or when a graphics setting or the game's version changes.
 
+**Other fixes**
+- The game no longer stays open now and then after you close it (about 1 close in 30, with either renderer).
+- If the compiler can't write a file in its cache while building, the launcher tries again by itself.
+
 ## 0.1.5
 
 Mostly by Wastelander121 (pull requests 7 and 8).

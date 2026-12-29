@@ -297,6 +297,16 @@ def bar(done, total, what, t0):
     sys.stdout.flush()
 
 
+def run_zig(args, **kw):
+    """Runs Zig. Now and then Windows doesn't let it write a file in its cache, and the next try works: up to 3 tries then."""
+    for wait in (1, 3, 0):
+        p = subprocess.run(args, capture_output=True, text=True, creationflags=BELOW_NORMAL, **kw)
+        err = p.stderr or p.stdout or ""
+        if not p.returncode or not wait or not ("cache" in err or "sub-compilation" in err):
+            return p
+        time.sleep(wait)
+
+
 def build(clean=False):
     """Translate (if anything changed), compile what changed, link. True: the game exe is up to date."""
     t0 = time.time()
@@ -342,8 +352,7 @@ def build(clean=False):
 
         def compile_one(job):
             c, h, o = job
-            p = subprocess.run([zig, "cc", *CFLAGS, "-c", c, "-o", o + ".tmp"], cwd=RECOMP, capture_output=True, text=True,
-                               creationflags=BELOW_NORMAL)
+            p = run_zig([zig, "cc", *CFLAGS, "-c", c, "-o", o + ".tmp"], cwd=RECOMP)
             if p.returncode:
                 return c, (p.stderr or p.stdout)[-3000:]
             os.replace(o + ".tmp", o)
@@ -379,7 +388,7 @@ def build(clean=False):
     except OSError:
         pass
     objfiles = sorted(os.path.join(BUILD, c[:-2] + ".o") for c in sources)
-    p = subprocess.run([zig, "cc", *LINKFLAGS, *objfiles, "-o", new], capture_output=True, text=True, creationflags=BELOW_NORMAL)
+    p = run_zig([zig, "cc", *LINKFLAGS, *objfiles, "-o", new])
     if p.returncode:
         say("Linking failed:\n" + (p.stderr or p.stdout)[-3000:] + "\nYour last working exe is unchanged.")
         return False

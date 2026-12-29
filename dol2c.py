@@ -21114,6 +21114,15 @@ static const char *spd_name(uint32_t f, char *o, size_t n)   /* a game function,
     return o;
 }
 static uint64_t frz_stack_hi;                             /* the game thread's stack top */
+/* Windows ends every other thread first when the game ends. If that happened while the speed thread held the game's
+   thread (SuspendThread below), nobody let it go again and the game stayed open for ever (about 1 close in 30).
+   So before the end: no more looking, and wait until a look going on now is over. */
+static int spd_off, spd_looks;
+static void spd_stop(void)
+{
+    __atomic_store_n(&spd_off, 1, __ATOMIC_SEQ_CST);
+    for (int i = 0; i < 2000 && __atomic_load_n(&spd_looks, __ATOMIC_SEQ_CST); i++) Sleep(1);
+}
 static uint32_t spd_running(void)                         /* stops the game's thread for a moment and looks where it is; 0: not known */
 {
     static _Alignas(16) uint8_t c[1232 + 16];
@@ -21393,6 +21402,7 @@ static void spd_watch(void)                               /* called on the game'
     spd_game_id = GetCurrentThreadId();
     uint64_t hi; __asm__ volatile("movq %%gs:8, %0" : "=r"(hi));   /* its stack's top (TEB StackBase) */
     frz_stack_hi = hi;
+    atexit(spd_stop);
 }
 static char *g_exe_base;                                  /* (set by crash_init) */
 static unsigned long __stdcall spd_thread(void *arg)
@@ -21402,8 +21412,9 @@ static unsigned long __stdcall spd_thread(void *arg)
     side_on = 1;
     for (int n = 0;; n++) {
         Sleep(5);
-        spd_sample();
-        frz_check();
+        __atomic_store_n(&spd_looks, 1, __ATOMIC_SEQ_CST);
+        if (!__atomic_load_n(&spd_off, __ATOMIC_SEQ_CST)) { spd_sample(); frz_check(); }
+        __atomic_store_n(&spd_looks, 0, __ATOMIC_SEQ_CST);
         if (n % 32 == 0) side_jobs();
         if (n % 64 == 7) pad_look();                      /* (every controller: players 2-4 too) */
         if ((double)tb_now() / 60750000.0 - spd_base.at >= 10) spd_close();
@@ -21786,6 +21797,7 @@ static void rt_stop(const char *fmt, ...)
         if (f) { fprintf(f, "\n=============== native port stopped ===============\nWhy: while writing the report above: %s\n", why); fflush(f); }
         printf("\nStopped while writing a report: %s\n", why);
         fflush(stdout);
+        spd_stop();
         _exit(1);
     }
     /* another thread is writing one: after a final one the game is over, after a snapshot it is our turn */
@@ -22327,7 +22339,7 @@ static void rt_stop(const char *fmt, ...)
     g_report = NULL;
     if (g_snap) { chip_free(); __atomic_store_n(&rep_owner, 0, __ATOMIC_SEQ_CST); return; }   /* a snapshot: play on */
     fflush(stdout);
-    if (rep_for) _exit(g_exit_code);                      /* after a crash: no tidying up */
+    if (rep_for) { spd_stop(); _exit(g_exit_code); }      /* after a crash: no tidying up */
     gpu_ended_well();
     exit(g_exit_code);
 }
