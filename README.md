@@ -68,7 +68,7 @@ Press **F1** in the game to show or hide the help bar with your buttons.
 | Stronger attack: launch an enemy and follow him up (then X, B or Y in the air), or a slam to the ground when already in the air | Hold X | Hold Square |
 | Lock on / off (new camera) | RB | R1 |
 | Pause menu | Start or Back | Options or Create |
-| Debug menu (when it is on in the launcher) | Start + Back | Options + Create |
+| Debug menu (story only, when it is on in the launcher) | Start + Back | Options + Create |
 | Move / camera | Left / right stick | Left / right stick |
 
 Switch controllers use the buttons in the same places. While locked on, flick the right stick to pick the next enemy.

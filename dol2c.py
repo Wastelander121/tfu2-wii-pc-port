@@ -12694,6 +12694,10 @@ static int bots_n = -1;                                   /* duel bots wanted (n
    way). Devices: 0-3 the Xbox-type slots, 4 the PlayStation / Switch controller read directly, 5 the keyboard and
    mouse. */
 static volatile int ply_dev[4] = {-1, -1, -1, -1};
+/* Back + Start is also the developer menu's (the launcher's "Debug menu: On"): in the story only, and there it never makes the only
+   one playing a second player - a controller whose player was last on the keyboard takes player 1 back with it. Everywhere else
+   (multiplayer, its select screen, the menus) it only joins. dbg_story: the story is played, or paused, with that menu on. */
+static volatile int dbg_story;
 #define wm_state (wm_dev[wm_cur].wm_state)
 #define wm_hang_reason (wm_dev[wm_cur].wm_hang_reason)
 #define wm_asking (wm_dev[wm_cur].wm_asking)
@@ -15026,7 +15030,8 @@ static void in_ask(InSnap *o)
             }
             const int pushed = push_since[d] && hu - push_since[d] >= 60000;
             if (mine < 0) {
-                if (combo) { sb_at[d] = 0; for (int k = 1; k < 4; k++) if (ply_dev[k] < 0) { ply_dev[k] = d; break; } }   /* joins */
+                if (combo && dbg_story && alone && (ply_dev[0] == 5 || ply_dev[0] < 0)) { sb_at[d] = 0; ply_dev[0] = d; }   /* (dbg_story) */
+                else if (combo) { sb_at[d] = 0; for (int k = 1; k < 4; k++) if (ply_dev[k] < 0) { ply_dev[k] = d; break; } }   /* joins */
                 else if (alone && ply_dev[0] == 5) { if ((press & ~0x0030) || (pushed && o->front == 2)) { ply_dev[0] = d; push_since[d] = 0; } }   /* from the keyboard to this controller */
                 else if (ply_dev[0] < 0) {
                     if (press & ~0x0030) ply_dev[0] = d;          /* the first button pressed: player 1 */
@@ -15866,7 +15871,7 @@ static void input_help(void)
            "    centre the camera          R3             right stick click\n"
            "    D-pad up = Force Sight, right = Force Fury; quick-time prompts: any button (a meter to fill: press quickly)\n"
            "    Options / Start = pause menu (and out of it), PS / Guide = Home\n"
-           "    Back + Start = the developer menu, when it is switched on in the launcher\n"
+           "    Back + Start = the developer menu in the story, when it is switched on in the launcher\n"
            "    (the layout of the Xbox 360 version, by Wastelander121)\n"
            "    It shakes when the game wants it to\n"
            "  Multiplayer duels: A jump, X attack, B secondary attack, LT block, Y or RT special (hold to charge), LB or RB dash, D-pad up taunt;\n"
@@ -15977,6 +15982,7 @@ static volatile uint64_t qte_hud_at;
 static unsigned long long qte_taps, qte_fills;         /* (report) presses during quick-time sequences; steps a fill-up meter was filled by them */
 static volatile uint64_t qte_tap_until;                /* a press counts for a fill-up meter until then */
 static struct { unsigned long long asks, said_yes, forced, blocked; uint32_t b236, b237, slot; } pw_stat[10];
+static volatile uint64_t mp_at;                            /* multiplayer: a fighter's step, or its select screen's, last */
 static volatile uint64_t pw_last_ask;                     /* the last time the player's own update asked for Lightning (every few frames
                                                              while you play; never while the game is paused or in a menu) */
 static volatile uint32_t gest_mgr;                        /* the game's gesture block (see gest_look) */
@@ -18416,6 +18422,7 @@ void rt_duel_in(CPUContext *ctx)
     const uint32_t k = qte_addr_ok(who) ? MEM_READ32(who + 0x1100u) : 9;
     if (k > 3) return;
     const uint64_t at = duel_sec_at[k], now = tb_now();
+    mp_at = now;
     if (at != seen[k]) {
         seen[k] = at;
         if (now - at < 60750000u / 4) { on[k] = now; MEM_WRITE8(in + 0x930u, 1); duel_secs++; }
@@ -18759,9 +18766,16 @@ static void pause_look(void)
                                                              game has it until you move it) */
     else if (game_paused && now - out_at > 60750000u * 2) game_paused = 0;   /* (quit to a menu: the pause screen closed without saying) */
 }
+static void dbg_story_look(void)
+{
+    const uint64_t ask = pw_last_ask, now = tb_now();     /* (asked every few steps of the story, with gaps
+                                                             in some moves; never in a match) */
+    dbg_story = dbg_menus > 0 && ask && ask > mp_at && in_fight && (game_paused || now - ask < 60750000ull * 10);
+}
 static uint16_t input_read(void)
 {
     pause_look();
+    dbg_story_look();
     kb_duel = TFU2_PAD && in_fight && !game_paused && !wm_ir_on && duel_player(0);
     kb_story = TFU2_PAD && in_fight && !game_paused && !duel_player(0) && in_on() && in_cur.front == 2 && pad_slot < 0 &&
                (ply_dev[0] < 0 || ply_dev[0] == 5);
@@ -18788,9 +18802,9 @@ static int menu_btn(int k, int down, int play)
     }
     return down && !play ? s[k].mode : 0;
 }
-/* Start and Back each open the pause menu (menu_btn); both together don't: player 1's developer menu when the launcher has it on,
-   another player joining. So once both have been down, neither counts until both are up. With the developer menu on, one alone
-   waits 0.1 s for the other, as two fingers are never quite together (a shorter tap still counts, once it is let go). Returns the
+/* Start and Back each open the pause menu (menu_btn); both together don't: player 1's developer menu when the launcher has it on
+   (in the story), elsewhere another player joining. So once both have been down, neither counts until both are up. With the
+   developer menu on, one alone waits 0.1 s for the other, as two fingers are never quite together (a shorter tap still counts, once it is let go). Returns the
    one that counts. k: as menu_btn. */
 static int pause_btn(int k, int x, int wait)
 {
@@ -19214,11 +19228,12 @@ static uint16_t input_read_(void)
                 if (pad_act(C_HOME, st)) b |= WB_HOME;                        /* PS button: Home */
                 /* Start / Options: the pause menu, and out of it again; + in other menus (menu_btn). Never the Wii's 1: in TFU2 it
                    starts a Force power. Back / Create: the pause menu too, and out of it. Both together: see pause_btn. */
-                const int pb = pause_btn(0, x, dbg_menus > 0 && !kb_vpad), mb = menu_btn(0, pb == 0x0010 || (pb && (pad_play || game_paused)), pad_play);
+                const int pb = pause_btn(0, x, dbg_story && !kb_vpad), mb = menu_btn(0, pb == 0x0010 || (pb && (pad_play || game_paused)), pad_play);
                 if (mb == 2) b |= WB_B; else if (mb == 3) b |= WB_PLUS;
-                const int dbg_combo = dbg_menus > 0 && (x & 0x0030) == 0x0030;   /* Back + Start together: the Wii's 1, the developer menu
-                                                                                 (only with the launcher's "Debug menu: On", native_debug.txt);
-                                                                                 both at once, so it can't open by a stray press */
+                const int dbg_combo = dbg_story && (x & 0x0030) == 0x0030;   /* Back + Start together: the Wii's 1, the developer menu
+                                                                                 (only with the launcher's "Debug menu: On", native_debug.txt;
+                                                                                 both at once, so it can't open by a stray press;
+                                                                                 in the story only: elsewhere they join a player) */
                 if (dbg_combo && !pad_play) { b &= ~(WB_PLUS | WB_B); b |= WB_ONE; }
                 if (pad_play) {
                     /* While you play with the controller, the Wii gets the controller and nothing else: whatever
@@ -20162,7 +20177,7 @@ void rt_sel_screen(CPUContext *ctx) { sel_scr = ctx->r[3]; }
 void rt_sel_cursors(CPUContext *ctx)
 {
     const uint32_t o = ctx->r[3];
-    sel_cur_at = host_us();
+    sel_cur_at = host_us(); mp_at = tb_now();
     if (!qte_addr_ok(o) || (o & 3) || gx_pic_w <= 0 || gx_pic_h <= 0) return;
     const float w = qte_f(MEM_READ32(0x8070AEE0u - 0x4E38u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E40u));   /* (as sel_cursor) */
     const float h = qte_f(MEM_READ32(0x8070AEE0u - 0x4E34u)) - qte_f(MEM_READ32(0x8070AEE0u - 0x4E3Cu));
