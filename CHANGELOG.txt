@@ -3,8 +3,31 @@
 Versions are MAJOR.MINOR.PATCH. They stay 0.x until the game is finished (1.0.0). Each release raises the last number
 (0.1.1, 0.1.2 ...); the middle one goes up only for a big step (0.2.0).
 
-## Not released yet
+## 0.1.7
 
+Mostly by Wastelander121 (pull request 11).
+
+**Playing**
+- Lock-on, as in the Xbox 360 version, with the new camera: RB / R1 or the middle mouse button. Flick the right stick or the
+  mouse for the next enemy.
+- Hold attack for a stronger one: it throws an enemy up and Starkiller follows for a combo in the air. Held in the air, he
+  slams down to the ground.
+- Every move is on a button of its own now, asked for directly: no Wii Remote or Nunchuk motion is made up any more.
+- Attack, then Force push is the lightsaber special. If it can't be done just then, it is a Force push.
+- Blocking starts and stops at once.
+- With the new camera, Starkiller walks by the direction you see, so running to the side is no longer a circle.
+- Start or Back opens the pause menu. The debug menu, when it is on in the launcher, is Start and Back together in the story,
+  and can be used with a controller.
+
+**Multiplayer**
+- The secondary attack has its own button: B / Circle or E. The special is on Y, RT / Triangle, R2 or Q, C (hold to charge).
+- Bots go after the nearest fighter, jump up to him and attack.
+- Cursor speed and steering in the air no longer change with the frame rate.
+
+**Fixes**
+- The camera no longer gets stuck when you change between a controller and the keyboard and mouse.
+- The left stick no longer gets more sensitive with a higher frame rate.
+- A second player can only be added outside the story while the debug menu is on, so the two no longer get in each other's way.
 - Building FSR 3 and the Vulkan shader compiler is tried again too if the compiler can't write a file in its cache.
 
 ## 0.1.6
