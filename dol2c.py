@@ -1116,6 +1116,7 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x802E81E0: "rt_sel_screen",     # the multiplayer select screen (r3) looks up which characters are open
              0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
              0x8023E980: "rt_cam_pos",        # the renderer takes a view's camera position (r3) - the story camera's up / down added
+             0x800B1660: "rt_move_yaw",       # the stick (r4) into the way to go, by the camera's yaw (f2), on the ground and in the air: the yaw you see
              0x80101210: "rt_cam_done",       # after the frame's views are drawn: the view as the game had it again
              0x801AFD10: "rt_cam_eye_in",     # a view works out which zone it is in and what it sees, from its eye (+104): ours
              0x80183290: "rt_cam_eye_back",   # ... its eye read (8025AFC0), the first thing after: the game's eye back
@@ -1177,7 +1178,7 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
 QTE_SIGN = ((0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
             (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x80222240, 0x9421FFB0), (0x80223390, 0x9421FE70), (0x802233F0, 0x7CFF3B78), (0x80223440, 0x48301CAD), (0x801B7E08, 0xC0029B84), (0x801B5968, 0xC0390040), (0x801B5A48, 0xC0390048), (0x801B5A8C, 0xC039003C), (0x801B5974, 0xC0390044), (0x801B6C64, 0xC0390054), (0x801BDE0C, 0x48063BE5), (0x801BDE2C, 0x48063CD5), (0x801BDCE0, 0x8017002C), (0x801000E4, 0xD03E01B8), (0x801000E8, 0xD02DAD90), (0x8010014C, 0xD03E01AC), (0x80100158, 0xD00DB178), (0x801F27F0, 0xD01E01B0), (0x801F27C4, 0x90BE01B4), (0x80225C50, 0xC0030020), (0x80225C64, 0xC0030024), (0x80225C98, 0xEC23082A), (0x80225CB4, 0xC002A3FC), (0x80225CC4, 0xD0030020), (0x8021AAE0, 0x9421FEF0), (0x8021ABC4, 0x7C7FD214), (0x80222438, 0x809300B0), (0x8022243C, 0x483032A9), (0x805256E4, 0x9421FFF0), (0x805256E8, 0x7C032040), (0x80525720, 0x8C66FFFF), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
-            (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
+            (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x800B1660, 0x9421FF70), (0x800B1674, 0x83E30018), (0x800B16A0, 0xD0410030), (0x800B1C74, 0xC05F0390), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
 QTE_MAY_SKIP = (0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
@@ -1627,6 +1628,7 @@ void rt_pose_src2(CPUContext *ctx);
 void rt_pose_after(void);                                       /* ... and drawn: its bones back as the game left them */
 void rt_pkt_in(CPUContext *ctx); void rt_pkt_out(CPUContext *ctx);   /* ... whose each draw packet is */
 void rt_cam_eye_back(CPUContext *ctx);
+void rt_move_yaw(CPUContext *ctx);
 void rt_cam_done(CPUContext *ctx);                              /* the pause screen pauses / resumes the game */                            /* ... moves its cursors: a mouse player's goes where the mouse is */
 void rt_ul_costumes(CPUContext *ctx); void rt_ul_crystals(CPUContext *ctx); void rt_ul_powers(CPUContext *ctx); void rt_ul_levels(CPUContext *ctx); void rt_ul_unleashed(CPUContext *ctx); void rt_ul_cheats(CPUContext *ctx); void rt_ul_help(CPUContext *ctx); void rt_ul_done(CPUContext *ctx);   /* Cheats: a screen asks what is unlocked */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
@@ -14966,9 +14968,23 @@ static void in_ask(InSnap *o)
             const int combo = hold_ok[d] && (x & 0x0030) == 0x0030 && (x_was[d] & 0x0030) != 0x0030;   /* Back + Start, just now */
             int mine = -1;
             for (int k = 0; k < 4; k++) if (ply_dev[k] == d) mine = k;
+            /* a stick or a trigger takes over from the keyboard too (only buttons did: the right stick alone, and the camera
+               didn't move). A push counts that starts from rest (half a second of it), goes past 60 % and lasts a moment: not a
+               worn stick's drift, nor one still held as a key was pressed. */
+            static uint64_t rest_since[5], push_since[5];
+            int far_ = 0;
+            for (int i = 8; i < 16; i += 2) { int v = (int16_t)(q[i] | q[i + 1] << 8); if (v < 0) v = -v; if (v > far_) far_ = v; }
+            const int trig = q[6] > q[7] ? q[6] : q[7];
+            if (far_ < 12000 && trig < 30) { if (!rest_since[d]) rest_since[d] = hu; push_since[d] = 0; }
+            else if (far_ > 19660 || trig > 120) {
+                if (mine >= 0) push_since[d] = 0;
+                else if (rest_since[d] && hu - rest_since[d] >= 500000) push_since[d] = hu;
+                rest_since[d] = 0;
+            }
+            const int pushed = push_since[d] && hu - push_since[d] >= 60000;
             if (mine < 0) {
                 if (combo) { sb_at[d] = 0; for (int k = 1; k < 4; k++) if (ply_dev[k] < 0) { ply_dev[k] = d; break; } }   /* joins */
-                else if (alone && ply_dev[0] == 5) { if (press & ~0x0030) ply_dev[0] = d; }   /* from the keyboard to this controller */
+                else if (alone && ply_dev[0] == 5) { if ((press & ~0x0030) || (pushed && o->front == 2)) { ply_dev[0] = d; push_since[d] = 0; } }   /* from the keyboard to this controller */
                 else if (ply_dev[0] < 0) {
                     if (press & ~0x0030) ply_dev[0] = d;          /* the first button pressed: player 1 */
                     else if (press) sb_at[d] = hu;                /* Start or Back alone: wait a moment, it may become the join */
@@ -16480,6 +16496,8 @@ static float cam_game_yaw(void)                           /* the game's own yaw 
 }
 static int cam_plus_dir = 1;                              /* which way the game's "+" turn moves its yaw (learnt as it turns) */
 static uint64_t cam_yaw_moved;
+static int16_t cam_mouse_hold(void);
+static int cam_mouse_centred;                             /* the mouse camera has put the cursor in the middle: from there it counts */
 static volatile int pad_grip_turn, pad_grip_turn_way;   /* the same, gripping on a controller: + 1 / - 1 (and the way pushed) */
 static volatile int cam_grip_turn;                        /* gripping on the keyboard, at the screen's side: + 1 / - 1 the game's turn */
 static void cam_mouse_turn(int dx)                        /* the mouse moved left / right by dx pixels */
@@ -16500,6 +16518,46 @@ static void cam_mouse_turn(int dx)                        /* the mouse moved lef
        up to 110 degrees ahead) parts of the world flashed. It catches up at up to about 5 rad a second. */
     (void)g;   /* (no longer: our own camera has its own collision now - the flashing was the view inside walls the game's
                   camera had steered clear of for its own direction - and the hard limit made turning step along with the game's) */
+}
+static volatile int cam_own_pad;                          /* 1: the camera with its own direction (cam_yaw_mouse) is the controller's */
+static volatile uint64_t cam_own_t;                       /* it was drawn last ... */
+static volatile float cam_own_yaw;                        /* ... looking this way */
+static unsigned long long mvy_n; static float mvy_max;    /* (report) steps taken by it; how far off the game's camera was at most */
+/* The right stick for the controller's camera (rx, the game's own turn, comes back). The game's camera hangs behind him on a
+   leash and swings round by itself; drawn as it was, holding left or right had him run in circles - sideways of a view that
+   turned with him. Now the view keeps its direction, as with the mouse, and only the stick turns it (and a click on it:
+   behind him); the game's camera follows. Only while our camera is the one drawn, and not while gripping. */
+static int cam_pad_feed(int rx, float dt, int grip, int centre)
+{
+    if (cam_kb_off < 0) cam_cfg_load();
+    if (cam_pad_off || grip || tb_now() - cam_last_t > 60750000u / 4) { cam_yaw_mouse = 0; cam_own_pad = 0; return rx; }
+    cam_own_pad = 1;
+    cam_mouse_turn(0);                                    /* (starts from where the game's camera looks) */
+    if (!cam_yaw_mouse) return rx;
+    if (rx > 7849 || rx < -7849) {
+        const float a = ((float)(rx < 0 ? -rx : rx) - 7849.f) / (32767.f - 7849.f), v = a > 1.f ? 1.f : a;
+        cam_yaw_want = cam_wrap(cam_yaw_want + (rx > 0 ? 1.f : -1.f) * (float)cam_plus_dir * (0.35f * v + 0.65f * v * v) * 3.6f * dt);   /* (rad/s) */
+    }
+    if (centre) {
+        const uint32_t act = MEM_READ32(0x80605088u + 4u);
+        const float y = qte_addr_ok(act) ? cam_f(act + 76u) : NAN;   /* the way he faces */
+        if (isfinite(y)) cam_yaw_want = cam_wrap(y);
+    }
+    return cam_mouse_hold();
+}
+/* 800B1660 (r3 the player's controls, r4 the stick, f1 / f2 the camera's roll and yaw): which way the stick means. With our
+   camera drawn looking its own way, by that: the game's own camera, out of sight, swings behind him as he runs, and left and
+   right turned with it. With the original camera nothing is changed. */
+void rt_move_yaw(CPUContext *ctx)
+{
+    const uint32_t self = ctx->r[3], act = MEM_READ32(0x80605088u + 4u);
+    if (!cam_yaw_mouse || !cam_own_t || tb_now() - cam_own_t > 60750000u / 4 || !cam_on_now()) return;
+    if (!qte_addr_ok(self) || !qte_addr_ok(act) || MEM_READ32(self + 24u) != act) return;
+    const float y = cam_own_yaw;
+    if (!isfinite(y)) return;
+    const float off = fabsf(cam_wrap(y - (float)ctx->f[2]));
+    mvy_n++; if (off > mvy_max) mvy_max = off;
+    ctx->f[2] = ctx->ps1[2] = (double)y;
 }
 static float cam_g_vel;                                   /* how fast the game's camera turns, rad/s (cam_mouse_hold) */
 static int16_t cam_mouse_hold(void)                       /* the right stick for the game's own turn: towards the mouse's yaw */
@@ -16620,7 +16678,7 @@ void rt_cam_pos(CPUContext *ctx)
     const int own = cam_yaw_mouse && !(cam_gripping && host_us() - cam_grip_us < 150000);   /* the mouse's camera: our own, nothing
                                                              taken from the game's (below) */
     if (cam_kb_off < 0) cam_cfg_load();
-    if (own ? cam_kb_off : cam_pad_off) { cam_shown_ok = 0; return; }   /* (the game's original camera, as asked in the launcher) */
+    if (own && !cam_own_pad ? cam_kb_off : cam_pad_off) { cam_shown_ok = 0; return; }   /* (the game's original camera, as asked in the launcher) */
     if ((own ? h > 60.f : (h < 1.f || h > 60.f || cp < 0.2f))) { return; }   /* (not
                                                              the usual camera behind the player: a scripted one, the game's) */
     cam_pitch_game = pitch;
@@ -16755,6 +16813,7 @@ void rt_cam_pos(CPUContext *ctx)
     cam_w(view + 16u, p2);
     cam_w(view + 20u, yaw2);
     cam_keep_yaw = own;
+    if (own) { cam_own_yaw = yaw2; cam_own_t = tb_now(); } else cam_own_t = 0;
     cam_saved_yaw_ours = MEM_READ32(view + 20u);
 }
 /* 801AFD10 (view r3): the view works out which zone of the level it is in and what it sees from there, from its eye at
@@ -18128,6 +18187,12 @@ static uint16_t input_read_(void)
            Grip), Shift LB (Force Dash), 1 D-pad up (Force Sight), 2 D-pad right (Force Fury), Esc Back (pause menu); the
            mouse (pointer off, Alt) the right stick: turning the camera. W A S D move as before; G holds the Force (below). */
         const int kb_vpad = slot < 0 && kb_story;
+        /* the camera changes hands with the input: a controller took over while the mouse had it, and nothing took it from the
+           mouse - the view stayed where the mouse had looked, whatever the stick did. And the mouse starts from the middle
+           when it comes back: where it was moved meanwhile isn't a turn of the camera. */
+        if (slot >= 0) { cam_grip_turn = 0; if (!cam_own_pad) cam_yaw_mouse = 0; }   /* (the controller's own: cam_pad_feed) */
+        if (kb_vpad) cam_own_pad = 0;
+        if (!kb_vpad) cam_mouse_centred = 0;
         if (kb_vpad) {
             memset(st, 0, 16);
             uint16_t v = 0;
@@ -18147,7 +18212,7 @@ static uint16_t input_read_(void)
                    game's own turn following behind - or, while right click grips, what you hold (as the right stick). It is read
                    straight from Windows and put back in the middle of the picture each time, so no movement is lost. */
                 static int (__stdcall *setcp)(int, int);
-                static int centred;
+                #define centred cam_mouse_centred
                 if (!setcp) setcp = (int (__stdcall *)(int, int))GetProcAddress(LoadLibraryA("user32.dll"), "SetCursorPos");
                 int16_t rx = 0, ry = 0;
                 int pt[2];
@@ -18198,6 +18263,7 @@ static uint16_t input_read_(void)
                         rx = cam_mouse_hold();
                     }
                 } else { centred = 0; cam_yaw_mouse = 0; }
+                #undef centred
                 st[12] = (uint8_t)rx; st[13] = (uint8_t)((uint16_t)rx >> 8);
                 st[14] = (uint8_t)ry; st[15] = (uint8_t)((uint16_t)ry >> 8);
             }
@@ -18505,6 +18571,7 @@ static uint16_t input_read_(void)
                     if (grip && !kb_vpad && pad_grip_turn) b |= pad_grip_turn > 0 ? WB_PLUS : WB_MINUS;   /* the right stick: what you grip
                                                                                  pushed on past the screen's side turns the camera */   /* the story's mouse: what you grip at
                                                                                  the screen's side turns the camera */
+                    if (!kb_vpad && !kb_duel) rx = cam_pad_feed(rx, (float)dt, grip, (edge & 0x0080) != 0);   /* (the new camera: its own direction) */
                     if (!grip) {                                              /* right stick left / right: turn the camera (- and +, TFU2's look left / right) */
                         const int cam = rx < -12000 ? -1 : rx > 12000 ? 1 : 0;
                         if (cam < 0) b |= WB_MINUS;
@@ -18519,6 +18586,7 @@ static uint16_t input_read_(void)
                     pad_qte = 0;
                     if (tfu2_block) { tfu2_block = 0; wm_pose_rest = 0; }
                     pad_block = -1; pad_block_down = 0;
+                    if (cam_own_pad) { cam_own_pad = 0; cam_yaw_mouse = 0; }
                     if (x & 0x1000) b |= WB_A;                                /* Cross: OK */
                     if (x & 0x2000) b |= WB_B;                                /* Circle: back */
                     if (x & 0x0100) b |= WB_MINUS;                            /* L1 / R1: - and + */
@@ -22000,6 +22068,7 @@ static void rt_stop(const char *fmt, ...)
             }
             out("\n");
         }
+        if (mvy_n) out("            steps taken by the camera you see: %llu; the game's own looked up to %.2f rad another way\n", mvy_n, mvy_max);
         if (blk_n) out("            blocks with LT: %llu, answered at once; the game's own answer came for %llu of them, after %.2f s on average, %.2f s at most\n",
                        blk_n, blk_own_n, blk_own_n ? blk_own_s / (double)blk_own_n : 0.0, blk_own_max);
         if (gc_n) {
