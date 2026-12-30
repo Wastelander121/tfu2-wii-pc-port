@@ -1154,6 +1154,12 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x800B4590: "rt_repulse",        # the player's input, each step (r3): Force Repulse, Saber Throw and the special asked for by their buttons
              0x802FB810: "rt_duel_in",        # a multiplayer fighter's input, each step (r3): the secondary attack by its button
              0x800D3EA0: "rt_walk_in",        # a character moved for a step (r3 him, r4 his animation's own way): the ambush takes Starkiller up
+             0x800EC2E0: "rt_chal",           # the saves' own turn, once a frame, in the menus and in the game: the challenges run here
+             0x8012D2A0: "rt_chal_stops",     # is a screen up that stops the game? (yes: a challenge's result)
+             0x802DC920: "rt_chal_lit",       # the main menu is shown ...
+             0x802DCC80: "rt_chal_lit",       # ... which of its buttons is lit
+             0x802DCA20: "rt_chal_press",     # the main menu's input (r3 it, r4 player, r5 what: 17 chosen, r6 1 pressed)
+             0x802DC480: "rt_chal_before", 0x801E61B0: "rt_chal_before", 0x800FDB30: "rt_chal_before",   # (what matters is after them: QTE_AFTER)
              0x800FF9C0: "rt_dbg_menu",       # the game's hotkeys, every frame (r3 the game): the developer menu is run here
              0x80113EE0: "rt_dbg_ask",        # ... its message box (it waits for an answer in a loop of its own): left out
              0x800D2FD0: "rt_steer_in",       # Frame rate above 60: a push added to a character (r3 him, r4 it): the stick in a match's jumps
@@ -1196,12 +1202,12 @@ QTE_SIGN = ((0x801694F0, 0x9421FFE0), (0x80257300, 0x9421FCF0), (0x80267C40, 0x9
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x800B1660, 0x9421FF70), (0x800B1674, 0x83E30018), (0x800B16A0, 0xD0410030), (0x800B1C74, 0xC05F0390), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071), (0x802FB810, 0x9421FFB0), (0x802FBAF8, 0x881D0930), (0x802DDED8, 0x809E0100), (0x802DD360, 0x80034304), (0x800A7E74, 0x809C01BC),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
-QTE_MAY_SKIP = (0x8012FD30, 0x8017B370, 0x8017B3C0, 0x8017B230, 0x8017AFE0, 0x80113EE0, 0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
+QTE_MAY_SKIP = (0x8012D2A0, 0x802DCA20, 0x8012FD30, 0x8017B370, 0x8017B3C0, 0x8017B230, 0x8017AFE0, 0x80113EE0, 0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 # called again once the game's function is done (after QTE_HOOKS' own): a character drawn - its bones given back as the game
 # left them, so what the game reads of them next isn't our in-between pose (the Gorog's head shook while it held you)
-QTE_AFTER = {0x80257300: "rt_cuf_pic_done", 0x80267C40: "rt_cuf_paint", 0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
+QTE_AFTER = {0x802DC480: "rt_chal_button", 0x801E61B0: "rt_chal_script", 0x800FDB30: "rt_chal_back", 0x80257300: "rt_cuf_pic_done", 0x80267C40: "rt_cuf_paint", 0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
 # (rt_pose_after: off - the game places what a character holds by its bones, so given back the game's own pose,
                  # the held one ran a step ahead of the smoothed hand holding it: Starkiller in the Gorog's grip)
 
@@ -1635,7 +1641,7 @@ void rt_tag_frame(CPUContext *ctx);                             /* ... a tag's p
 void rt_look_in(CPUContext *ctx);                              /* ... a head's turn to look at someone, faded in and out */
 void rt_look_out(CPUContext *ctx);
 void rt_cin_bone_at(CPUContext *ctx); void rt_cin_bone_turn(CPUContext *ctx);   /* ... and each bone of a character in it */
-void rt_repulse(CPUContext *ctx); void rt_duel_in(CPUContext *ctx); void rt_steer_in(CPUContext *ctx); void rt_dbg_menu(CPUContext *ctx); int rt_dbg_ask(CPUContext *ctx); void rt_aim_target(CPUContext *ctx); void rt_aim_commit(CPUContext *ctx); void rt_aim_side(CPUContext *ctx); void rt_push_in(CPUContext *ctx); void rt_push_out(CPUContext *ctx); void rt_hit_in(CPUContext *ctx); void rt_hit_out(CPUContext *ctx); void rt_walk_in(CPUContext *ctx);   /* Force Repulse, Force Push */
+void rt_repulse(CPUContext *ctx); void rt_duel_in(CPUContext *ctx); void rt_steer_in(CPUContext *ctx); void rt_chal(CPUContext *ctx); int rt_chal_press(CPUContext *ctx); void rt_chal_button(CPUContext *ctx); void rt_chal_script(CPUContext *ctx); void rt_chal_back(CPUContext *ctx); void rt_chal_before(CPUContext *ctx); void rt_chal_lit(CPUContext *ctx); int rt_chal_stops(CPUContext *ctx); void rt_dbg_menu(CPUContext *ctx); int rt_dbg_ask(CPUContext *ctx); void rt_aim_target(CPUContext *ctx); void rt_aim_commit(CPUContext *ctx); void rt_aim_side(CPUContext *ctx); void rt_push_in(CPUContext *ctx); void rt_push_out(CPUContext *ctx); void rt_hit_in(CPUContext *ctx); void rt_hit_out(CPUContext *ctx); void rt_walk_in(CPUContext *ctx);   /* Force Repulse, Force Push */
 void rt_cape_in(CPUContext *ctx); void rt_cape_out(CPUContext *ctx);   /* ... capes and other hanging bones */
 void rt_step_in(CPUContext *ctx); void rt_step_out(CPUContext *ctx);   /* ... each picture's step, exact */
 void rt_pose_src(CPUContext *ctx);                              /* ... a character drawn: its bones smoothed between poses */
@@ -14767,6 +14773,176 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
         }
     }
 }
+/* ---- Challenges: what is on the picture ----
+   The disc still has the five challenges' names and texts, in every language, but neither their screens' code nor their rules.
+   So their list, the count while one runs and how it went are drawn here, like the F3 figures; the game's texts are looked up
+   by name when they are needed (rt_chal and the rest, further down, run them). */
+#define CHAL_N 5
+static struct {
+    volatile int show;                                    /* what is drawn: 0 nothing, 1 the list, 2 how it went, 3 the count */
+    volatile int open;                                    /* the list or the result is up: the Wii's buttons say nothing (input_read) */
+    volatile int sel, on, won, count, goal, secs, life;   /* the line chosen; the challenge (-1 none); its count; seconds shown; life 0..100, -1 none */
+    char title[64], name[CHAL_N][96], body[CHAL_N][400], good[96], bad[200], other[96], again[96];
+    int pw, ph;                                           /* the panel's size in the picture (for the mouse) */
+    float row_y0, row_h, x0, x1;                          /* its lines, 0..1 of the picture */
+} chal_n = {.on = -1, .life = -1};
+static const int chal_goal[CHAL_N] = {20, 25, 18, 40, 0}, chal_secs[CHAL_N] = {120, 120, 150, 0, 0};
+static struct {
+    void *(__stdcall *cdc)(void *), *(__stdcall *dib)(void *, const void *, unsigned, void **, void *, unsigned), *(__stdcall *sel)(void *, void *);
+    void *(__stdcall *font)(int, int, int, int, int, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, const char *);
+    int (__stdcall *del)(void *), (__stdcall *mode)(void *, int), (__stdcall *text)(void *, int, int, const uint16_t *, int), (__stdcall *size)(void *, const uint16_t *, int, int *), (__stdcall *flush)(void);
+    unsigned (__stdcall *colour)(void *, unsigned);
+    int (__stdcall *wide)(unsigned, unsigned, const char *, int, uint16_t *, int);
+    void *dc, *bmp, *bmp0;
+    uint32_t *px;
+    int w, h, state;
+} chal_g;
+/* text (UTF-8) in lines no wider than room; centred in it with mid; returns how high it came out. NULL paint: only measured */
+static int chal_text(int fs, int weight, unsigned rgb, int x, int y, int room, const char *s, int mid, int paint)
+{
+    uint16_t t[600];
+    int n = chal_g.wide(65001, 0, s, -1, t, 599) - 1, at = 0, high = 0, sz[2];
+    if (n <= 0) return 0;
+    void *f = chal_g.font(-fs, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI"), *f0 = chal_g.sel(chal_g.dc, f);
+    chal_g.colour(chal_g.dc, (rgb & 0xFF) << 16 | (rgb & 0xFF00) | rgb >> 16);
+    while (at < n) {
+        int end = at, fit = at;
+        for (;;) {                                        /* word by word, until the line is full or ends */
+            while (end < n && t[end] != ' ' && t[end] != '\n') end++;
+            chal_g.size(chal_g.dc, t + at, end - at, sz);
+            if (sz[0] > room && fit > at) break;
+            fit = end;
+            if (end >= n || t[end] == '\n') break;
+            end++;
+        }
+        if (paint && fit > at) {
+            chal_g.size(chal_g.dc, t + at, fit - at, sz);
+            chal_g.text(chal_g.dc, mid ? x + (room - sz[0]) / 2 : x, y + high, t + at, fit - at);
+        }
+        high += fs * 13 / 10;
+        at = fit + 1;
+    }
+    chal_g.sel(chal_g.dc, f0);
+    chal_g.del(f);
+    return high;
+}
+static void chal_box(int x, int y, int w, int h, uint32_t c)
+{
+    for (int j = y < 0 ? 0 : y; j < y + h && j < chal_g.h; j++) for (int i = x < 0 ? 0 : x; i < x + w && i < chal_g.w; i++) chal_g.px[(size_t)j * (size_t)chal_g.w + i] = c;
+}
+static int chal_page(int w, int h)
+{
+    if (chal_g.px && chal_g.w == w && chal_g.h == h) return 1;
+    if (chal_g.bmp) { chal_g.sel(chal_g.dc, chal_g.bmp0); chal_g.del(chal_g.bmp); chal_g.bmp = NULL; chal_g.px = NULL; }
+    RtBmi bi = {40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0};
+    void *b = NULL;
+    chal_g.bmp = chal_g.dib(chal_g.dc, &bi, 0, &b, NULL, 0);
+    if (!chal_g.bmp || !b) { if (chal_g.bmp) chal_g.del(chal_g.bmp); chal_g.bmp = NULL; return 0; }
+    void *o = chal_g.sel(chal_g.dc, chal_g.bmp);
+    if (!chal_g.bmp0) chal_g.bmp0 = o;
+    chal_g.px = b; chal_g.w = w; chal_g.h = h;
+    chal_g.mode(chal_g.dc, 1);
+    return 1;
+}
+#define CHAL_BACK 0x0A121Cu
+#define CHAL_EDGE 0x5FA8C8u
+#define CHAL_LINE 0x1D4358u
+#define CHAL_TEXT 0xD8E6EAu
+#define CHAL_DIM  0x8CA4AEu
+static void chal_frame(int w, int h)
+{
+    const int e = h / 200 + 1;
+    chal_box(0, 0, w, h, CHAL_BACK);
+    chal_box(0, 0, w, e, CHAL_EDGE); chal_box(0, h - e, w, e, CHAL_EDGE); chal_box(0, 0, e, h, CHAL_EDGE); chal_box(w - e, 0, e, h, CHAL_EDGE);
+}
+static void chal_rows(int x, int y, int w, int rh, int fs, int n, const char *const *s, int sel, int W, int H, int x0, int y0)
+{
+    for (int i = 0; i < n; i++) {
+        if (i == sel) { chal_box(x, y + i * rh, w, rh - rh / 10, CHAL_LINE); chal_box(x, y + i * rh, rh / 12 + 1, rh - rh / 10, CHAL_EDGE); }
+        int f = fs;
+        while (f > 8 && chal_text(f, 600, 0, 0, 0, w - rh / 2, s[i], 0, 0) > f * 13 / 10) f--;   /* (a long name, smaller: one line each) */
+        chal_text(f, 600, i == sel ? 0xFFFFFF : CHAL_TEXT, x + rh / 4, y + i * rh + (rh - rh / 10 - f * 13 / 10) / 2, w - rh / 2, s[i], 0, 1);
+    }
+    chal_n.row_y0 = (float)(y0 + y) / (float)H; chal_n.row_h = (float)rh / (float)H;
+    chal_n.x0 = (float)(x0 + x) / (float)W; chal_n.x1 = (float)(x0 + x + w) / (float)W;
+}
+static void chal_draw(uint32_t *px, int w, int h)         /* into the finished picture, on the window's thread */
+{
+    static char was[96];
+    const int show = chal_n.show, on = chal_n.on, sel = chal_n.sel, count = chal_n.count, goal = chal_n.goal, secs = chal_n.secs, life = chal_n.life, won = chal_n.won;
+    if (!show || w < 160 || h < 120) return;
+    if (!chal_g.state) {
+        void *g = LoadLibraryA("gdi32.dll"), *k = LoadLibraryA("kernel32.dll");
+        chal_g.state = -1;
+#define C_GET(v, m, name) (*(void **)&chal_g.v = GetProcAddress(m, name)) != NULL
+        if (g && k && C_GET(cdc, g, "CreateCompatibleDC") && C_GET(dib, g, "CreateDIBSection") && C_GET(sel, g, "SelectObject") && C_GET(font, g, "CreateFontA") &&
+            C_GET(del, g, "DeleteObject") && C_GET(mode, g, "SetBkMode") && C_GET(text, g, "TextOutW") && C_GET(size, g, "GetTextExtentPoint32W") &&
+            C_GET(flush, g, "GdiFlush") && C_GET(colour, g, "SetTextColor") && C_GET(wide, k, "MultiByteToWideChar") && (chal_g.dc = chal_g.cdc(NULL)) != NULL) chal_g.state = 1;
+#undef C_GET
+    }
+    if (chal_g.state < 0) return;
+    int bw = show == 1 ? h * 13 / 10 : show == 2 ? h * 19 / 20 : h * 7 / 10, bh = show == 1 ? h * 7 / 10 : show == 2 ? h / 2 : h / 10;
+    if (bw > w * 96 / 100) bw = w * 96 / 100;
+    const int x0 = (w - bw) / 2, y0 = show == 3 ? h / 30 : (h - bh) / 2;
+    char key[96];
+    snprintf(key, sizeof key, "%d %d %d %d %d %d %d %d %d %d", show, show == 1 ? -1 : on, sel, count, goal, secs, life, won, w, h);
+    if (strcmp(key, was) || !chal_g.px) {
+        if (!chal_page(bw, bh)) return;
+        snprintf(was, sizeof was, "%s", key);
+        chal_frame(bw, bh);
+        char line[128];
+        if (show == 1) {                                  /* the list: names on the left, what the chosen one asks for on the right */
+            const char *s[CHAL_N];
+            const int pad = bh / 16, fs = bh / 21, half = bw * 50 / 100, top = bh * 24 / 100, i = sel < 0 || sel >= CHAL_N ? 0 : sel;
+            for (int k = 0; k < CHAL_N; k++) s[k] = chal_n.name[k];
+            chal_text(bh / 11, 600, 0xFFFFFF, pad, bh / 18, bw - 2 * pad, chal_n.title, 1, 1);
+            chal_box(pad, bh * 19 / 100, bw - 2 * pad, 1 + bh / 400, CHAL_EDGE);
+            chal_rows(pad, top, half - pad, bh * 12 / 100, fs, CHAL_N, s, sel, w, h, x0, y0);
+            int y = top + chal_text(fs * 11 / 10, 600, CHAL_EDGE, half + pad, top, bw - half - 2 * pad, chal_n.name[i], 0, 1) + fs / 2;
+            y += chal_text(fs, 400, CHAL_TEXT, half + pad, y, bw - half - 2 * pad, chal_n.body[i], 0, 1) + fs / 2;
+            line[0] = 0;
+            if (chal_goal[i]) snprintf(line, sizeof line, "Goal: %d", chal_goal[i]);
+            if (chal_secs[i]) snprintf(line + strlen(line), sizeof line - strlen(line), "\nTime: %d:%02d", chal_secs[i] / 60, chal_secs[i] % 60);
+            if (line[0]) chal_text(fs, 600, 0xFFFFFF, half + pad, y, bw - half - 2 * pad, line, 0, 1);
+            chal_text(fs * 8 / 10, 400, CHAL_DIM, pad, bh - fs * 16 / 10, bw - 2 * pad, "A / Enter: start        B / Esc: back", 1, 1);
+        } else if (show == 2) {                           /* how it went */
+            const char *s[2] = {chal_n.again, chal_n.other};
+            const int pad = bh / 12, fs = bh / 13, rh = bh * 17 / 100;
+            int y = bh / 10;
+            y += chal_text(bh / 8, 700, won ? 0x9FE0A8 : 0xF0A090, pad, y, bw - 2 * pad, won ? chal_n.good : chal_n.bad, 1, 1) + bh / 40;
+            if (on >= 0 && on < CHAL_N) y += chal_text(fs, 600, CHAL_TEXT, pad, y, bw - 2 * pad, chal_n.name[on], 1, 1);
+            if (goal) { snprintf(line, sizeof line, "%d / %d", count, goal); chal_text(fs, 600, 0xFFFFFF, pad, y, bw - 2 * pad, line, 1, 1); }
+            chal_rows(bw / 6, bh - rh * 2 - bh / 14, bw * 2 / 3, rh, fs, 2, s, sel, w, h, x0, y0);
+        } else {                                          /* while it runs */
+            const int fs = bh * 34 / 100, pad = bh / 5, third = bw / 4;
+            if (goal) snprintf(line, sizeof line, "%d / %d", count, goal); else line[0] = 0;
+            int f = fs * 8 / 10;
+            const char *nm = on >= 0 && on < CHAL_N ? chal_n.name[on] : "";
+            while (f > 8 && chal_text(f, 600, 0, 0, 0, bw - 2 * third - pad, nm, 1, 0) > f * 13 / 10) f--;
+            chal_text(f, 600, CHAL_EDGE, third + pad / 2, (bh - f * 13 / 10) / 2, bw - 2 * third - pad, nm, 1, 1);
+            if (line[0]) chal_text(fs, 700, 0xFFFFFF, pad, (bh - fs * 13 / 10) / 2, third, line, 0, 1);
+            if (life >= 0) {
+                const int lw = third - pad, lh = bh / 4;
+                chal_box(bw - pad - lw, (bh - lh) / 2, lw, lh, CHAL_LINE);
+                chal_box(bw - pad - lw, (bh - lh) / 2, lw * life / 100, lh, life < 25 ? 0xE05040 : 0x60C070);
+            } else {
+                snprintf(line, sizeof line, "%d:%02d", secs / 60, secs % 60);
+                chal_text(fs, 700, secs <= 10 && on >= 0 && on < CHAL_N && chal_secs[on] ? 0xF08070 : 0xFFFFFF, bw - third, (bh - fs * 13 / 10) / 2, third - pad, line, 1, 1);
+            }
+        }
+        chal_g.flush();
+    }
+    const uint32_t a = show == 3 ? 190 : 238;
+    for (int y = 0; y < bh && y0 + y < h; y++) {
+        uint32_t *o = px + (size_t)(y0 + y) * (size_t)w + x0;
+        const uint32_t *q = chal_g.px + (size_t)y * (size_t)bw;
+        for (int x = 0; x < bw && x0 + x < w; x++) {
+            const uint32_t p = o[x], c = q[x], b = (c & 0xFFFFFFu) == CHAL_BACK ? a : 256;
+            const uint32_t rb = ((p & 0xFF00FFu) * (256 - b) + (c & 0xFF00FFu) * b) >> 8 & 0xFF00FFu, g = ((p & 0xFF00u) * (256 - b) + (c & 0xFF00u) * b) >> 8 & 0xFF00u;
+            o[x] = 0xFF000000u | rb | g;
+        }
+    }
+}
 static int shape_look(void)                               /* once a picture: 1 = show it as 16:9 */
 {
     static unsigned was[3];
@@ -14855,9 +15031,10 @@ static void pic_show(const uint32_t *px, int w, int h, int ready)   /* Windows a
         pic_enlarge(even, w, h, big, dw, dh);
         px = big; w = dw; h = dh;
     }
-    if (!ready && px != big && (hint_alpha(host_us()) || stats_shown || lock_marked())) { memcpy(even, px, (size_t)w * (size_t)h * 4); px = even; }
+    if (!ready && px != big && (hint_alpha(host_us()) || stats_shown || chal_n.show || lock_marked())) { memcpy(even, px, (size_t)w * (size_t)h * 4); px = even; }
     lock_draw((uint32_t *)px, w, h);
     hint_draw((uint32_t *)px, w, h);                      /* (never into the game's own picture) */
+    chal_draw((uint32_t *)px, w, h);                      /* the challenges: their list, the count and time, how it went */
     stats_draw((uint32_t *)px, w, h);                     /* F3 */
     RtBmi bi = {40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0};
     w_SetStretchBltMode(dc, 3);
@@ -17112,6 +17289,7 @@ void rt_xml_begin(CPUContext *ctx)
     n[i] = 0;
     if (!_stricmp(n, "UI\\CustomizeScreen.xml") && cos_on()) xml_kind = 1;
     if (!_stricmp(n, "UI\\ChooseCostumeScreen.xml") && cuf_list >= 0) xml_kind = 2;
+    if (!_stricmp(n, "UI\\MainMenuScreen.xml")) xml_kind = 3;
 }
 void rt_xml_alloc(CPUContext *ctx)
 {
@@ -17178,6 +17356,37 @@ static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t r
         XML_PUT(g1, eye - g1);
         XML_PUT(cos_button, strlen(cos_button));
         XML_PUT(eye, strlen(eye));
+    } else if (kind == 3) {
+        /* the main menu: "LevelButton", the developers' own (unseen in the finished game), becomes CHALLENGE, between Multiplayer and
+           Credits; the five closer together (rt_chal_button makes it one to choose) */
+        static const struct { const char *name, *y; } at[5] = {{"ContinueButton", "100"}, {"StoryButton", "156"}, {"MultiplayerButton", "212"}, {"LevelButton", "268"}, {"CreditsButton", "324"}};
+        char *g0 = strstr(t, "<ControlGrid"), *g1 = g0 ? strstr(g0, "</ControlGrid>") : NULL, *p = g1;
+        if (!g1) { free(t); return 0; }
+        XML_PUT(t, g0 - t);
+        static const char cg[] = "<ControlGrid Enabled=\"true\" StartControl=\"ContinueButton\">\n";
+        XML_PUT(cg, sizeof cg - 1);
+        for (int i = 0; i < 5; i++) {
+            char c[400];
+            const int k = snprintf(c, sizeof c, "<Control Name=\"%s\">\n<Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"%s\" SoundID=\"Scroll\"/>\n"
+                                   "<Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"%s\" SoundID=\"Scroll\"/>\n</Control>\n", at[i].name, at[(i + 4) % 5].name, at[(i + 1) % 5].name);
+            XML_PUT(c, k);
+        }
+        for (int done = 0;;) {                            /* from element to element: the five get their new places */
+            char *e = strstr(p, "<ScreenElement Name=\""), *stop = e ? strstr(e, "\" Type=") : NULL;
+            int i = 0;
+            if (!stop) { if (done != 5) { free(t); return 0; } XML_PUT(p, strlen(p)); break; }
+            for (e += 21; i < 5; i++) if (strlen(at[i].name) == (size_t)(stop - e) && !memcmp(e, at[i].name, stop - e)) break;
+            if (i == 5) { XML_PUT(p, stop - p); p = stop; continue; }
+            char *y = strstr(stop, "YPos=\""), *q = y ? strchr(y + 6, '"') : NULL;
+            if (!q || q - y > 10) { free(t); return 0; }
+            XML_PUT(p, y + 6 - p); XML_PUT(at[i].y, 3); p = q; done++;
+            if (i == 3) {
+                char *x = strstr(p, "\"DBG Level Select\""), *a = x ? strstr(x, "Horz=\"Top\" Vert=\"Left\"") : NULL, *z = x ? strstr(x, "</ScreenElement>") : NULL;
+                if (!x) { free(t); return 0; }
+                XML_PUT(p, x - p); XML_PUT("\"UI_CHALLENGE\"", 14); p = x + 18;
+                if (a && z && a < z) { XML_PUT(p, a - p); XML_PUT("Horz=\"Center\" Vert=\"Center\"", 27); p = a + 22; }
+            }
+        }
     } else {
         /* the costume screen: one more in its row, a copy of the Kamino uniform's (Costume0) under other names */
         static const char a0[] = "<ScreenElement Name=\"Costume0\"", a1[] = "<ScreenElement Name=\"Costume1\"";
@@ -19208,6 +19417,11 @@ static void dbg_keys(int now)
     for (int i = 0; i < 6; i++) MEM_WRITE8(DBG_KEYS + code[i], now >> i & 1);
     MEM_WRITE8(DBG_KEYS + 524u, 0);
 }
+static void dbg_quit(CPUContext *ctx)                     /* to the main menu, as the pause menu's own Quit does it: the story's keeper (game +1124) forgets
+                                                             the level to go on with (or the same one just loads again) and ends this one */
+{
+    dbg_method(ctx, MEM_READ32(MEM_READ32(0x8070AEE0u - 18404u) + 1124u), 80, 0);
+}
 static void dbg_close(CPUContext *ctx, uint32_t m)
 {
     for (int d = (int)MEM_READ32(m + 184u); d >= 0; d--) if (d < 20) dbg_method(ctx, MEM_READ32(m + 104u + 4u * (uint32_t)d), 24, 0);   /* each screen left */
@@ -19243,7 +19457,7 @@ void rt_dbg_menu(CPUContext *ctx)
             dbg_close(ctx, m);
             const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u) + 0x10000u;
             if (a == 5) { MEM_WRITE8(0x8070AEE0u - 21804u, 1); MEM_WRITE8(g - 20730u, 1); }   /* (as 800FB360, the pause menu's own restart) */
-            if (a == 6) { MEM_WRITE8(g - 20732u, 1); MEM_WRITE8(0x80600000u + 14072u, 0); MEM_WRITE32(0x8070AEE0u - 21704u, 0xFFFFFFFFu); }   /* (800FB330) */
+            if (a == 6) dbg_quit(ctx);
         }
         in = 0;
         return;
@@ -19271,6 +19485,473 @@ void rt_dbg_menu(CPUContext *ctx)
 }
 /* its message boxes run a loop of their own until they are answered: left out (they only say that something is done) */
 int rt_dbg_ask(CPUContext *ctx) { ctx->r[3] = 0; return 1; }
+/* ---- Challenges (chal_draw has what is on the picture) ----
+   What the disc has: the names and texts, a "LevelButton" in the main menu nobody ever sees, and the places. What it hasn't: the
+   screens' code, the rules, the levels' own challenge scripts. So:
+   - LevelButton is made CHALLENGE (xml_change, rt_chal_button); choosing it opens the list here (rt_chal_press);
+   - a challenge starts its level at a checkpoint near its place, the way the developers' level list does (800FD7C0). Meanwhile no
+     profile is chosen and saving is off (the save object, game +64K -21600: +8 which, +1377 "don't save"), so neither the story's
+     progress nor its checkpoint changes; back from the level (rt_chal_back) the player's profile is read again;
+   - the level's own scripts go on; a few of their functions do nothing or something else while a challenge is on (chal_script:
+     changed in memory as the script is loaded, every time). Rules, counts and waves are below, with the game's own functions for them
+     (those its scripts call: r3 = the place of result and arguments). */
+enum {CH_PUSH, CH_PANIC, CH_BOWL, CH_MIND, CH_LIFT};
+static const struct { const char *name, *body, *level; int at; } chal_def[CHAL_N] = {
+    {"UI_CHALLENGE_KAM1_1PUSHBRO", "UI_CHALLENGE_KAM1_1PUSHBRO_BODY", "Kamino1_1", 140},
+    {"UI_CHALLENGES_KAM1_1PLATPANIC", "UI_CHALLENGE_KAM1_1PLATPANIC_BODY", "Kamino1_1", 140},
+    {"UI_CHALLENGE_CATO1_1BOWLING", "UI_CHALLENGE_CATO1_1BOWLING_BODY", "Cato1_1", 40},
+    {"UI_CHALLENGE_DAG1_1MENTALBREAK", "UI_CHALLENGE_DAG1_1MENTALBREAK_BODY", "Dagobah1_1", 60},
+    {"UI_CHALLENGE_REB1_3ENGELEV", "UI_CHALLENGE_REB1_3ENGELEV_BODY", "Rebel1_3", 50}};
+#define CHAL_NONE 0xFFFFFFFFu
+typedef struct { uint32_t who; int alive, out; } ChalFoe;
+static struct {
+    int state;                                            /* 0 not ready, 1 it runs, 2 won, 3 lost */
+    int kept, slot, lock;                                 /* the player's profile, put aside */
+    int again, press, was, start;                         /* open the list in the menu; the choice made; the buttons; what to start */
+    uint32_t menu, hero;
+    double wait, t, end, next, life, clear;
+    uint64_t tick;
+    int patched, group, foes, kills, falls, pins;
+    ChalFoe foe[24];
+    uint32_t stat[6]; double stat_t[6];
+    uint32_t ball[5]; float home[5][3], ball_p[5][3]; double ball_t[5];
+    float base_y, in_p[3]; int in_hall;
+    float mouse[2];
+} chal;
+static struct { unsigned opened, started, ready, won, lost, kills, falls, statues, pins, spawned, balls, fouls, leaves, held; float low; char note[160]; } chal_c;
+static uint32_t chal_game(void) { return MEM_READ32(0x8070AEE0u - 18404u); }
+static uint32_t chal_put(CPUContext *ctx, const char *s)  /* a text for the game, below its stack */
+{
+    const uint32_t a = cuf_room(ctx) + 0x100u;
+    uint32_t i = 0;
+    for (; s[i] && i < 0x200u; i++) MEM_WRITE8(a + i, (uint8_t)s[i]);
+    MEM_WRITE8(a + i, 0);
+    return a;
+}
+static uint32_t chal_call(CPUContext *ctx, uint32_t fn, uint32_t a, uint32_t b, uint32_t c) { return cuf_call(ctx, cuf_room(ctx) + 0x40u, fn, a, b, c, 0); }
+static uint32_t chal_nat(CPUContext *ctx, uint32_t fn, int n, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g)   /* one of the scripts' functions */
+{
+    const uint32_t v[7] = {a, b, c, d, e, f, g}, at = cuf_room(ctx) + 0x400u;
+    for (int i = 0; i < 12; i++) MEM_WRITE32(at + 4u * (uint32_t)i, i < n ? v[i] : 0);
+    cuf_call(ctx, cuf_room(ctx) + 0x40u, fn, at, 0, 0, 0);
+    return MEM_READ32(at);
+}
+static uint32_t chal_f(float f) { uint32_t v; memcpy(&v, &f, 4); return v; }
+static uint32_t chal_sym(CPUContext *ctx, char kind, const char *name)   /* the scripts' names: C a function (where in the code), D a thing or value (its address), I a number */
+{
+    const uint32_t e = chal_call(ctx, 0x801EB940u, chal_put(ctx, name), 0, 0);
+    if (!qte_addr_ok(e) || MEM_READ8(e) != (uint8_t)kind) { snprintf(chal_c.note, sizeof chal_c.note, "not found: %.120s", name); return CHAL_NONE; }
+    return MEM_READ32(e + 12u);
+}
+static uint32_t chal_obj(CPUContext *ctx, const char *name) { const uint32_t a = chal_sym(ctx, 'D', name); return qte_addr_ok(a) ? a : 0; }
+static void chal_look(CPUContext *ctx, const char *tag, char *to, size_t room)   /* a text in the player's language */
+{
+    const uint32_t e = chal_call(ctx, 0x801EBBD0u, chal_put(ctx, tag), 0, 0);
+    const char *s = qte_addr_ok(e) ? (const char *)nat_str(MEM_READ32(e + 4u)) : NULL;
+    size_t n = 0;
+    if (!s && to[0]) return;                              /* (what was found before stays) */
+    if (!s) s = tag;
+    while (*s && n + 4 < room) {
+        if (s[0] == '@' && s[1] == '@') {                 /* @@doubleNewLine@@ and the like */
+            const char *z = strstr(s + 2, "@@");
+            if (z && z - s < 40) { if (strstr(s, "ewLine") && strstr(s, "ewLine") < z) to[n++] = '\n'; s = z + 2; continue; }
+        }
+        to[n++] = *s++;
+    }
+    while (n && ((uint8_t)to[n - 1] & 0xC0) == 0x80 && n + 4 >= room) n--;   /* (never half a letter) */
+    to[n] = 0;
+}
+static void chal_texts(CPUContext *ctx)
+{
+    chal_look(ctx, "UI_CHALLENGE", chal_n.title, sizeof chal_n.title);
+    for (int i = 0; i < CHAL_N; i++) {
+        chal_look(ctx, chal_def[i].name, chal_n.name[i], sizeof chal_n.name[i]);
+        chal_look(ctx, chal_def[i].body, chal_n.body[i], sizeof chal_n.body[i]);
+    }
+    chal_look(ctx, "UI_CHALRES_SUCCESS_PREFIX", chal_n.good, sizeof chal_n.good);
+    chal_look(ctx, "UI_CHALLENGE_RESULT_FAILED", chal_n.bad, sizeof chal_n.bad);
+    if (strchr(chal_n.bad, '\n')) *strchr(chal_n.bad, '\n') = 0;   /* (its second line asks "Try again?": that is a line to choose here) */
+    chal_look(ctx, "UI_RETRYCHALLENGE", chal_n.again, sizeof chal_n.again);
+    chal_look(ctx, "UI_NEWCHALLENGE", chal_n.other, sizeof chal_n.other);
+}
+static void chal_sound(CPUContext *ctx, const char *name) /* the menu's own sounds */
+{
+    if (chal_n.on >= 0 || !qte_addr_ok(chal.menu)) return;   /* (none in a level: the menu is gone there) */
+    const uint32_t s = chal_call(ctx, 0x802D68A0u, chal.menu, chal_put(ctx, name), 0);
+    if (s) chal_call(ctx, 0x802D6910u, chal.menu, s, 0);
+}
+static int chal_held(void)                                /* as dbg_held, and the mouse: the line it points at, its button */
+{
+    int h = dbg_held(), pt[2];
+    if (in_front() && gx_pic_w > 0 && gx_pic_h > 0 && w_GetCursorPos && w_GetCursorPos(pt) && w_ScreenToClient(gx_hwnd, pt)) {
+        const float x = (float)(pt[0] - gx_pic_x) / (float)gx_pic_w, y = (float)(pt[1] - gx_pic_y) / (float)gx_pic_h;
+        const int n = chal_n.show == 1 ? CHAL_N : 2, i = chal_n.row_h > 0 && y >= chal_n.row_y0 ? (int)((y - chal_n.row_y0) / chal_n.row_h) : -1;
+        const int on = x >= chal_n.x0 && x <= chal_n.x1 && i >= 0 && i < n;
+        if (on && (fabsf(x - chal.mouse[0]) + fabsf(y - chal.mouse[1]) > 0.002f)) chal_n.sel = i;
+        chal.mouse[0] = x; chal.mouse[1] = y;
+        if (key_raw(1)) h |= on ? 16 : 128;
+        if (key_raw(2)) h |= 32;
+    }
+    return h;
+}
+static void chal_open(CPUContext *ctx, int show)
+{
+    chal_texts(ctx);
+    chal_n.sel = show == 1 ? (chal_n.on >= 0 ? chal_n.on : chal_n.sel >= 0 && chal_n.sel < CHAL_N ? chal_n.sel : 0) : chal.state == 2 ? 1 : 0;
+    chal.press = 0; chal.was = 255;                       /* (what is held now doesn't count) */
+    chal.mouse[0] = chal.mouse[1] = 9;
+    chal_n.row_h = 0;
+    chal_n.show = show; chal_n.open = 1;
+    chal_c.opened++;
+}
+static void chal_begin(CPUContext *ctx, int i)            /* from the main menu: as its own "Continue" does it */
+{
+    const uint32_t g = chal_game(), m = MEM_READ32(g + 0x10000u - 21600u), id = cuf_room(ctx) + 0x400u;
+    if (qte_addr_ok(m) && !chal.kept) {
+        chal.kept = 1; chal.slot = (int)MEM_READ32(m + 8u); chal.lock = MEM_READ8(m + 1377u);
+        MEM_WRITE32(m + 8u, 0xFFFFFFFFu); MEM_WRITE8(m + 1377u, 1);
+    }
+    chal_n.on = i; chal.state = 0; chal.wait = 0; chal.patched = 0; chal.menu = 0;
+    chal_n.show = 0; chal_n.open = 0;
+    MEM_WRITE32(id, MEM_READ32(0x8070AEE0u - 18056u));
+    chal_call(ctx, 0x8012AE90u, id, 0, 0);                /* the menu closes, its music ends */
+    chal_call(ctx, 0x802EBEF0u, MEM_READ32(0x8070AEE0u - 28184u), 0, 0);
+    MEM_WRITE32(0x8070AEE0u - 28184u, 0xFFFFFFFFu);
+    chal_call(ctx, 0x800FD7C0u, g, chal_put(ctx, chal_def[i].level), (uint32_t)chal_def[i].at);
+    chal_c.started++;
+}
+void rt_chal_before(CPUContext *ctx) { (void)ctx; }
+void rt_chal_button(CPUContext *ctx)                      /* the main menu is made: it switches LevelButton off; on again */
+{
+    if (!qte_addr_ok(ctx->r[3])) return;
+    const uint32_t b = MEM_READ32(ctx->r[3] + 304u);
+    if (!qte_addr_ok(b)) return;
+    chal.menu = ctx->r[3];
+    dbg_method(ctx, b, 60, 1);                            /* seen */
+    dbg_method(ctx, b, 64, 0);                            /* to be chosen */
+}
+/* "Is a screen up that stops the game?" (the pause screen is one: ShouldPause in its file). The main loop asks it every frame and then
+   leaves out characters, physics, scripts and effects; the scripts' own turn asks it too. The result counts as such a screen. */
+int rt_chal_stops(CPUContext *ctx)
+{
+    if (!chal_n.open || chal_n.show != 2) return 0;
+    chal_c.held++;
+    ctx->r[3] = 1;
+    return 1;
+}
+void rt_chal_lit(CPUContext *ctx)                         /* another button is pointed at: it darkens its own four and lights the new one */
+{
+    if (!qte_addr_ok(ctx->r[3])) return;
+    const uint32_t b = MEM_READ32(ctx->r[3] + 304u);
+    chal.menu = ctx->r[3];
+    if (qte_addr_ok(b) && MEM_READ32(b + 4u) != 2) dbg_method(ctx, b, 64, 0);
+}
+int rt_chal_press(CPUContext *ctx)
+{
+    const uint32_t s = ctx->r[3];
+    if (chal_n.open) { ctx->r[3] = 1; return 1; }
+    if (ctx->r[4] || ctx->r[6] != 1 || ctx->r[5] != 17 || !MEM_READ8(0x806A0000u - 32640u + 24u) || MEM_READ32(s + 296u) != MEM_READ32(s + 304u)) return 0;
+    chal.menu = s;
+    chal_sound(ctx, "Confirm");
+    chal_open(ctx, 1);
+    ctx->r[3] = 1;
+    return 1;
+}
+static uint32_t chal_code(CPUContext *ctx, const char *name) { const uint32_t c = chal_sym(ctx, 'C', name); return c == CHAL_NONE ? 0 : MEM_READ32(0x8070AEE0u - 20520u) + 2u * c; }
+static int chal_empty(CPUContext *ctx, const char *name)  /* this script function does nothing now: enter (101 n), return (0) */
+{
+    const uint32_t a = chal_code(ctx, name);
+    if (!a || MEM_READ16(a) != 0x101u) return 0;
+    MEM_WRITE16(a + 4u, 0);
+    return 1;
+}
+void rt_chal_script(CPUContext *ctx)                      /* a level's script is loaded */
+{
+    if (chal_n.on < 0 || !ctx->r[3]) return;
+    int ok = 0;
+    switch (chal_n.on) {
+    case CH_PUSH: case CH_PANIC: ok = chal_empty(ctx, "void _LP_Encounter3_openExitElevator()"); break;   /* (the story's fight there) */
+    case CH_BOWL: ok = chal_obj(ctx, "CPhysicsObject PhysicsSculptSphere08") != 0; break;
+    case CH_MIND: {
+        ok = chal_empty(ctx, "void trg_BreakStatues0_onActorEnter(@CTrigger,@CActor)") &   /* (the story breaks them as you pass) */
+             chal_empty(ctx, "void trg_BreakStatues1_onActorEnter(@CTrigger,@CActor)") & chal_empty(ctx, "void trg_BreakStatues2_onActorEnter(@CTrigger,@CActor)");
+        const uint32_t a = ok ? chal_code(ctx, "void setupLevel()") + 0xBu * 2u : 0;   /* enablePlayerSkills(false) there: true */
+        if (a && MEM_READ16(a) == 0x186u && MEM_READ16(a + 2u) == 8u) MEM_WRITE16(a, 0x586u);
+        break; }
+    case CH_LIFT: ok = chal_sym(ctx, 'D', "bool g_bFalElv_WallScroll_Over") != CHAL_NONE; break;
+    }
+    if (ok) { chal.patched = 1; chal.state = 0; chal.wait = 0; chal_c.note[0] = 0; }
+}
+static uint32_t chal_hero(CPUContext *ctx)
+{
+    const uint32_t a = chal_obj(ctx, "@CRFCharacter gHero"), h = a ? MEM_READ32(a) : 0;
+    return qte_addr_ok(h) && qte_addr_ok(MEM_READ32(h)) ? h : 0;
+}
+static int chal_dead(CPUContext *ctx, uint32_t who) { return dbg_method(ctx, who, 348, 0) != 0; }
+static void chal_move(CPUContext *ctx, uint32_t who, float x, float y, float z, float yaw)
+{
+    chal_nat(ctx, 0x80130AF0u, 7, who, chal_f(x), chal_f(y), chal_f(z), chal_f(yaw), 0, 0);
+}
+static void chal_skill(CPUContext *ctx, const char *name, int on)
+{
+    char s[80];
+    snprintf(s, sizeof s, "SKILL_UPGRADE %s", name);
+    const uint32_t v = chal_sym(ctx, 'I', s);
+    if (v != CHAL_NONE) chal_nat(ctx, 0x802A1900u, 2, v, (uint32_t)on, 0, 0, 0, 0, 0);
+}
+static const char *const chal_stat[6] = {"CBreaker TwistedPassage_MudBreaker_1", "CBreaker TwistedPassage_MudBreaker_2", "CBreaker TwistedPassage_MudBreaker_3",
+    "CBreaker TwistedPassage_MudBreaker_01", "CBreaker TwistedPassage_MudBreaker_02", "CBreaker TwistedPassage_MudBreaker_03"};
+static const char *const chal_ball[5] = {"CPhysicsObject PhysicsSculptSphere08", "CPhysicsObject PhysicsSculptSphere09", "CPhysicsObject PhysicsSculptSphere11",
+    "CPhysicsObject PhysicsSculptSphere10", "CPhysicsObject PhysicsSculptSphere12"};
+static const float chal_pin[6][2] = {{-720, -13}, {-713, -18}, {-713, -8}, {-706, -23}, {-706, -13}, {-706, -3}};   /* (the closed gate is at -694) */
+#define CHAL_FOUL (-748.f)
+static int chal_ready(CPUContext *ctx)                    /* the level runs: put its things in place. 0: something isn't there */
+{
+    memset(chal.foe, 0, sizeof chal.foe);
+    chal.foes = chal.kills = chal.falls = chal.pins = chal.in_hall = 0;
+    chal.t = chal.end = chal.next = chal.clear = 0; chal.life = 1; chal.group = -1;
+    chal.base_y = (float)mem_read_f32(chal.hero + 64u);
+    if (chal_n.on == CH_PUSH || chal_n.on == CH_PANIC) {
+        const uint32_t kind = chal_sym(ctx, 'I', "eSpawnType eSpawnType_Distributed"), pool = chal_obj(ctx, "CActorGroup SharedStormtroopers"), lead = chal_obj(ctx, "CActorGroup SharedStormLeaders"),
+                       from = chal_obj(ctx, "CActorGroup LPFinal1Spawns"), top = chal_obj(ctx, "CPlatform LP_elevatorDoor2Top"), low = chal_obj(ctx, "CPlatform LP_elevatorDoor2Bottom"),
+                       go = chal_sym(ctx, 'C', "void LPFinal1_Spawn(int,@CRFCharacter)");
+        if (kind == CHAL_NONE || go == CHAL_NONE || !pool || !from || !top || !low) return 0;
+        const uint32_t g = chal_nat(ctx, 0x8030C050u, 3, 0, kind, 0, 0, 0, 0, 0);
+        chal_nat(ctx, 0x8030C1E0u, 6, 0, g, pool, 5, 1, 0xFFFFFFFFu, 0);          /* up to five at a time, without end */
+        if (lead && chal_n.on == CH_PANIC) chal_nat(ctx, 0x8030C1E0u, 6, 0, g, lead, 1, 1, 0xFFFFFFFFu, 0);
+        chal_nat(ctx, 0x8030C280u, 3, 0, g, from, 0, 0, 0, 0);
+        chal_nat(ctx, 0x8030C0A0u, 3, 0, g, go, 0, 0, 0, 0);                      /* each walks out onto the platform, as in the story */
+        chal_nat(ctx, 0x80158970u, 1, top, 0, 0, 0, 0, 0, 0);
+        chal_nat(ctx, 0x80158970u, 1, low, 0, 0, 0, 0, 0, 0);
+        chal.group = (int)g;
+    } else if (chal_n.on == CH_BOWL) {
+        for (int i = 0; i < 5; i++) {
+            const uint32_t b = chal.ball[i] = chal_obj(ctx, chal_ball[i]);
+            if (!b) return 0;
+            for (int k = 0; k < 3; k++) chal.home[i][k] = (float)mem_read_f32(b + 60u + 4u * (uint32_t)k);
+            chal.ball_t[i] = 0;
+        }
+        for (int i = 3; i < 5; i++) {                     /* the two by the gate: back to the others */
+            chal.home[i][0] = -800; chal.home[i][1] = chal.home[2][1]; chal.home[i][2] = i == 3 ? 4.f : -30.f;
+            chal_move(ctx, chal.ball[i], chal.home[i][0], chal.home[i][1], chal.home[i][2], 90);
+        }
+        static const char *const not[] = {"eSkill_ForcePush", "eSkill_ForceRepulse", "eSkill_ForceLightning", "eSkill_SaberThrow", "eSkill_MindTrick", "eSkill_ForceRage"};
+        for (unsigned i = 0; i < sizeof not / sizeof not[0]; i++) chal_skill(ctx, not[i], 0);
+        chal_skill(ctx, "eSkill_ForceGrip", 1);
+        chal_nat(ctx, 0x801EE840u, 1, 0, 0, 0, 0, 0, 0, 0);   /* the pins don't shoot */
+        chal_n.life = -1;
+    } else if (chal_n.on == CH_MIND) {
+        for (int i = 0; i < 6; i++) { if (!(chal.stat[i] = chal_obj(ctx, chal_stat[i]))) return 0; chal.stat_t[i] = 0; if (MEM_READ8(chal.stat[i] + 192u)) chal_call(ctx, 0x8020DA40u, chal.stat[i], 0, 0); }
+    }
+    chal_n.goal = chal_goal[chal_n.on]; chal_n.count = 0; chal_n.secs = chal_secs[chal_n.on]; chal_n.life = chal_n.on == CH_MIND ? 100 : -1;
+    chal_texts(ctx);
+    chal_n.show = 3;
+    chal.state = 1;
+    chal_c.ready++;
+    return 1;
+}
+static ChalFoe *chal_foe(uint32_t who)
+{
+    for (int i = 0; i < chal.foes; i++) if (chal.foe[i].who == who) return &chal.foe[i];
+    if (chal.foes >= 24) return NULL;
+    chal.foe[chal.foes] = (ChalFoe){who, 1, (float)mem_read_f32(who + 64u) < chal.base_y - 14.f};   /* (one still lying down there from before) */
+    return &chal.foe[chal.foes++];
+}
+static void chal_troops(CPUContext *ctx, double dt)       /* the platform's fights: who is down, who fell */
+{
+    const uint32_t mgr = MEM_READ32(chal_game() + 0x10000u - 21660u), id = cuf_room(ctx) + 0x400u;
+    MEM_WRITE32(id, (uint32_t)chal.group);
+    const uint32_t node = chal_call(ctx, 0x8030F9F0u, mgr, id, 0), grp = qte_addr_ok(node) ? MEM_READ32(node + 16u) : 0;
+    int living = 0;
+    if (qte_addr_ok(grp)) {
+        const uint32_t list = MEM_READ32(grp + 8u), n = MEM_READ32(grp + 12u);
+        for (uint32_t i = 0; i < n && i < 64 && qte_addr_ok(list); i++) { const uint32_t w = MEM_READ32(list + 4u * i); if (qte_addr_ok(w)) chal_foe(w); }
+    }
+    for (int i = 0; i < chal.foes; i++) {
+        ChalFoe *f = &chal.foe[i];
+        const int dead = chal_dead(ctx, f->who);
+        const float y = (float)mem_read_f32(f->who + 64u);
+        if (f->alive && dead) { f->alive = 0; chal.kills++; chal_c.kills++; }
+        else if (!f->alive && !dead) f->alive = 1;
+        if (y < chal_c.low && y > -9999.f) chal_c.low = y;
+        if (!f->out && y < chal.base_y - 14.f && y > chal.base_y - 2000.f) { f->out = 1; chal.falls++; chal_c.falls++; }   /* over the side, dead or alive */
+        else if (f->out && f->alive && y > chal.base_y - 5.f) f->out = 0;   /* (the game uses them again) */
+        living += f->alive;
+    }
+    chal.next -= dt;
+    if (chal.next <= 0 && living < 5) {
+        const uint32_t c = chal_sym(ctx, 'D', "int LPFinal1SpawnCount");
+        if (c != CHAL_NONE) MEM_WRITE32(c, 0);            /* (which of six places the next one walks to) */
+        chal_c.spawned += chal_nat(ctx, 0x8030C370u, 3, 0, (uint32_t)chal.group, 0, 0, 0, 0, 0);
+        chal.next = 1.5;
+    }
+    chal_n.count = chal_n.on == CH_PUSH ? chal.falls : chal.kills;
+}
+static void chal_bowl(CPUContext *ctx, double dt)
+{
+    int up = 0;
+    const float hx = (float)mem_read_f32(chal.hero + 60u);
+    if (hx > CHAL_FOUL) {                                 /* past the line: back to the start */
+        const uint32_t w = chal_obj(ctx, "CWayPoint wp_chk40_heroSpawnPnt");
+        if (w) chal_nat(ctx, 0x80130B70u, 2, chal.hero, w, 0, 0, 0, 0, 0);
+        chal_c.fouls++;
+    }
+    for (int i = 0; i < chal.foes; i++) {
+        ChalFoe *f = &chal.foe[i];
+        if (f->alive && (chal_dead(ctx, f->who) || (float)mem_read_f32(f->who + 64u) < chal.base_y - 20.f)) { f->alive = 0; chal.kills++; chal_c.pins++; }
+        up += f->alive;
+    }
+    if (up) chal.clear = 0; else chal.clear += dt;
+    if (!up && (chal.clear > 2.0 || !chal.pins)) {        /* six new ones */
+        const uint32_t pool = chal_obj(ctx, "CActorGroup StormTroopers"), w = chal_obj(ctx, "CWayPoint wp_chk40_heroSpawnPnt");
+        chal.foes = 0;
+        for (int i = 0; i < 6 && pool && w; i++) {
+            const uint32_t p = chal_nat(ctx, 0x8030C6C0u, 3, 0, pool, w, 0, 0, 0, 0);
+            if (!qte_addr_ok(p)) break;
+            chal_move(ctx, p, chal_pin[i][0], chal.base_y, chal_pin[i][1], -90);
+            chal_nat(ctx, 0x800CD300u, 2, p, 0, 0, 0, 0, 0, 0);   /* it stays where it is */
+            chal_foe(p);
+            chal_c.spawned++;
+        }
+        chal.pins++; chal.clear = 0;
+    }
+    for (int i = 0; i < 5; i++) {                         /* a ball thrown and at rest: it comes back */
+        const uint32_t b = chal.ball[i];
+        float p[3], far2 = 0, still = 0, hero2 = 0;
+        for (int k = 0; k < 3; k++) {
+            p[k] = (float)mem_read_f32(b + 60u + 4u * (uint32_t)k);
+            far2 += (p[k] - chal.home[i][k]) * (p[k] - chal.home[i][k]);
+            still += fabsf(p[k] - chal.ball_p[i][k]);
+            const float d = p[k] - (float)mem_read_f32(chal.hero + 60u + 4u * (uint32_t)k); hero2 += d * d;
+            chal.ball_p[i][k] = p[k];
+        }
+        if (far2 > 64.f && ((still < 0.02f + 0.5f * (float)dt && hero2 > 400.f) || p[1] < chal.base_y - 15.f)) chal.ball_t[i] += dt; else chal.ball_t[i] = 0;
+        if (chal.ball_t[i] > 1.2) {
+            chal_move(ctx, b, chal.home[i][0], chal.home[i][1] + 0.5f, chal.home[i][2], 90);
+            chal.ball_t[i] = 0; chal_c.balls++;
+        }
+    }
+    chal_n.count = chal.kills;
+}
+static void chal_mind(CPUContext *ctx, double dt)
+{
+    const float x = (float)mem_read_f32(chal.hero + 60u), y = (float)mem_read_f32(chal.hero + 64u), z = (float)mem_read_f32(chal.hero + 68u);
+    const float ox = x < 40 ? 40 - x : x > 150 ? x - 150 : 0, oz = z < -485 ? -485 - z : z > -375 ? z + 375 : 0;
+    if (ox == 0 && oz == 0) { chal.in_hall = 1; chal.in_p[0] = x; chal.in_p[1] = y; chal.in_p[2] = z; }
+    else if (chal.in_hall && (ox > 18 || oz > 18)) { chal_move(ctx, chal.hero, chal.in_p[0], chal.in_p[1] + 0.5f, chal.in_p[2], 0); chal_c.leaves++; }   /* (the story goes on out there) */
+    for (int i = 0; i < 6; i++) {
+        const uint32_t b = chal.stat[i];
+        if (!MEM_READ8(b + 192u)) { chal.stat_t[i] = 0; continue; }
+        if (chal.stat_t[i] == 0) { chal.kills++; chal_c.statues++; chal.life += 1.0 / 60; if (chal.life > 1) chal.life = 1; }
+        chal.stat_t[i] += dt + 1e-6;
+        if (chal.stat_t[i] > 3) {                         /* whole again, once nobody stands there (its middle: +148) */
+            const float dx = (float)mem_read_f32(b + 148u) + (float)mem_read_f32(b + 160u) - 2 * x, dz = (float)mem_read_f32(b + 156u) + (float)mem_read_f32(b + 168u) - 2 * z;
+            if (dx * dx + dz * dz > 4 * 144.f) { chal_call(ctx, 0x8020DA40u, b, 0, 0); chal.stat_t[i] = 0; }
+        }
+    }
+    if (chal.in_hall) chal.life -= dt / 70;               /* it runs out in 70 seconds; each statue gives a little over one back */
+    if (chal.life < 0) chal.life = 0;
+    const uint32_t most = chal_nat(ctx, 0x800D9EF0u, 2, 0, chal.hero, 0, 0, 0, 0, 0);
+    float m; memcpy(&m, &most, 4);
+    if (m > 0 && m < 1e6f) chal_nat(ctx, 0x800D9F30u, 2, chal.hero, chal_f(m * (float)(chal.life < 0.02 ? 0.02 : chal.life)), 0, 0, 0, 0, 0);
+    chal_n.life = (int)(chal.life * 100 + 0.999);
+    chal_n.count = chal.kills;
+}
+static void chal_stop(CPUContext *ctx, int won)
+{
+    chal.state = won ? 2 : 3; chal.end = 0;
+    chal_n.won = won;
+    if (won) chal_c.won++; else chal_c.lost++;
+}
+static void chal_hold(CPUContext *ctx, int on)            /* the sound; the game itself: rt_chal_stops */
+{
+    const uint32_t snd = MEM_READ32(0x8070AEE0u - 17936u);
+    if (snd) dbg_method(ctx, snd, 72, (uint32_t)on);
+}
+static void chal_panel(CPUContext *ctx)
+{
+    static uint64_t since, again;
+    const int h = chal_held(), n = chal_n.show == 1 ? CHAL_N : 2;
+    const uint64_t now = tb_now(), T = 60750000u;
+    int press = h & ~chal.was;
+    if ((h & 3) != (chal.was & 3)) { since = now; again = now + T * 2 / 5; }
+    else if ((h & 3) && now >= again) { press |= h & 3; again = now + T / 8; }
+    (void)since;
+    chal.was = h;
+    if (chal.press) {                                     /* chosen: once the button is up */
+        if (h & (16 | 32 | 64 | 128)) return;
+        const int what = chal.press, list = chal_n.show == 1;
+        chal.press = 0;
+        if (list && what == 2) { chal_n.show = 0; chal_n.open = 0; return; }
+        if (list) { chal_begin(ctx, chal_n.sel); return; }
+        const uint32_t g = chal_game() + 0x10000u;
+        chal_hold(ctx, 0);
+        chal_n.show = 0; chal_n.open = 0; chal.state = 0; chal.wait = 0;
+        if (what == 1 && chal_n.sel == 0) { MEM_WRITE8(0x8070AEE0u - 21804u, 1); MEM_WRITE8(g - 20730u, 1); }   /* from the checkpoint again (rt_dbg_menu: 5) */
+        else { chal.again = 1; chal.state = -1; dbg_quit(ctx); }
+        return;
+    }
+    if (press & 1) { chal_n.sel = (chal_n.sel + n - 1) % n; chal_sound(ctx, "Scroll"); }
+    if (press & 2) { chal_n.sel = (chal_n.sel + 1) % n; chal_sound(ctx, "Scroll"); }
+    if (press & 16) { chal.press = 1; chal_sound(ctx, "Confirm"); }
+    else if (press & 32) chal.press = 2;                  /* (at the result: back to the list) */
+}
+void rt_chal(CPUContext *ctx)                             /* once a frame, in the menus and in the game */
+{
+    static int in;
+    if (in) return;
+    const uint64_t now = tb_now();
+    double dt = chal.tick ? (double)(now - chal.tick) / 60750000.0 : 0;
+    chal.tick = now;
+    if (dt > 0.1) dt = 0.1;
+    in = 1;
+    if (chal_n.open) chal_panel(ctx);
+    else if (chal.again && chal_n.on < 0 && qte_addr_ok(chal.menu) && MEM_READ8(0x806A0000u - 32640u + 24u)) { if ((chal.wait += dt) > 0.4) { chal.again = 0; chal_n.on = -1; chal_open(ctx, 1); } }
+    else if (chal_n.on >= 0 && chal.patched && chal.state >= 0 && !game_paused && !dbg_open) {
+        chal.hero = chal_hero(ctx);
+        if (!chal.hero) chal_n.show = 0;
+        else if (chal.state == 0) {
+            if ((chal.wait += dt) > 1.0 && !chal_dead(ctx, chal.hero) && !chal_ready(ctx)) { chal.patched = 0; chal_n.show = 0; }
+        } else if (chal.state == 1) {
+            chal.t += dt;
+            const int secs = chal_secs[chal_n.on];
+            if (chal_dead(ctx, chal.hero)) chal_stop(ctx, 0);
+            else {
+                switch (chal_n.on) {
+                case CH_PUSH: case CH_PANIC: chal_troops(ctx, dt); break;
+                case CH_BOWL: chal_bowl(ctx, dt); break;
+                case CH_MIND: chal_mind(ctx, dt); if (chal.life <= 0) chal_stop(ctx, 0); break;
+                case CH_LIFT: { const uint32_t o = chal_sym(ctx, 'D', "bool g_bFalElv_WallScroll_Over"); if (o != CHAL_NONE && MEM_READ32(o)) chal_stop(ctx, 1); break; }
+                }
+                if (chal.state == 1 && chal_n.goal && chal_n.count >= chal_n.goal) { chal_n.count = chal_n.goal; chal_stop(ctx, 1); }
+                else if (chal.state == 1 && secs && chal.t >= secs) chal_stop(ctx, 0);
+                const int left = secs ? (int)(secs - chal.t + 0.999) : (int)chal.t;
+                chal_n.secs = left < 0 ? 0 : left;
+            }
+        } else if ((chal.end += dt) > (chal.state == 2 ? 1.0 : 0.4)) { chal_open(ctx, 2); chal_hold(ctx, 1); }
+    }
+    in = 0;
+}
+void rt_chal_back(CPUContext *ctx)                        /* the levels are over, the main menu comes: the player's profile back */
+{
+    const uint32_t m = MEM_READ32(chal_game() + 0x10000u - 21600u);
+    if (!chal.kept) return;
+    chal.kept = 0;
+    chal_n.show = 0; chal_n.open = 0; chal.state = 0; chal.patched = 0; chal.wait = 0;
+    if (chal.again) chal_n.sel = chal_n.on;
+    chal_n.on = -1;
+    if (!qte_addr_ok(m)) return;
+    MEM_WRITE8(m + 1377u, chal.lock);
+    if (chal.slot >= 0 && chal.slot < 3) chal_call(ctx, 0x800EC870u, m, (uint32_t)chal.slot, 0);
+    MEM_WRITE8(0x8070AEE0u - 17952u, 0);                  /* (the main menu itself, not the choice of a profile before it) */
+}
+static void chal_report(void)
+{
+    if (!chal_c.opened && !chal_c.started) return;
+    out("Challenges: list or result opened %u time(s), started %u, ready %u, won %u, lost %u; enemies %u, down %u, over the side %u (lowest %.0f, floor %.0f), statues %u, pins %u, balls back %u, past the line %u, out of the hall %u, stopped at the result %u time(s) asked%s%s\n",
+        chal_c.opened, chal_c.started, chal_c.ready, chal_c.won, chal_c.lost, chal_c.spawned, chal_c.kills, chal_c.falls, chal_c.low, chal.base_y, chal_c.statues, chal_c.pins, chal_c.balls, chal_c.fouls, chal_c.leaves, chal_c.held,
+        chal_c.note[0] ? "; " : "", chal_c.note);
+}
 static uint16_t input_read(void)
 {
     pause_look();
@@ -19280,7 +19961,7 @@ static uint16_t input_read(void)
                (ply_dev[0] < 0 || ply_dev[0] == 5);
     const uint16_t b = input_read_();
     kb_duel = 0; kb_story = 0;
-    return dbg_open ? 0 : b;                              /* (the developer menu: rt_dbg_menu has the buttons) */
+    return dbg_open || chal_n.open ? 0 : b;                              /* (the developer menu: rt_dbg_menu has the buttons) */
 }
 /* Start (a controller) and Esc: while playing they open the pause menu (the Wii's 2, for a moment; + would turn the camera), and
    in it they go back out (B). What a press means is settled as it starts, so the one that opened the menu doesn't close it again
@@ -23344,6 +24025,7 @@ static void rt_stop(const char *fmt, ...)
         g_fib_n, g_switches, g_irqs, dec_fires, vi_frames, g_fib_reused);
     out("Timer: came at most %.1f ms late; waits of over 20 s that ran to their very end: %llu\n", (double)dec_late_max / 60750.0, dec_long_n);
     { int any = 0; out("Cheats (unlocked without earning):"); for (int i = 0; i < UL_N; i++) if (ul_on[i]) { out(" %s", ul_name[i]); any = 1; } out("%s\n", any ? "" : " none"); }
+    chal_report();
     if (cuf_list) out("Shackled Starkiller: %s, %s; the cuffs put on %u time(s), left out %u, its picture made %u%s%s\n", cuf_list > 0 ? "in the costume list" : "the costume list isn't as expected", cuf_wear ? "in use" : "not in use", cuf_n.made, cuf_n.kept, cuf_n.drawn, cuf_n.why[0] ? ", last: " : "", cuf_n.why);
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
     if (frz_nsig) {

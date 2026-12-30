@@ -46,6 +46,7 @@ The first start builds the game on your PC. That takes about 10 minutes or more.
 - **Duel bots.** Up to three duel bots join your multiplayer matches and pick their own characters.
 - **Cheats.** Open costumes, crystals, levels, multiplayer characters and more in the launcher's Settings, Cheats. All off by default.
 - **Shackled Starkiller.** A tenth costume, open from the start: the Kamino uniform with the wrist binders the game has but never uses.
+- **Challenge mode** (rebuilt): the disc still has the names and texts of five challenges, but not their rules or menus. *Challenge* in the main menu opens them, all unlocked. They leave your story progress and saves alone.
 - **Working saves and movies.**
 - **Sharper pictures**, if you like: [make an HD texture pack](#good-to-know) from your own copy.
 
