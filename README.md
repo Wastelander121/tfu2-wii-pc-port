@@ -45,6 +45,7 @@ The first start builds the game on your PC. That takes about 10 minutes or more.
 - **Several players on one PC.** Join a multiplayer match with a second controller, or with the keyboard and mouse.
 - **Duel bots.** Up to three duel bots join your multiplayer matches and pick their own characters.
 - **Cheats.** Open costumes, crystals, levels, multiplayer characters and more in the launcher's Settings, Cheats. All off by default.
+- **Shackled Starkiller.** A tenth costume, open from the start: the Kamino uniform with the wrist binders the game has but never uses.
 - **Working saves and movies.**
 - **Sharper pictures**, if you like: [make an HD texture pack](#good-to-know) from your own copy.
 

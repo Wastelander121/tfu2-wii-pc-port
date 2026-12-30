@@ -1132,6 +1132,14 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x802D3F00: "rt_xml_begin",      # Costumes in the pause menu: a menu screen reads its XML file (r3 the screen, +0x40 its name) ...
              0x8017A030: "rt_xml_alloc",      # ... the room for it (called from 802D3FA8: room for a longer one) ...
              0x8017B320: "rt_xml_read",       # ... reading it (from 802D3FC0: read, then changed - see xml_change)
+             0x8021FD10: "rt_cuf_model",      # Shackled Starkiller: a model file is read (r4 the file, r5 its name) - see cuf_build ...
+             0x8017B370: "rt_cuf_seek", 0x8017B3C0: "rt_cuf_tell", 0x8017B230: "rt_cuf_peek", 0x8017AFE0: "rt_cuf_getc", 0x8017AE60: "rt_cuf_open",   # ... from here instead of the disc
+             0x80299BE0: "rt_cuf_data",       # ... the game's own data is read (r4 the file): one more costume in its list ...
+             0x80388E60: "rt_cuf_chosen",     # ... the player is made: which costume is chosen (r3 the list) ...
+             0x801694F0: "rt_cuf_find",       # ... a file is looked for by its number (r3, +512): its picture is made from the Kamino uniform's ...
+             0x80257300: "rt_cuf_pic",        # ... a picture is loaded (r4, +8 its number) ...
+             0x80267C40: "rt_cuf_pixels",     # ... its pixels are read (r3 where: +0 the memory, r4 bytes, r6 their kind) ...
+             0x8012FD30: "rt_cuf_text",       # ... a text by its name (r3 where, r4 the name): this costume's two are the texts themselves
              0x801E5500: "rt_aim_pointing",   # targeting asks "is the Remote pointing at the screen?": not, with the pointer hidden
              0x80223390: "rt_tag_frame",      # Frame rate above 30: a tag's place (a hand, a grapple point) at the animation's exact frame
              0x801B7DB0: "rt_cape_in",        # Frame rate above 30: capes and other hanging bones, one step (r3 them, f1 the step): made for its length
@@ -1182,18 +1190,18 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
     0x8039ACD0: (("/* 8039AD48 3860007D */ r3 = (uint32_t)125;  /* li */", "/* 8039AD48 3860007D */ r3 = (uint32_t)33;  /* li (PC: was 125) */"),
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
-QTE_SIGN = ((0x800FF9C0, 0x9421FFD0), (0x80113EE0, 0x9421FFE0), (0x8010A130, 0x88630111), (0x8010A010, 0x800300B8), (0x801F8F0C, 0x7CA320AE), (0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
+QTE_SIGN = ((0x801694F0, 0x9421FFE0), (0x80257300, 0x9421FCF0), (0x80267C40, 0x9421FFC0), (0x8021FD10, 0x9421FFA0), (0x8017B370, 0x80030004), (0x8017B3C0, 0x80030004), (0x8017B230, 0x9421FFF0), (0x8017AFE0, 0x9421FFF0), (0x8017AE60, 0x9421FFF0), (0x80299BE0, 0x9421FFE0), (0x80388E60, 0x9421FFF0), (0x8012FD30, 0x88040000), (0x800FF9C0, 0x9421FFD0), (0x80113EE0, 0x9421FFE0), (0x8010A130, 0x88630111), (0x8010A010, 0x800300B8), (0x801F8F0C, 0x7CA320AE), (0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
             (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x80222240, 0x9421FFB0), (0x80223390, 0x9421FE70), (0x802233F0, 0x7CFF3B78), (0x80223440, 0x48301CAD), (0x801B7E08, 0xC0029B84), (0x801B5968, 0xC0390040), (0x801B5A48, 0xC0390048), (0x801B5A8C, 0xC039003C), (0x801B5974, 0xC0390044), (0x801B6C64, 0xC0390054), (0x801BDE0C, 0x48063BE5), (0x801BDE2C, 0x48063CD5), (0x801BDCE0, 0x8017002C), (0x801000E4, 0xD03E01B8), (0x801000E8, 0xD02DAD90), (0x8010014C, 0xD03E01AC), (0x80100158, 0xD00DB178), (0x801F27F0, 0xD01E01B0), (0x801F27C4, 0x90BE01B4), (0x80225C50, 0xC0030020), (0x80225C64, 0xC0030024), (0x80225C98, 0xEC23082A), (0x80225CB4, 0xC002A3FC), (0x80225CC4, 0xD0030020), (0x8021AAE0, 0x9421FEF0), (0x8021ABC4, 0x7C7FD214), (0x80222438, 0x809300B0), (0x8022243C, 0x483032A9), (0x805256E4, 0x9421FFF0), (0x805256E8, 0x7C032040), (0x80525720, 0x8C66FFFF), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x800B1660, 0x9421FF70), (0x800B1674, 0x83E30018), (0x800B16A0, 0xD0410030), (0x800B1C74, 0xC05F0390), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071), (0x802FB810, 0x9421FFB0), (0x802FBAF8, 0x881D0930), (0x802DDED8, 0x809E0100), (0x802DD360, 0x80034304), (0x800A7E74, 0x809C01BC),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
-QTE_MAY_SKIP = (0x80113EE0, 0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
+QTE_MAY_SKIP = (0x8012FD30, 0x8017B370, 0x8017B3C0, 0x8017B230, 0x8017AFE0, 0x80113EE0, 0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 # called again once the game's function is done (after QTE_HOOKS' own): a character drawn - its bones given back as the game
 # left them, so what the game reads of them next isn't our in-between pose (the Gorog's head shook while it held you)
-QTE_AFTER = {0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
+QTE_AFTER = {0x80257300: "rt_cuf_pic_done", 0x80267C40: "rt_cuf_paint", 0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
 # (rt_pose_after: off - the game places what a character holds by its bones, so given back the game's own pose,
                  # the held one ran a step ahead of the smoothed hand holding it: Starkiller in the Gorog's grip)
 
@@ -1618,7 +1626,7 @@ void rt_sel_cursors(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
 void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
-void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx);   /* Costumes in the pause menu */
+void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx); void rt_cuf_model(CPUContext *ctx); void rt_cuf_open(CPUContext *ctx); void rt_cuf_data(CPUContext *ctx); void rt_cuf_chosen(CPUContext *ctx); int rt_cuf_text(CPUContext *ctx); void rt_cuf_find(CPUContext *ctx); void rt_cuf_pic(CPUContext *ctx); void rt_cuf_pic_done(CPUContext *ctx); void rt_cuf_pixels(CPUContext *ctx); void rt_cuf_paint(CPUContext *ctx); int rt_cuf_seek(CPUContext *ctx); int rt_cuf_tell(CPUContext *ctx); int rt_cuf_peek(CPUContext *ctx); int rt_cuf_getc(CPUContext *ctx);   /* Costumes in the pause menu */
 int rt_aim_pointing(CPUContext *ctx); int rt_memmove(CPUContext *ctx); void rt_spin_drift(CPUContext *ctx); void rt_cust_lights(CPUContext *ctx); int rt_cust_event(CPUContext *ctx); int rt_cos_back(CPUContext *ctx); void rt_cos_set(CPUContext *ctx);
 int rt_nat_mod2u(CPUContext *ctx); int rt_nat_div2u(CPUContext *ctx); int rt_nat_stricmp(CPUContext *ctx); int rt_nat_namehash(CPUContext *ctx);   /* game helpers in PC code */
 void rt_cin_frame(CPUContext *ctx);                             /* in-engine cutscenes above 30 a second: how far into the frame */
@@ -17067,6 +17075,8 @@ static int16_t ce_s16(const uint8_t *b, int o) { return (int16_t)((uint16_t)b[o]
 static inline const uint8_t *nat_str(uint32_t a);
 static inline uint32_t nat_room(uint32_t a);
 static int xml_kind;                                      /* the file being read: 0 none of ours, 1 Customize, 2 costume screen */
+static int cuf_wear;                                      /* Shackled Starkiller (cuf_build): 1: this costume is the one in use */
+static int cuf_list;                                      /* 1: it is in the game's list, -1: the list wasn't as expected */
 static uint32_t xml_orig;                                 /* its real size */
 static int cos_from_customize;                            /* 1: the costume screen was opened from the pause menu's Customize */
 static int cos_changed;                                   /* 1: ... and another costume was chosen there */
@@ -17095,13 +17105,13 @@ static int cos_on(void)                                   /* native_costumes.txt
 void rt_xml_begin(CPUContext *ctx)
 {
     xml_kind = 0;
-    if (!cos_on()) return;
     const uint8_t *nm = nat_str(ctx->r[3] + 0x40u);
     if (!nm) return;
     char n[64]; int i = 0;
     for (; i < 63 && nm[i]; i++) n[i] = (char)nm[i];
     n[i] = 0;
-    if (!_stricmp(n, "UI\\CustomizeScreen.xml")) xml_kind = 1;
+    if (!_stricmp(n, "UI\\CustomizeScreen.xml") && cos_on()) xml_kind = 1;
+    if (!_stricmp(n, "UI\\ChooseCostumeScreen.xml") && cuf_list >= 0) xml_kind = 2;
 }
 void rt_xml_alloc(CPUContext *ctx)
 {
@@ -17169,18 +17179,391 @@ static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t r
         XML_PUT(cos_button, strlen(cos_button));
         XML_PUT(eye, strlen(eye));
     } else {
-        char *sec = strstr(t, "<Section>FrontEnd</Section>");
-        if (!sec) { free(t); return 0; }
-        XML_PUT(t, sec - t);
-        char *rest = sec + strlen("<Section>FrontEnd</Section>");
-        XML_PUT(rest, strlen(rest));
+        /* the costume screen: one more in its row, a copy of the Kamino uniform's (Costume0) under other names */
+        static const char a0[] = "<ScreenElement Name=\"Costume0\"", a1[] = "<ScreenElement Name=\"Costume1\"";
+        char *b0 = strstr(t, a0), *b1 = b0 ? strstr(b0, a1) : NULL, *e8 = b1 ? strstr(b1, "<ScreenElement Name=\"Costume8\"") : NULL,
+             *desc = e8 ? strstr(e8, "<ScreenElement Name=\"DescBG\"") : NULL, *end = NULL;
+        if (!desc || strstr(t, "\"Costume9\"")) { free(t); return 0; }
+        for (char *p = e8; (p = strstr(p, "</ScreenElement>")) && p < desc; p++) end = p;   /* the row's own end */
+        char *ix = strstr(b0, "<CostumeIndex>0<"), *nm = strstr(b0, "\"KaminoCostume\"");
+        if (!end || !ix || !nm || ix > nm || nm > b1) { free(t); return 0; }
+        XML_PUT(t, end - t);
+        const size_t from = len;
+        XML_PUT("<ScreenElement Name=\"Costume9\"", strlen(a0));
+        XML_PUT(b0 + strlen(a0), ix - b0 - strlen(a0));
+        XML_PUT("<CostumeIndex>9", 15);
+        XML_PUT(ix + 15, nm - ix - 15);
+        XML_PUT("\"ShackledCostume\"", 17);
+        XML_PUT(nm + 15, b1 - nm - 15);
+        for (size_t i = from; i + 10 <= len; i++) if (!memcmp(out + i, "costume_01", 10)) out[i + 9] = '9';   /* its own picture */
+        XML_PUT(end, strlen(end));
     }
     #undef XML_PUT
     free(t);
     return len;
 }
+/* Shackled Starkiller, a tenth costume, open from the start. The game's files hold a pair of wrist cuffs nothing uses:
+   skeletal\\apprentice_shackles.bfm, with a material and a picture of its own. They were made on Starkiller as he stands in his
+   model file: put in there as they are, they sit on his wrists. The costume is the Kamino uniform with them:
+   - the costumes are a list in data\\gamedata.gxb (name, model, its two texts, the level that opens it, 1 = open from the start): one
+     more line is added while the game reads it. The texts are ours, so they stand there themselves (rt_cuf_text). Saves keep
+     costumes by name, so older saves work, and the game without this leaves the name out;
+   - the costume screen's XML gets one more picture in its row (xml_change), "costume_09". There is no such file: the Kamino
+     uniform's (costume_01) is read for it, a second time, and the cuffs are drawn on the wrists of that copy (cuf_draw);
+   - with it chosen, when the Kamino uniform's model is read (or the one for cutscenes), it is read from a copy made here, with the cuffs as two more pieces of it, each on the bone that carries the forearm just
+   above the hand. Nothing is written anywhere, and neither file is in this program: both come from the player's own disc.
+   The file (.bfm, little end first): a list of names; 7 numbers (detail levels, parts, bones, materials, tags, bone lists,
+   morphs); parts, tags, materials' names (padded to 4); bones; bone lists; the pieces (50 bytes each here: material, part, size, vertices,
+   triangles ...); padding to 16; then each piece's vertices and triangles (big end first), 32-byte sizes. */
+static uint32_t cuf_st, cuf_len, cuf_pos;                 /* the file object answered from here, and where it is */
+static uint8_t *cuf_b;
+static int cuf_busy;
+static struct { unsigned made, kept, drawn; char why[80]; } cuf_n;
+typedef struct { uint32_t cnt, c[7], mats, mats_end, list, meta, geo; } CufFile;   /* places in the file */
+static uint32_t cuf_u(const uint8_t *p) { return (uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0]; }
+static void cuf_put(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static int cuf_h(const uint8_t *p) { return (int16_t)(p[0] << 8 | p[1]); }
+static int cuf_look(const uint8_t *d, uint32_t n, CufFile *f)   /* finds its way through a model file: 1 as expected to the last byte */
+{
+    uint32_t p = 16;
+    if (n < 256 || cuf_u(d) != 0x14 || cuf_u(d + 4) != 0x1A || cuf_u(d + 8) != 8 || cuf_u(d + 12) != 6) return 0;
+    for (;;) {                                            /* 16 bytes and a name, until an empty one */
+        p += 16; const uint32_t s = p;
+        while (p < n && d[p]) p++;
+        if (p++ >= n) return 0;
+        if (p - 1 == s) break;
+    }
+    f->cnt = p = (p + 3) & ~3u;
+    if (p + 28 > n) return 0;
+    for (int i = 0; i < 7; i++) if ((f->c[i] = cuf_u(d + p + 4 * i)) > 1000) return 0;
+    if (f->c[0] != 1) return 0;
+    p += 28 + 8 + 128 + f->c[1] * 58 + f->c[4] * 92;
+    f->mats = p;
+    for (uint32_t i = 0; i < f->c[3]; i++) {
+        const uint32_t s = p;
+        while (p < n && d[p]) p++;
+        p = s + ((p - s + 1 + 3) & ~3u);
+        if (p >= n) return 0;
+    }
+    f->mats_end = p;
+    p += f->c[2] * 44;
+    for (uint32_t i = 0; i < f->c[5]; i++) { if (p + 4 > n || cuf_u(d + p) > 128) return 0; p += 4 + 4 * cuf_u(d + p); }
+    p += f->c[6] * 64;
+    if (p + 4 > n) return 0;
+    f->list = p;
+    const uint32_t k = cuf_u(d + p);
+    uint64_t all = 0;
+    if (!k || k > 200 || p + 4 + (uint64_t)k * 50 > n) return 0;
+    for (uint32_t i = 0; i < k; i++) {                    /* (each with one part, no morphs, one kind of vertex) */
+        const uint8_t *q = d + p + 4 + 50 * i;
+        if (cuf_u(q) != 6 || cuf_u(q + 4) >= f->c[3] || cuf_u(q + 8) >= f->c[5] || cuf_u(q + 12) != 1 || cuf_u(q + 18) || cuf_u(q + 22) != 8 || cuf_u(q + 30) != 4 || cuf_u(q + 46)) return 0;
+        all += cuf_u(q + 26);
+    }
+    f->meta = p + 4 + 50 * k;
+    f->geo = (f->meta + 15) & ~15u;
+    return f->geo + all == n;
+}
+/* the bone that carries most of the wrist on one side (x below or above 0), and the piece it is in */
+static int cuf_bone(const uint8_t *d, const CufFile *f, int side, uint32_t *piece)
+{
+    static uint32_t w[256]; uint32_t at = f->geo, best = 0; int bone = -1;
+    memset(w, 0, sizeof w);
+    for (uint32_t i = 0, k = cuf_u(d + f->list); i < k; i++) {
+        const uint8_t *q = d + f->list + 4 + 50 * i, *g = d + at; const uint32_t size = cuf_u(q + 26), nv = cuf_u(q + 34);
+        at += size;
+        if (size < 8) return -1;
+        const float s = 1.0f / (float)(1u << (g[3] & 31)); uint32_t o = 8;
+        for (uint32_t v = 0; v < nv; v++) {               /* how many bones; each: the place; each: how much; the normal; each: which; the picture's place */
+            const uint32_t b = o < size ? g[o] : 0;
+            if (!b || b > 8 || o + 11 + 9 * b > size) return -1;
+            const float x = (float)cuf_h(g + o + 1) * s, y = (float)cuf_h(g + o + 3) * s;
+            if ((side ? x : -x) > 2.05f && (side ? x : -x) < 2.3f && y > 4.3f && y < 4.65f)
+                for (uint32_t j = 0; j < b; j++) {
+                    const int id = g[o + 7 + 8 * b + j];
+                    if ((w[id] += (uint32_t)cuf_h(g + o + 1 + 6 * b + 2 * j)) > best) { best = w[id]; bone = id; *piece = i; }
+                }
+            o += 11 + 9 * b;
+        }
+    }
+    return bone;
+}
+static uint8_t *cuf_build(const uint8_t *k, uint32_t kn, const uint8_t *s, uint32_t sn, uint32_t *len)
+{
+    CufFile f, c;
+    const char *why = NULL;
+    uint8_t *out = NULL, *tri = NULL;
+    static const char mat[20] = "apprentice_shackles";
+    if (!cuf_look(k, kn, &f)) why = "his model isn't as expected";
+    else if (!cuf_look(s, sn, &c) || cuf_u(s + c.list) != 1 || strcmp((const char *)s + c.mats, mat)) why = "the cuffs' model isn't as expected";
+    if (why) goto done;
+    const uint8_t *g = s + c.geo; const uint32_t nv = cuf_u(s + c.list + 4 + 34), nt = cuf_u(s + c.list + 4 + 38), size = cuf_u(s + c.list + 4 + 26);
+    if (nv > 4000 || nt > 4000 || (g[4] << 24 | g[5] << 16 | g[6] << 8 | g[7]) != 8 + 20 * (int)nv || 8 + 20 * nv + 6 * nt > size) { why = "the cuffs' model isn't as expected"; goto done; }
+    for (uint32_t v = 0; v < nv; v++) if (g[8 + 20 * v] != 1) { why = "the cuffs' model isn't as expected"; goto done; }
+    out = calloc(1, kn + 2u * size + 512u); tri = malloc(2u * size + 64u);
+    if (!out || !tri) { why = "no memory"; goto done; }
+    const uint32_t pieces = cuf_u(k + f.list);
+    uint32_t n = f.mats_end;
+    memcpy(out, k, n);
+    cuf_put(out + f.cnt + 12, f.c[3] + 1);                /* one material more */
+    memcpy(out + n, mat, 20); n += 20;
+    memcpy(out + n, k + f.mats_end, f.meta - f.mats_end);
+    cuf_put(out + n + (f.list - f.mats_end), pieces + 2);
+    n += f.meta - f.mats_end;
+    uint32_t gn[2] = {0, 0}; uint8_t *gp = tri;
+    for (int side = 0; side < 2; side++) {
+        uint32_t like = 0, m = 0, t = 0, o = 8;
+        const int bone = cuf_bone(k, &f, side, &like);
+        static uint16_t map[4000];
+        if (bone < 0) { why = "no wrist found"; goto done; }
+        memcpy(gp, g, 8);
+        for (uint32_t v = 0; v < nv; v++) {               /* this wrist's vertices, on his bone instead of the cuffs' own */
+            const uint8_t *q = g + 8 + 20 * v;
+            map[v] = 0xFFFF;
+            if ((cuf_h(q + 1) > 0) != side) continue;
+            memcpy(gp + o, q, 20); gp[o + 15] = (uint8_t)bone;
+            map[v] = (uint16_t)m++; o += 20;
+        }
+        gp[4] = 0; gp[5] = (uint8_t)(o >> 16); gp[6] = (uint8_t)(o >> 8); gp[7] = (uint8_t)o;
+        for (uint32_t i = 0; i < nt; i++) {
+            const uint8_t *q = g + 8 + 20 * nv + 6 * i; uint16_t e[3];
+            for (int j = 0; j < 3; j++) { const uint32_t v = (uint32_t)q[2 * j] << 8 | q[2 * j + 1]; e[j] = v < nv ? map[v] : 0xFFFF; }
+            if (e[0] == 0xFFFF || e[1] == 0xFFFF || e[2] == 0xFFFF) continue;
+            for (int j = 0; j < 3; j++) { gp[o++] = (uint8_t)(e[j] >> 8); gp[o++] = (uint8_t)e[j]; }
+            t++;
+        }
+        while (o & 31) gp[o++] = 0;
+        if (!m || !t) { why = "a cuff is missing"; goto done; }
+        const uint8_t *old = k + f.list + 4 + 50 * like;  /* (its part, bone list and bone count like the piece it goes over) */
+        uint8_t *h = out + n;
+        memcpy(h, old, 50);
+        cuf_put(h + 4, f.c[3]); cuf_put(h + 26, o); cuf_put(h + 34, m); cuf_put(h + 38, t);
+        n += 50; gn[side] = o; gp += o;
+    }
+    while (n & 15) out[n++] = 0;
+    memcpy(out + n, k + f.geo, kn - f.geo); n += kn - f.geo;
+    memcpy(out + n, tri, gn[0] + gn[1]); n += gn[0] + gn[1];
+    *len = n;
+    if (!cuf_look(out, n, &c)) why = "the new model didn't come out right";
+done:
+    free(tri);
+    if (why) { free(out); snprintf(cuf_n.why, sizeof cuf_n.why, "%s", why); return NULL; }
+    return out;
+}
+static uint32_t cuf_call(CPUContext *ctx, uint32_t sp, uint32_t fn, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    const CPUContext keep = *ctx;
+    ctx->r[1] = sp;
+    ctx->r[3] = a; ctx->r[4] = b; ctx->r[5] = c; ctx->r[6] = d; ctx->lr = 0x8021FD10u;
+    call_indirect(ctx, fn);
+    const uint32_t r = ctx->r[3];
+    *ctx = keep;
+    return r;
+}
+static uint8_t *cuf_all(CPUContext *ctx, uint32_t sp, uint32_t file, uint32_t buf, uint32_t *n)   /* the whole file, by the game's own reading */
+{
+    uint32_t room = 1u << 18; uint8_t *b = malloc(room);
+    *n = 0;
+    while (b) {
+        const int32_t got = (int32_t)cuf_call(ctx, sp, 0x8017B320u, file, buf, 1024, 0);
+        const uint8_t *m = nat_str(buf);
+        if (got <= 0 || got > 1024 || !m) break;
+        if (*n + 1024 > room) {
+            uint8_t *x = room < (8u << 20) ? realloc(b, room * 2) : NULL;
+            if (!x) { free(b); return NULL; }
+            b = x; room *= 2;
+        }
+        memcpy(b + *n, m, (size_t)got); *n += (uint32_t)got;
+        if (got < 1024) break;
+    }
+    return b;
+}
+static const char cuf_name[] = "ShackledCostume", cuf_title[] = "Shackled Starkiller",
+    cuf_body[] = "Starkiller as Vader's prisoner on Kamino, with binders on his wrists.";
+/* room below the game's stack: 24 bytes for a file, a name, 1024 to read into, and a frame for the calls */
+static uint32_t cuf_room(CPUContext *ctx) { const uint32_t base = (ctx->r[1] - 0x600u) & ~31u; MEM_WRITE32(base + 0x40u, ctx->r[1]); return base; }
+static int cuf_plain(uint32_t file) { return MEM_READ32(file) == 0x8059A3B8u; }   /* the game's plain file object */
+static void cuf_serve(uint32_t file, uint8_t *b, uint32_t n) { free(cuf_b); cuf_b = b; cuf_len = n; cuf_pos = 0; cuf_st = b && n ? file : 0; }
+void rt_cuf_model(CPUContext *ctx)
+{
+    if (cuf_busy || !cuf_wear || !cuf_plain(ctx->r[4])) return;
+    const char *nm = (const char *)nat_str(ctx->r[5]);
+    if (!nm) return;
+    char name[64]; int i = 0;
+    for (const char *p = nm; *p && p - nm < 120; p++) if (*p == '\\' || *p == '/') i = (int)(p - nm) + 1;
+    snprintf(name, sizeof name, "%.60s", nm + i);
+    if (strchr(name, '.')) *strchr(name, '.') = 0;
+    if (_stricmp(name, "apprentice_kamino") && _stricmp(name, "apprentice_kamino_cine")) return;
+    cuf_busy = 1; cuf_st = 0; cuf_n.why[0] = 0;
+    const uint32_t base = cuf_room(ctx), sp = base + 0x40u, fo = base + 0x80u, path = base + 0xA0u, buf = base + 0x100u;
+    static const char cuffs[] = "apprentice_shackles.bfm";   /* (its folder, "skeletal", is given apart: 8054EC10) */
+    uint8_t *k, *s = NULL, *out = NULL; uint32_t kn = 0, sn = 0, on = 0;
+    k = cuf_all(ctx, sp, ctx->r[4], buf, &kn);
+    for (uint32_t j = 0; j < sizeof cuffs; j++) MEM_WRITE8(path + j, (uint8_t)cuffs[j]);
+    cuf_call(ctx, sp, 0x8017AE60u, fo, 0, 0, 0);
+    if (cuf_call(ctx, sp, 0x8017B600u, fo, 0x8054EC10u, path, 1)) {   /* (8021F340 opens a model the same way) */
+        s = cuf_all(ctx, sp, fo, buf, &sn);
+        cuf_call(ctx, sp, 0x8017B500u, fo, 0, 0, 0);
+    } else snprintf(cuf_n.why, sizeof cuf_n.why, "the cuffs' model isn't on this disc");
+    cuf_call(ctx, sp, 0x8017AF70u, fo, 0xFFFFFFFFu, 0, 0);
+    if (k && s) out = cuf_build(k, kn, s, sn, &on);
+    free(s);
+    if (out) { free(k); cuf_n.made++; } else { out = k; on = kn; cuf_n.kept++; }   /* (his own file as it was: it has been read already) */
+    cuf_serve(ctx->r[4], out, on);
+    printf("Shackled Starkiller: %s %s%s%s\n", name, cuf_n.why[0] ? "left as it is (" : "has the cuffs", cuf_n.why, cuf_n.why[0] ? ")" : "");
+    fflush(stdout);
+    cuf_busy = 0;
+}
+static uint8_t *cuf_costume(const uint8_t *d, uint32_t n, uint32_t *len)   /* gamedata.gxb with the costume added after the last one */
+{
+    static const char first[] = "KaminoCostume";
+    uint32_t at = 0, p;
+    for (p = 4; p + sizeof first < n; p++) if (!memcmp(d + p, first, sizeof first)) { if (at) return NULL; at = p; }
+    if (!at) return NULL;
+    const uint32_t k = cuf_u(d + at - 4);
+    if (k != 9) return NULL;
+    p = at;
+    for (uint32_t i = 0; i < k; i++) {
+        for (int j = 0; j < 7; j++) {                     /* name, model, the PSP's, title, text, unused, level */
+            const uint32_t s = p;
+            while (p < n && d[p] >= 32 && d[p] < 127) p++;
+            if (p >= n || d[p] || p - s > 100) return NULL;
+            if (j == 1 && (p - s < 5 || _stricmp((const char *)d + p - 4, ".dfm"))) return NULL;
+            p++;
+        }
+        if (p + 4 > n || cuf_u(d + p) > 1) return NULL;
+        p += 4;
+    }
+    uint8_t *o = malloc(n + 400u);
+    if (!o) return NULL;
+    memcpy(o, d, p); cuf_put(o + at - 4, k + 1);
+    uint32_t q = p;
+    const char *w[7] = {cuf_name, "Apprentice_Kamino.dfm", "Apprentice_Kamino_psp.dfm", cuf_title, cuf_body, "TBD", ""};
+    for (int j = 0; j < 7; j++) { const uint32_t l = (uint32_t)strlen(w[j]) + 1; memcpy(o + q, w[j], l); q += l; }
+    cuf_put(o + q, 1); q += 4;
+    memcpy(o + q, d + p, n - p); q += n - p;
+    *len = q;
+    return o;
+}
+void rt_cuf_data(CPUContext *ctx)                         /* (its first number was read already) */
+{
+    if (cuf_busy || !cuf_plain(ctx->r[4])) return;
+    cuf_busy = 1; cuf_st = 0;
+    const uint32_t base = cuf_room(ctx); uint32_t n = 0, on = 0;
+    uint8_t *d = cuf_all(ctx, base + 0x40u, ctx->r[4], base + 0x100u, &n), *o = d ? cuf_costume(d, n, &on) : NULL;
+    if (o) free(d); else { o = d; on = n; }
+    cuf_list = o != d ? 1 : -1;
+    cuf_serve(ctx->r[4], o, on);
+    printf("Shackled Starkiller: %s\n", cuf_list > 0 ? "in the list of costumes" : "left out (the game's list of costumes isn't as expected)");
+    fflush(stdout);
+    cuf_busy = 0;
+}
+static uint32_t cuf_entry(uint32_t list)                  /* its place in the profile's list (+8 the entries, 36 bytes each, +12 how many) */
+{
+    if (cuf_list <= 0 || !nat_str(list)) return 0;
+    const uint32_t e = MEM_READ32(list + 8u), n = MEM_READ32(list + 12u);
+    for (uint32_t i = 0; i < n && i < 32; i++) {
+        if (!nat_str(e + 36 * i)) return 0;
+        const char *s = (const char *)nat_str(MEM_READ32(e + 36 * i));
+        if (s && !strcmp(s, cuf_name)) return e + 36 * i;
+    }
+    return 0;
+}
+void rt_cuf_chosen(CPUContext *ctx) { const uint32_t e = cuf_entry(ctx->r[3]); cuf_wear = e && MEM_READ32(e + 32u) == 3; }   /* (3: in use) */
+static void cuf_unlock(CPUContext *ctx)                   /* the costume screen looks at what is locked: a save from before doesn't know it (0) */
+{
+    const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u);
+    if (cuf_list <= 0 || !nat_str(g)) return;
+    const uint32_t e = cuf_entry(cuf_call(ctx, cuf_room(ctx) + 0x40u, 0x802DFAC0u, MEM_READ32(g + 0x10000u - 21596u), 0, 0, 0));
+    if (e && !MEM_READ32(e + 32u)) MEM_WRITE32(e + 32u, 2);
+}
+int rt_cuf_text(CPUContext *ctx)
+{
+    if (cuf_list <= 0) return 0;
+    const char *s = (const char *)nat_str(ctx->r[4]);
+    if (!s || *s != 'S' || (strcmp(s, cuf_title) && strcmp(s, cuf_body))) return 0;
+    call_indirect(ctx, 0x8012FD60u);                      /* the same for a text as it stands */
+    return 1;
+}
+static int cuf_mine(CPUContext *ctx) { return cuf_st && ctx->r[3] == cuf_st; }
+static int cuf_read(CPUContext *ctx)
+{
+    uint32_t n = ctx->r[5], a = ctx->r[4];
+    if (n > cuf_len - cuf_pos) n = cuf_len - cuf_pos;
+    uint8_t *m = n && nat_room(a) >= n ? (uint8_t *)nat_str(a) : NULL;
+    if (m) memcpy(m, cuf_b + cuf_pos, n); else for (uint32_t i = 0; i < n; i++) MEM_WRITE8(a + i, cuf_b[cuf_pos + i]);
+    cuf_pos += n;
+    if (cuf_pos >= cuf_len) cuf_st = 0;                   /* all of it given: the file is the game's own again */
+    ctx->r[3] = n;
+    return 1;
+}
+int rt_cuf_seek(CPUContext *ctx)                          /* r4 how far, r5 from: 0 the start, 1 here, 2 the end */
+{
+    if (!cuf_mine(ctx)) return 0;
+    int64_t p = (int32_t)ctx->r[4] + (int64_t)(ctx->r[5] == 1 ? cuf_pos : ctx->r[5] == 2 ? cuf_len : 0);
+    cuf_pos = p < 0 ? 0 : p > cuf_len ? cuf_len : (uint32_t)p;
+    ctx->r[3] = 0;
+    return 1;
+}
+int rt_cuf_tell(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf_pos; return 1; }
+int rt_cuf_peek(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf_pos < cuf_len ? cuf_b[cuf_pos] : 0xFFFFFFFFu; return 1; }
+int rt_cuf_getc(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf_pos < cuf_len ? cuf_b[cuf_pos++] : 0xFFFFFFFFu; return 1; }
+void rt_cuf_open(CPUContext *ctx) { if (cuf_mine(ctx)) cuf_st = 0; }   /* the same place in memory, another file */
+/* its picture: 128 x 256, four bytes a pixel in the graphics chip's tiles of 4 x 4 (first alpha and red, then green and blue) */
+#define CUF_PIC "art\\UI\\costume_09.tex"
+#define CUF_PIC_OF "art\\UI\\costume_01.tex"
+static int cuf_pic; static uint32_t cuf_slot;
+static void cuf_band(uint8_t *px, float cx, float cy, float tilt)   /* one cuff: a metal band across the arm, a dark clasp, a red light */
+{
+    const float hw = 7.0f, hh = 6.8f, n = sqrtf(1.0f + tilt * tilt), ax = tilt / n, ay = 1.0f / n;
+    for (int y = (int)(cy - hh - 4); y < (int)(cy + hh + 5); y++)
+        for (int x = (int)(cx - hw - 5) < 0 ? 0 : (int)(cx - hw - 5); x < (int)(cx + hw + 6) && x < 128; x++) {
+            float sum[3] = {0, 0, 0}; int in = 0;
+            for (int s = 0; s < 16; s++) {
+                const float dx = x + .125f + .25f * (s & 3) - cx, dy = y + .125f + .25f * (s >> 2) - cy,
+                    u = (dx * ay - dy * ax) / hw, au = fabsf(u);                  /* across the arm, -1 to 1 */
+                if (au > 1.0f) continue;
+                const float v = dx * ax + dy * ay - 1.3f * sqrtf(1.0f - u * u) + .65f, av = fabsf(v);   /* along it, seen a little from above */
+                const int rim = av > hh - 2.2f; const float w = rim ? 1.0f : .9f;
+                if (au > w || av > hh) continue;
+                const float a = (u + .35f) / .33f, b = (u - .7f) / .2f, light = .42f + .5f * expf(-a * a) + .16f * expf(-b * b) - .25f * u * u;
+                float k = light, c[3] = {150, 152, 160};
+                if (rim) k *= 1.18f; else if (fabsf(av - (hh - 2.7f)) < .5f) k *= .45f;
+                if (fabsf(u - .05f) < .3f && av < hh - 3.4f) { c[0] = c[1] = 58; c[2] = 64; k = .8f + .5f * light; }
+                if (fabsf(u - .05f) < .13f && av < 1.1f) { c[0] = 225; c[1] = 60; c[2] = 40; k = 1; }
+                if (au > w - .14f || av > hh - .7f) k *= .45f;
+                for (int i = 0; i < 3; i++) sum[i] += c[i] * k;
+                in++;
+            }
+            if (!in) continue;
+            uint8_t *q = px + ((y >> 2) * 32 + (x >> 2)) * 64 + ((y & 3) * 4 + (x & 3)) * 2, *to[3] = {q + 1, q + 32, q + 33};
+            const float a = in / 16.0f, old = q[0] / 255.0f, now = a + old * (1 - a);
+            for (int i = 0; i < 3; i++) { const float v = (sum[i] / in * a + *to[i] * old * (1 - a)) / now; *to[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
+            q[0] = (uint8_t)(now * 255);
+        }
+}
+static void cuf_draw(uint8_t *px) { cuf_band(px, 12.3f, 145.5f, -.07f); cuf_band(px, 113.2f, 145.5f, .07f); }
+static uint32_t cuf_number(int mine)
+{
+    static uint32_t h[2];
+    if (!h[0]) { h[1] = xml_hash(CUF_PIC); h[0] = xml_hash(CUF_PIC_OF); }
+    return h[mine];
+}
+void rt_cuf_find(CPUContext *ctx) { if (cuf_list > 0 && MEM_READ32(ctx->r[3] + 512u) == cuf_number(1)) MEM_WRITE32(ctx->r[3] + 512u, cuf_number(0)); }
+void rt_cuf_pic(CPUContext *ctx) { cuf_pic = cuf_list > 0 && MEM_READ32(ctx->r[4] + 8u) == cuf_number(1); }
+void rt_cuf_pic_done(CPUContext *ctx) { (void)ctx; cuf_pic = 0; }
+void rt_cuf_pixels(CPUContext *ctx) { cuf_slot = cuf_pic && ctx->r[6] == 17 && ctx->r[4] == 128u * 256u * 4u ? ctx->r[3] : 0; }
+void rt_cuf_paint(CPUContext *ctx)
+{
+    (void)ctx;
+    const uint32_t a = cuf_slot ? MEM_READ32(cuf_slot) : 0;
+    cuf_slot = 0;
+    if (!a || !nat_str(a) || nat_room(a) < 128u * 256u * 4u) return;
+    cuf_draw((uint8_t *)nat_str(a));
+    cuf_n.drawn++;
+}
 int rt_xml_read(CPUContext *ctx)
 {
+    if (cuf_mine(ctx)) return cuf_read(ctx);
     if (!xml_kind || ctx->lr != 0x802D3FC4u) return 0;
     const int kind = xml_kind;
     xml_kind = 0;
@@ -17201,7 +17584,7 @@ int rt_xml_read(CPUContext *ctx)
     if (len) { memcpy(m, o, len); memset(m + len, 0, want - len); }
     else memset(m + got, 0, want - got);                  /* (unchanged: the rest of the room empty) */
     free(o);
-    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : "can open in a level") : "left as it is (not as expected)");
+    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : "has Shackled Starkiller too") : "left as it is (not as expected)");
     fflush(stdout);
     ctx->r[3] = want;                                     /* all of it, as LoadXml expects */
     return 1;
@@ -21222,7 +21605,7 @@ static void ul_ask(int what)
     if (ul_on[what]) MEM_WRITE8(UNLOCK_BYTE, 1);
 }
 void rt_ul_done(CPUContext *ctx) { (void)ctx; if (ul_depth > 0 && !--ul_depth) MEM_WRITE8(UNLOCK_BYTE, ul_was); }
-void rt_ul_costumes(CPUContext *ctx) { (void)ctx; ul_ask(UL_COSTUMES); }
+void rt_ul_costumes(CPUContext *ctx) { cuf_unlock(ctx); ul_ask(UL_COSTUMES); }
 void rt_ul_crystals(CPUContext *ctx) { (void)ctx; ul_ask(UL_CRYSTALS); }
 void rt_ul_powers(CPUContext *ctx) { (void)ctx; ul_ask(UL_POWERS); }
 void rt_ul_levels(CPUContext *ctx) { (void)ctx; ul_ask(UL_LEVELS); }
@@ -22961,6 +23344,7 @@ static void rt_stop(const char *fmt, ...)
         g_fib_n, g_switches, g_irqs, dec_fires, vi_frames, g_fib_reused);
     out("Timer: came at most %.1f ms late; waits of over 20 s that ran to their very end: %llu\n", (double)dec_late_max / 60750.0, dec_long_n);
     { int any = 0; out("Cheats (unlocked without earning):"); for (int i = 0; i < UL_N; i++) if (ul_on[i]) { out(" %s", ul_name[i]); any = 1; } out("%s\n", any ? "" : " none"); }
+    if (cuf_list) out("Shackled Starkiller: %s, %s; the cuffs put on %u time(s), left out %u, its picture made %u%s%s\n", cuf_list > 0 ? "in the costume list" : "the costume list isn't as expected", cuf_wear ? "in use" : "not in use", cuf_n.made, cuf_n.kept, cuf_n.drawn, cuf_n.why[0] ? ", last: " : "", cuf_n.why);
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
     if (frz_nsig) {
         static char t[4400];
