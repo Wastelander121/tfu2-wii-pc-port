@@ -7948,6 +7948,8 @@ static void gx_bmp_save(const char *path, const GxTex *t)  /* 32-bit .bmp with s
         }
     fclose(f);
 }
+#define NPC_SIGN "TFU2PC costume picture #"         /* what the game's memory holds instead of such a picture (see npc_file) */
+static const uint32_t *npc_pic(int w);
 static const uint32_t *qte_icon(int idx);                 /* further down: button icons for the saber locks */
 static const uint32_t *pc_art(int id, const GxTex *t, int *rw, int *rh);   /* ... and the other Wii pictures */
 static uint64_t pc_hash(int id, int w, int h, int fmt);
@@ -7966,6 +7968,10 @@ static void gx_pack_find(GxTex *t, uint32_t size)
 {
     t->rep = NULL;
     t->blade = 0;
+    if (t->fmt == 14 && t->w == 128 && t->h == 256 && t->data && !memcmp(t->data, NPC_SIGN, 24)) {   /* somebody else as a costume: our picture of him */
+        if ((t->rep = npc_pic(t->data[24]))) { t->rw = 128; t->rh = 256; }
+        return;
+    }
     if (gx_pack_state == 0) gx_pack_init();
     if (gx_pack_state != 2 || !t->data || !size) return;
     uint64_t quick = gx_fnv(t->data, size < 64 ? size : 64, 0xCBF29CE484222325ull);
@@ -17248,7 +17254,7 @@ static int16_t ce_s16(const uint8_t *b, int o) { return (int16_t)((uint16_t)b[o]
    The XML is changed while the game reads it (CXmlScreen::LoadXml, 802D3F00): the room it makes for the file is made
    bigger, and after reading, the text is changed in place. Only if every piece of text to change is found as expected;
    otherwise the file stays as it is. */
-#define XML_EXTRA 6144u
+#define XML_EXTRA 72000u                                  /* (each costume of ours takes about 2,300) */
 static inline const uint8_t *nat_str(uint32_t a);
 static inline uint32_t nat_room(uint32_t a);
 static int xml_kind;                                      /* the file being read: 0 none of ours, 1 Customize, 2 costume screen */
@@ -17333,6 +17339,59 @@ static const char cos_grid[] =
     "        <Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"ForceUpgradeButton\" SoundID=\"Scroll\"/>\n"
     "      </Control>\n"
     "    </ControlGrid>";
+/* the costumes that are ours, in the order they are added (cuf_wear is one more than the place here). The first has no body of its own
+   (cuf_build); the others name their model, and for their picture its materials' texture */
+#define CUF_N 25
+static const struct { const char *name, *title, *text, *model, *folder; struct { const char *mat, *tex; } of[3]; } cuf_ours[CUF_N] = {
+    {"ShackledCostume", "Shackled Starkiller", "Starkiller as Vader's prisoner on Kamino, with binders on his wrists."},
+    {"AberrantCloneCostume", "Aberrant Clone", "One of the failed clones of Starkiller, escaped from the cloning tanks on Kamino.",
+     "abberantclonesaber", "art\\char\\AbberantClones", {{"AbberantCloneSaber_Glow", "abberantclonesaber_d.tex"}, {"AbberantCloneSaber", "abberantclonesaber_d.tex"}}},
+    {"AberrantForceCloneCostume", "Aberrant Clone (Force)", "A failed clone of Starkiller whose strength lies in pushing and lifting.",
+     "abberantcloneforcepush", "art\\char\\AbberantClones", {{"AbberantCloneForcePush_Gloss", "abberantcloneforcepush_d.tex"}, {"AbberantCloneForcePush", "abberantcloneforcepush_d.tex"}, {"AbberantCloneForcePush_Glow", "abberantcloneforcepush_d.tex"}}},
+    {"AberrantLightningCloneCostume", "Aberrant Clone (Lightning)", "A failed clone of Starkiller, scarred by his own Force lightning.",
+     "abberantclonelightning", "art\\char\\AbberantClones", {{"AbberantCloneLightning", "abberantclonelightning_d.tex"}, {"AbberantCloneLightning_Glow", "abberantclonelightning_d.tex"}, {"AbberantCloneLightning_Gloss", "abberantclonelightning_d.tex"}}},
+    {"KotaCostume", "Rahm Kota", "Jedi General Rahm Kota, dressed for the war against the Empire.",
+     "rham_kota_rebel", "art\\char\\RahmKota", {{"rham_kota_rebel", "rahm_kota_rebel_d.tex"}}},
+    {"KotaArenaCostume", "Rahm Kota (Arena)", "Rahm Kota after seven days in the Tarko-se arena on Cato Neimoidia.",
+     "rham_kota_arena", "art\\char\\RahmKota", {{"rahm_kota_arena", "rahm_kota_arena_d.tex"}}},
+    {"VaderCostume", "Darth Vader", "Dark Lord of the Sith and master of the cloning tanks on Kamino.",
+     "darthvader", "art\\char\\DarthVader", {{"darth_vader_gloss", "darthvader_d.tex"}, {"darth_vader", "darthvader_d.tex"}, {"darth_vader_glow", "darthvader_e.tex"}}},
+    {"BobaFettCostume", "Boba Fett", "The bounty hunter Vader sent after Juno Eclipse.",
+     "bobafett", "art\\char\\BobaFett", {{"BobaFett", "boba_fett_d.tex"}}},
+    {"MarisBroodCostume", "Maris Brood", "A Zabrak survivor of the Jedi purge, once an apprentice of Shaak Ti.",
+     "mp_marisbrood", "art\\char\\MarisBrood", {{"MarisBrood_Gloss", "marisbrood_d.tex"}, {"MarisBrood", "marisbrood_d.tex"}}},
+    {"AsajjCostume", "Asajj Ventress", "An assassin of the Clone Wars, trained by Count Dooku.",
+     "mp_asajj", "art\\char\\Asajj", {{"Asajj", "asajj_d.tex"}}},
+    {"ProxyCostume", "PROXY", "The training droid who has served Starkiller since his childhood.",
+     "proxy", "art\\char\\Proxy", {{"Proxy", "proxy_d.tex"}}},
+    {"JunoCostume", "Juno Eclipse", "Captain Juno Eclipse of the Rebel Alliance.",
+     "junoeclipse", "art\\char\\JunoEclipse", {{"JunoBody", "juno_body_d.tex"}, {"JunoHead", "juno_head_d.tex"}}},
+    {"LeiaCostume", "Princess Leia", "Leia Organa of Alderaan, a leader of the young Rebellion.",
+     "leia", "art\\char\\Leia", {{"Leia_Head_cine", "leia_head_cine.tex"}, {"Leia_Body_Cine", "leia_d_cine.tex"}}},
+    {"BaronCostume", "Baron Tarko", "The Imperial governor of Cato Neimoidia and owner of its arena.",
+     "baron_yorga", "art\\char\\BaronYorga", {{"baron_yorga_headWii", "baron_yorga_head_d.tex"}, {"baron_yorga", "baron_yorga_d.tex"}}},
+    {"SithGuardCostume", "Sith Guard", "One of the red-robed guards who serve the Sith.",
+     "royal_guard", "art\\char\\RoyalGuard", {{"royal_guard_gloss", "royal_guard.tex"}, {"royal_guard", "royal_guard.tex"}}},
+    {"OfficerCostume", "Stormtrooper Officer", "A squad leader of the Imperial stormtroopers.",
+     "stormtroopersquadleader", "art\\char\\StormTrooper", {{"stormtrooper", "stormtrooper_d.tex"}}},
+    {"RebelTrooperCostume", "Rebel Trooper", "A soldier of the Rebel Alliance.",
+     "rebeltrooper", "art\\char\\RebelTrooper", {{"RebelTrooper", "rebeltrooper_d.tex"}}},
+    {"TerrorTrooperCostume", "Terror Trooper", "A cyborg hunter that hides behind a cloak until it strikes.",
+     "terrortrooper", "art\\char\\TerrorTrooper", {{"terrortrooper", "terrortrooper_d.tex"}}},
+    {"JumptrooperCostume", "Jumptrooper", "An Imperial trooper with a jetpack. Only the looks: he flies no better than Starkiller.",
+     "jump_trooper", "art\\char\\JumpTrooper", {{"jump_trooper", "jumptrooper_d.tex"}}},
+    {"RiotTrooperCostume", "Riot Trooper", "An Imperial trooper trained to fight at close quarters.",
+     "meleeunit", "art\\char\\MeleeUnit", {{"MeleeUnit", "meleeunit_d.tex"}}},
+    {"TrainingDroidCostume", "Sith Training Droid", "A droid built for duels, usually hidden behind a hologram.",
+     "sithtrainingdroid", "art\\char\\SithTrainingDroid", {{"sithtrainingdroid", "sithtrainingdroid_d.tex"}}},
+    {"NeimoidianGoldCostume", "Neimoidian (Gold)", "A wealthy guest of the arena on Cato Neimoidia.",
+     "neimoidian_01_cine", "art\\char\\Neimoidians", {{"Neimoidian01_Cine", "neimoidian01_d.tex"}}},
+    {"NeimoidianRedCostume", "Neimoidian (Red)", "A Neimoidian who never misses a fight in the arena.",
+     "neimoidian_02_cine", "art\\char\\Neimoidians", {{"Neimoidian02_Cine", "neimoidian02_d.tex"}}},
+    {"NeimoidianGreyCostume", "Neimoidian (Grey)", "A modestly dressed citizen of Cato Neimoidia.",
+     "neimoidian_03_cine", "art\\char\\Neimoidians", {{"Neimoidian03_Cine", "neimoidian03_d.tex"}}},
+    {"FeeorinCostume", "Feeorin", "A fighter from the arena on Cato Neimoidia.",
+     "barbaric_alien01", "art\\char\\BarbaricAlien", {{"barbaric_alien01_low", "barbaric_alien01_d.tex"}}}};
 static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t room)   /* 0: leave it */
 {
     char *t = malloc(n + 1);
@@ -17397,14 +17456,20 @@ static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t r
         char *ix = strstr(b0, "<CostumeIndex>0<"), *nm = strstr(b0, "\"KaminoCostume\"");
         if (!end || !ix || !nm || ix > nm || nm > b1) { free(t); return 0; }
         XML_PUT(t, end - t);
-        const size_t from = len;
-        XML_PUT("<ScreenElement Name=\"Costume9\"", strlen(a0));
-        XML_PUT(b0 + strlen(a0), ix - b0 - strlen(a0));
-        XML_PUT("<CostumeIndex>9", 15);
-        XML_PUT(ix + 15, nm - ix - 15);
-        XML_PUT("\"ShackledCostume\"", 17);
-        XML_PUT(nm + 15, b1 - nm - 15);
-        for (size_t i = from; i + 10 <= len; i++) if (!memcmp(out + i, "costume_01", 10)) out[i + 9] = '9';   /* its own picture */
+        for (int c = 0; c < CUF_N; c++) {                 /* (all ours, one after the other) */
+            const size_t from = len;
+            char w[80];
+            const int k0 = snprintf(w, sizeof w, "<ScreenElement Name=\"Costume%d\"", 9 + c);
+            XML_PUT(w, k0);
+            XML_PUT(b0 + strlen(a0), ix - b0 - strlen(a0));
+            const int k1 = snprintf(w, sizeof w, "<CostumeIndex>%d", 9 + c);
+            XML_PUT(w, k1);
+            XML_PUT(ix + 15, nm - ix - 15);
+            const int k2 = snprintf(w, sizeof w, "\"%s\"", cuf_ours[c].name);
+            XML_PUT(w, k2);
+            XML_PUT(nm + 15, b1 - nm - 15);
+            for (size_t i = from; i + 10 <= len; i++) if (!memcmp(out + i, "costume_01", 10)) { out[i + 8] = (char)('0' + (9 + c) / 10); out[i + 9] = (char)('0' + (9 + c) % 10); }   /* its own picture */
+        }
         XML_PUT(end, strlen(end));
     }
     #undef XML_PUT
@@ -17558,6 +17623,474 @@ done:
     if (why) { free(out); snprintf(cuf_n.why, sizeof cuf_n.why, "%s", why); return NULL; }
     return out;
 }
+/* ---- Other people as costumes (first: an aberrant clone) ----
+   Their body (skeletal\\*.bfm) is put on Starkiller's own skeleton, so every move, Force power and lightsaber stays his. That can be done
+   because the bones have the same names in every person's skeleton file (.skb, with their order): each of the body's vertices goes to the
+   bone of that name in his (npc_carry: and what he has no bone for). The hilts and blades are his own pieces. Like the cuffs, it is
+   made in memory from the player's own files while the game reads his model. */
+typedef struct { uint32_t n; const uint8_t *at; } NpcSkel;    /* a skeleton's bones, 76 bytes each: name (24), its number, parent (-1 none) ... */
+static int npc_skel(const uint8_t *d, uint32_t n, NpcSkel *s)
+{
+    static const uint8_t root[6] = {0, 'r', 'o', 'o', 't', 0};
+    for (uint32_t i = 4; i + 6 < n; i++) {
+        if (memcmp(d + i, root, 6)) continue;
+        s->n = cuf_u(d + i + 1 - 4); s->at = d + i + 1;
+        if (!s->n || s->n > 250 || i + 1 + 76u * s->n > n || cuf_u(s->at + 28) != 0xFFFFFFFFu) continue;
+        uint32_t k = 1;
+        for (; k < s->n; k++) if (!s->at[76 * k] || s->at[76 * k + 23] || cuf_u(s->at + 76 * k + 28) >= k) break;   /* (a parent comes first) */
+        if (k == s->n) return 1;
+    }
+    return 0;
+}
+static int npc_find(const NpcSkel *s, const char *name)
+{
+    for (uint32_t i = 0; i < s->n; i++) if (!_stricmp((const char *)s->at + 76 * i, name)) return (int)i;
+    return -1;
+}
+static uint32_t npc_vertex(const uint8_t *g, uint32_t o, uint32_t size)   /* a vertex's length: how many bones, then 9 bytes for each and 10 */
+{
+    const uint32_t b = o < size ? g[o] : 0;
+    return b && b <= 8 && o + 11 + 9 * b <= size ? 11 + 9 * b : 0;
+}
+static int npc_own(const uint8_t *part)                   /* his pieces that stay: hilts, blades */
+{
+    return !_strnicmp((const char *)part, "hilt", 4) || !_strnicmp((const char *)part, "saber", 5);
+}
+/* does piece i of a model go into the new one: his hilts and blades; of the other all but those, a weapon, and what only shows where a limb is cut off */
+static int npc_take(const uint8_t *d, const CufFile *f, uint32_t i, int who)
+{
+    const uint8_t *e = d + f->list + 4 + 50 * i; const uint32_t p = (uint32_t)(e[16] | e[17] << 8);
+    if (p >= f->c[1]) return 0;
+    const uint8_t *part = d + f->cnt + 28 + 8 + 128 + 58 * p;
+    if (!who) return npc_own(part);
+    uint32_t m = f->mats;
+    for (uint32_t j = cuf_u(e + 4); j--; ) m += ((uint32_t)strlen((const char *)d + m) + 4) & ~3u;
+    return !npc_own(part) && _stricmp((const char *)d + m, "dismember_char") && _strnicmp((const char *)part, "right_weapon", 12);
+}
+typedef struct { float r[9]; float at[3]; int up; } NpcBone;  /* a bone at rest: which way it points (rows), where, its parent */
+static float cuf_f(const uint8_t *p) { const uint32_t u = cuf_u(p); float f; memcpy(&f, &u, 4); return f; }
+static void cuf_putf(uint8_t *p, float f) { uint32_t u; memcpy(&u, &f, 4); cuf_put(p, u); }
+static int npc_rest(const NpcSkel *s, const uint8_t *pos, NpcBone *b)   /* pos: 3 numbers a bone in the model file, from its parent */
+{
+    for (uint32_t i = 0; i < s->n; i++) {
+        const uint8_t *q = s->at + 76 * i;
+        b[i].up = i ? (int)cuf_u(q + 28) : -1;
+        for (int j = 0; j < 9; j++) if (!(fabsf(b[i].r[j] = cuf_f(q + 36 + 4 * j)) < 1.01f)) return 0;
+        for (int j = 0; j < 3; j++) { const float v = cuf_f(pos + 12 * i + 4 * j); if (!(fabsf(v) < 100)) return 0; b[i].at[j] = v + (i ? b[b[i].up].at[j] : 0); }
+    }
+    return 1;
+}
+static void npc_turn(const float *m, const float *v, float *o) { for (int i = 0; i < 3; i++) o[i] = m[3 * i] * v[0] + m[3 * i + 1] * v[1] + m[3 * i + 2] * v[2]; }
+static float npc_far(const float *a, const float *b) { const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return sqrtf(x * x + y * y + z * z); }
+static int npc_cloth(const char *n)                       /* a bone of a cape, a skirt, a jacket's tail ... */
+{
+    static const char *const w[6] = {"cape", "chap", "skirt", "jacket", "loin", "sash"};
+    char l[25]; int i = 0;
+    for (; i < 24 && n[i]; i++) l[i] = (char)(n[i] >= 'A' && n[i] <= 'Z' ? n[i] + 32 : n[i]);
+    l[i] = 0;
+    for (i = 0; i < 6; i++) if (strstr(l, w[i])) return 1;
+    return 0;
+}
+/* Which of his bones carry one of the other body's, and how much each. The same name: that one. Cloth he hasn't got: above the hips the
+   back; below, his own loincloth's bones at that height (front or back), towards the sides shared with the thigh. Anything else (a pad, a
+   sleeve, a ponytail): what it hangs from. */
+static void npc_carry(const NpcSkel *a, const NpcSkel *c, const int *same, uint32_t i, const float *at, int *to, float *w)
+{
+    static const char *const back[5] = {"loinCloth_B01", "loinCloth_B02", "loinCloth_B03", "loinCloth_B04", "loinCloth_B05"},
+        *const front[5] = {"loinCloth_FBase", "loinCloth_F01", "loinCloth_F02", "loinCloth_F03", "loinCloth_F04"};
+    static const float height[5] = {3.29f, 2.93f, 2.64f, 2.36f, 1.95f};
+    to[1] = -1; w[0] = 1; w[1] = 0;
+    if (same[i] >= 0) { to[0] = same[i]; return; }
+    uint32_t p = i;
+    while (p && same[p] < 0) p = cuf_u(c->at + 76 * p + 28);
+    to[0] = same[p] < 0 ? 0 : same[p];
+    if (!npc_cloth((const char *)c->at + 76 * i)) return;
+    if (at[1] > 3.45f) {
+        const int s = npc_find(a, at[1] > 4.7f ? "spineTop" : at[1] > 4.2f ? "spine02" : at[1] > 3.75f ? "spine01" : "root");
+        if (s >= 0) to[0] = s;
+        return;
+    }
+    const int thigh = npc_find(a, at[0] < 0 ? "Lthigh" : "Rthigh");
+    int k = 0;
+    for (int j = 1; j < 5; j++) if (fabsf(at[1] - height[j]) < fabsf(at[1] - height[k])) k = j;
+    const int cloth = npc_find(a, at[2] < 0 ? back[k] : front[k]);
+    if (cloth < 0 || thigh < 0) return;
+    const float side = fabsf(at[0]), t = fabsf(at[2]) <= .25f && side > .35f ? .7f : side > .35f ? .45f : 0;
+    to[0] = cloth; w[0] = 1 - t; to[1] = t > 0 ? thigh : -1; w[1] = t;
+}
+/* k his model and ks its skeleton, b the other body and bs its. Order of a file: see cuf_look. The two were made standing differently
+   (arms higher or lower) and in other sizes: the other body is first made as large as him from the feet to the hips and stood the way he
+   stands, bone by bone, so that his moves bend it where they bend him. */
+static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint32_t ksn, const uint8_t *b, uint32_t bn, const uint8_t *bs, uint32_t bsn, uint32_t *len, const char **why)
+{
+    CufFile f, g, h;
+    NpcSkel a, c;
+    uint8_t *out = NULL;
+    int same[256], to[256][2]; float w2[256][2], turn[256][9], fit[256][9], now[256][3], his[256][3];
+    NpcBone A[256], C[256];
+    *why = NULL;
+    if (!cuf_look(k, kn, &f) || f.c[4] || f.c[5] != 1) { *why = "his model isn't as expected"; return NULL; }
+    if (!cuf_look(b, bn, &g) || g.c[4]) { *why = "the other body isn't as expected"; return NULL; }
+    if (!npc_skel(ks, ksn, &a) || a.n != f.c[2] || !npc_skel(bs, bsn, &c) || c.n != g.c[2] || !npc_rest(&a, k + f.mats_end, A) || !npc_rest(&c, b + g.mats_end, C)) { *why = "a skeleton isn't as expected"; return NULL; }
+    for (uint32_t i = 0; i < c.n; i++) same[i] = npc_find(&a, (const char *)c.at + 76 * i);
+    same[0] = 0;
+    static const char *const leg[3] = {"Lthigh", "Lknee", "Lankle"};
+    int la[3], lc[3];
+    for (int i = 0; i < 3; i++) if ((la[i] = npc_find(&a, leg[i])) < 0 || (lc[i] = npc_find(&c, leg[i])) < 0) { *why = "a skeleton isn't as expected"; return NULL; }
+    const float ha = npc_far(A[la[0]].at, A[la[1]].at) + npc_far(A[la[1]].at, A[la[2]].at) + A[la[2]].at[1], hc = npc_far(C[lc[0]].at, C[lc[1]].at) + npc_far(C[lc[1]].at, C[lc[2]].at) + C[lc[2]].at[1], big = ha / hc;
+    if (!(big > .5f && big < 2)) { *why = "the other body is too large or too small"; return NULL; }
+    /* each bone's turn from its rest to his, and where it is then */
+    for (uint32_t i = 0; i < c.n; i++) {
+        if (i && same[i] < 0) memcpy(turn[i], turn[C[i].up], sizeof turn[i]);
+        else {
+            const float *p = A[same[i]].r, *q = C[i].r;
+            for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) turn[i][3 * x + y] = p[3 * x] * q[3 * y] + p[3 * x + 1] * q[3 * y + 1] + p[3 * x + 2] * q[3 * y + 2];
+        }
+        if (!i) { for (int j = 0; j < 3; j++) now[0][j] = C[0].at[j] * big; continue; }
+        float d[3], e[3]; const int up = C[i].up;
+        for (int j = 0; j < 3; j++) d[j] = (C[i].at[j] - C[up].at[j]) * big;
+        npc_turn(turn[up], d, e);
+        for (int j = 0; j < 3; j++) now[i][j] = now[up][j] + e[j];
+    }
+    /* The hands. His fingers' moves and the place of a hilt in his hand are made for his hand, so theirs is fitted to it: the palm turned
+       and stretched so that its knuckles come where his are, and each piece of a finger laid from his joint to his next one. */
+    for (uint32_t i = 0; i < c.n; i++) for (int j = 0; j < 9; j++) fit[i][j] = turn[i][j] * big;
+    for (int s = 0; s < 2; s++) {
+        static const char *const name[2][4] = {{"Lwrist", "Lindex01", "Lpinky01", "Lring01"}, {"Rwrist", "Rindex01", "Rpinky01", "Rring01"}};
+        int t[3], h[3];
+        for (int j = 0; j < 3; j++) { t[j] = npc_find(&c, name[s][j]); h[j] = npc_find(&a, name[s][j]); }
+        if (t[2] < 0 || h[2] < 0) { t[2] = npc_find(&c, name[s][3]); h[2] = npc_find(&a, name[s][3]); }
+        if (t[0] < 1 || h[0] < 1 || t[1] <= t[0] || h[1] < 1 || t[2] <= t[0] || h[2] < 1) continue;
+        float F[2][9], ln[2][2], palm[9], pt[9];          /* each hand's own axes: from thumb to little finger, across the palm, along it */
+        int bad = 0;
+        for (int e = 0; e < 2; e++) {
+            const NpcBone *b0 = e ? A : C; const int *q = e ? h : t; float x[3], y[3], z[3], d = 0, lx, ly = 0;
+            for (int j = 0; j < 3; j++) { z[j] = (b0[q[1]].at[j] + b0[q[2]].at[j]) / 2 - b0[q[0]].at[j]; x[j] = b0[q[2]].at[j] - b0[q[1]].at[j]; }
+            const float lz = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]) + 1e-6f;
+            for (int j = 0; j < 3; j++) { z[j] /= lz; d += x[j] * z[j]; }
+            for (int j = 0; j < 3; j++) x[j] -= d * z[j];
+            lx = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) + 1e-6f;
+            for (int j = 0; j < 3; j++) x[j] /= lx;
+            for (int j = 0; j < 3; j++) { y[j] = z[(j + 1) % 3] * x[(j + 2) % 3] - z[(j + 2) % 3] * x[(j + 1) % 3]; ly += y[j] * y[j]; }
+            if (!(lz > .02f && lx > .02f && ly > .5f)) bad = 1;
+            for (int j = 0; j < 3; j++) { F[e][j] = x[j]; F[e][3 + j] = y[j]; F[e][6 + j] = z[j]; }
+            ln[e][0] = lx; ln[e][1] = lz;
+        }
+        const float wide = ln[1][0] / ln[0][0], far = ln[1][1] / ln[0][1], st[3] = {wide, sqrtf(wide * far), far};
+        if (bad || !(wide > .3f && wide < 3 && far > .3f && far < 3)) continue;
+        for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) {
+            palm[3 * x + y] = pt[3 * x + y] = 0;
+            for (int e = 0; e < 3; e++) { const float v = F[1][3 * e + x] * F[0][3 * e + y]; pt[3 * x + y] += v; palm[3 * x + y] += v * st[e]; }
+        }
+        for (uint32_t i = (uint32_t)t[0]; i < c.n; i++) {
+            const int up = C[i].up; uint32_t p = i;
+            while (p > (uint32_t)t[0]) p = (uint32_t)C[p].up;
+            if (p != (uint32_t)t[0]) continue;
+            if (i == p) { memcpy(turn[i], pt, sizeof pt); memcpy(fit[i], palm, sizeof palm); continue; }
+            memcpy(turn[i], turn[up], sizeof turn[i]); memcpy(fit[i], fit[up], sizeof fit[i]);
+            float d[3], e[3];
+            for (int j = 0; j < 3; j++) d[j] = C[i].at[j] - C[up].at[j];
+            npc_turn(fit[up], d, e);
+            const int mine = same[i] > 0 && _strnicmp((const char *)c.at + 76 * i + 1, "saber", 5);
+            for (int j = 0; j < 3; j++) now[i][j] = mine ? now[p][j] + A[same[i]].at[j] - A[h[0]].at[j] : now[up][j] + e[j];
+            if (!mine) continue;
+            uint32_t k = i + 1;                           /* the next joint */
+            while (k < c.n && (C[k].up != (int)i || same[k] < 1)) k++;
+            if (k >= c.n || A[same[k]].up != same[i]) continue;   /* (the tip: goes on like the piece before it) */
+            float g[3], l0 = 0, l1 = 0, q[3], w = 0;
+            for (int j = 0; j < 3; j++) d[j] = C[k].at[j] - C[i].at[j];
+            npc_turn(turn[up], d, g);
+            for (int j = 0; j < 3; j++) { e[j] = A[same[k]].at[j] - A[same[i]].at[j]; l0 += g[j] * g[j]; l1 += e[j] * e[j]; }
+            l0 = sqrtf(l0) + 1e-6f; l1 = sqrtf(l1) + 1e-6f;
+            for (int j = 0; j < 3; j++) { g[j] /= l0; e[j] /= l1; w += g[j] * e[j]; }
+            if (w < -.5f || l1 / l0 > 4 || l1 / l0 < .25f) continue;
+            for (int j = 0; j < 3; j++) q[j] = g[(j + 1) % 3] * e[(j + 2) % 3] - g[(j + 2) % 3] * e[(j + 1) % 3];
+            float R[9], m[9]; const float o = 1 / (1 + w), thick = st[1], more = l1 / l0 - thick;
+            for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) R[3 * x + y] = q[x] * q[y] * o + (x == y ? w : 0) + (y == (x + 1) % 3 ? -q[(x + 2) % 3] : y == (x + 2) % 3 ? q[(x + 1) % 3] : 0);
+            for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) { m[3 * x + y] = 0; for (int z = 0; z < 3; z++) m[3 * x + y] += R[3 * x + z] * turn[up][3 * z + y]; }
+            memcpy(turn[i], m, sizeof m);
+            for (int j = 0; j < 3; j++) d[j] = (C[k].at[j] - C[i].at[j]) / l0;
+            for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) fit[i][3 * x + y] = m[3 * x + y] * thick + e[x] * d[y] * more;
+        }
+    }
+    const float lift = A[la[0]].at[1] - now[lc[0]][1];
+    for (uint32_t i = 0; i < c.n; i++) now[i][1] += lift;
+    uint8_t kind[256]; memset(kind, 0, sizeof kind);      /* 1: a cape from the shoulders (spread out at rest, so brought in), 2: a gun or staff in the hand (left out) */
+    for (uint32_t i = 1; i < c.n; i++) {
+        const char *nm = (const char *)c.at + 76 * i; uint32_t p = i;
+        while (C[p].up > 0 && npc_cloth((const char *)c.at + 76 * C[p].up)) p = (uint32_t)C[p].up;
+        kind[i] = same[i] >= 0 ? 0 : !_strnicmp(nm, "wep_", 4) ? 2 : npc_cloth(nm) && now[p][1] > 4.7f ? 1 : 0;
+    }
+    for (uint32_t i = 0; i < c.n; i++) npc_carry(&a, &c, same, i, now[i], to[i], w2[i]);
+    /* his bones where the other body has them (the sabers and what only he has: as far from their parents as before) */
+    for (uint32_t i = 0; i < a.n; i++) {
+        const char *nm = (const char *)a.at + 76 * i; const int x = i ? npc_find(&c, nm) : -1;
+        for (int j = 0; j < 3; j++) his[i][j] = !i ? A[0].at[j] : x > 0 && _strnicmp(nm + 1, "saber", 5) ? now[x][j] : his[A[i].up][j] + A[i].at[j] - A[A[i].up].at[j];
+    }
+    /* his one list of bones: each number in a vertex is a place in it; where in it each bone is */
+    const uint32_t kl = f.mats_end + f.c[2] * 44, kb = cuf_u(k + kl); uint8_t in_list[256];
+    memset(in_list, 0, sizeof in_list);
+    if (kb > 255) { *why = "his model isn't as expected"; return NULL; }
+    for (uint32_t i = 0; i < kb; i++) if (cuf_u(k + kl + 4 + 4 * i) < 255) in_list[cuf_u(k + kl + 4 + 4 * i)] = (uint8_t)i;
+    const uint32_t kparts = f.cnt + 28 + 8 + 128, kp = cuf_u(k + f.list), bp = cuf_u(b + g.list);
+    uint32_t in = 0;                                      /* the part of his that shows the body: "body", or "chest" where he has many */
+    for (uint32_t i = 0; i < f.c[1]; i++) if (!strcmp((const char *)k + kparts + 58 * i, "body") || !strcmp((const char *)k + kparts + 58 * i, "chest")) in = i;
+    out = calloc(1, kn + (size_t)bn + (bn >> 1) + 8192u);
+    float *place = malloc(sizeof(float) * 6 * 65536);
+    if (!out || !place) { free(out); free(place); *why = "no memory"; return NULL; }
+    /* his names and parts, both ones' materials, his bones */
+    uint32_t n = f.mats_end;
+    memcpy(out, k, n);
+    cuf_put(out + f.cnt + 12, f.c[3] + g.c[3]);
+    /* (what nobody uses any more would still be loaded with its textures: it gets the name of one that is used) */
+    uint8_t used[2][1000]; const char *one = NULL;
+    memset(used, 0, sizeof used);
+    for (int who = 0; who < 2; who++) {
+        const uint8_t *d = who ? b : k; const CufFile *q = who ? &g : &f; uint32_t m = q->mats;
+        for (uint32_t j = 0; j < q->c[3]; j++) {
+            for (uint32_t i = 0; i < (who ? bp : kp); i++) if (cuf_u(d + q->list + 4 + 50 * i + 4) == j && npc_take(d, q, i, who)) used[who][j] = 1;
+            if (who && used[1][j] && !one) one = (const char *)d + m;
+            m += ((uint32_t)strlen((const char *)d + m) + 4) & ~3u;
+        }
+    }
+    if (!one || strlen(one) > 60 || (g.c[3] + f.c[3]) > 100) { free(out); free(place); *why = "the other body isn't as expected"; return NULL; }
+    n = f.mats;
+    for (int who = 0; who < 2; who++) {
+        const uint8_t *d = who ? b : k; uint32_t m = who ? g.mats : f.mats;
+        for (uint32_t j = 0; j < (who ? g.c[3] : f.c[3]); j++) {
+            const char *nm = (const char *)d + m, *w = used[who][j] ? nm : one; const uint32_t l = ((uint32_t)strlen(w) + 4) & ~3u;
+            memset(out + n, 0, l); memcpy(out + n, w, strlen(w)); n += l;
+            m += ((uint32_t)strlen(nm) + 4) & ~3u;
+        }
+    }
+    memcpy(out + n, k + f.mats_end, f.list - f.mats_end);
+    for (uint32_t i = 0; i < a.n; i++) for (int j = 0; j < 3; j++) cuf_putf(out + n + 12 * i + 4 * j, his[i][j] - (i ? his[A[i].up][j] : 0));
+    n += f.list - f.mats_end;
+    const uint32_t list = n; uint32_t pieces = 0, geo[64]; const uint8_t *from[64]; int theirs[64]; uint32_t head[64];
+    n += 4;
+    for (int who = 0; who < 2; who++) {
+        const uint8_t *d = who ? b : k; const CufFile *q = who ? &g : &f;
+        uint32_t at = q->geo;
+        for (uint32_t i = 0; i < (who ? bp : kp); i++) {
+            const uint8_t *e = d + q->list + 4 + 50 * i;
+            const uint32_t sz = cuf_u(e + 26);
+            const int take = npc_take(d, q, i, who);
+            if (take && pieces < 64) {
+                memcpy(out + n, e, 50);
+                if (who) {
+                    cuf_put(out + n + 4, cuf_u(e + 4) + f.c[3]);
+                    cuf_put(out + n + 8, 0);
+                    out[n + 16] = (uint8_t)in; out[n + 17] = 0;
+                    cuf_put(out + n + 42, kb);
+                }
+                head[pieces] = n; n += 50; geo[pieces] = at; from[pieces] = e; theirs[pieces++] = who;
+            }
+            at += sz;
+        }
+    }
+    cuf_put(out + list, pieces);
+    while (n & 15) out[n++] = 0;
+    float wide[3] = {1, 1, 1};
+    for (uint32_t i = 0; i < pieces && !*why; i++) {
+        const uint8_t *d = (theirs[i] ? b : k) + geo[i]; uint8_t *q = out + n;
+        const uint32_t size = cuf_u(from[i] + 26), nv = cuf_u(from[i] + 34), nt = cuf_u(from[i] + 38);
+        const uint8_t *ids = k + kl; uint32_t o = 8, z = 8;
+        if (theirs[i]) { uint32_t l = g.mats_end + g.c[2] * 44, s = cuf_u(from[i] + 8); while (s--) l += 4 + 4 * cuf_u(b + l); ids = b + l; }
+        const uint32_t idn = cuf_u(ids); const float unit = 1.0f / (float)(1u << (d[3] & 31)); float most = 0;
+        if (nv > 65535) { *why = "a piece isn't as expected"; break; }
+        for (uint32_t v = 0; v < nv; v++) {               /* where each vertex is now, and which way it looks */
+            const uint32_t l = npc_vertex(d, o, size), m = l ? d[o] : 0; float p[3], u[3], x[3] = {0, 0, 0}, y[3] = {0, 0, 0}, all = 0, cape = 0; int held = -1;
+            if (!l) { *why = "a piece isn't as expected"; break; }
+            for (int j = 0; j < 3; j++) { p[j] = cuf_h(d + o + 1 + 2 * j) * unit; u[j] = cuf_h(d + o + 1 + 8 * m + 2 * j); }
+            for (uint32_t j = 0; j < m; j++) {
+                const uint32_t q0 = d[o + 7 + 8 * m + j], bone = q0 < idn ? cuf_u(ids + 4 + 4 * q0) : 0; const float w = fabsf((float)cuf_h(d + o + 1 + 6 * m + 2 * j)); float r[3], t[3], s[3];
+                if (bone >= (theirs[i] ? c.n : a.n)) { *why = "a piece isn't as expected"; break; }
+                if (theirs[i]) {
+                    if (kind[bone] == 1) cape += w;
+                    if (kind[bone] == 2) held = C[bone].up;
+                    for (int e = 0; e < 3; e++) r[e] = p[e] - C[bone].at[e];
+                    npc_turn(fit[bone], r, t); npc_turn(turn[bone], u, s);
+                    for (int e = 0; e < 3; e++) { x[e] += w * (now[bone][e] + t[e]); y[e] += w * s[e]; }
+                } else for (int e = 0; e < 3; e++) { x[e] += w * (p[e] + his[bone][e] - A[bone].at[e]); y[e] += w * u[e]; }   /* (his hilts: into the new hands) */
+                all += w;
+            }
+            if (*why || !(all > 0)) { *why = "a piece isn't as expected"; break; }
+            if (held >= 0) for (int j = 0; j < 3; j++) x[j] = now[held][j] * all;   /* (all in one point: nothing to see) */
+            const float side = x[0] / all;
+            if (cape > 0 && fabsf(side) > .4f) x[0] -= (side < 0 ? -1.f : 1.f) * (fabsf(side) - .4f) * .6f * cape * fmaxf(0, fminf(1, (4.9f - x[1] / all) / .7f));
+            const float ln = 32767.f / (sqrtf(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]) + 1e-3f);
+            for (int j = 0; j < 3; j++) {
+                place[6 * v + j] = x[j] / all; place[6 * v + 3 + j] = y[j] * ln;
+                if (fabsf(x[j] / all) > most) most = fabsf(x[j] / all);
+                if (theirs[i] && fabsf(x[j] / all - his[0][j]) > wide[j]) wide[j] = fabsf(x[j] / all - his[0][j]);
+            }
+            o += l;
+        }
+        if (*why) break;
+        int bits = (d[3] & 31) > 14 ? 14 : d[3] & 31;     /* (the unit of the places and of the weights alike: a whole weight is 1 << bits) */
+        while (bits > 0 && most * (float)(1u << bits) > 32700.f) bits--;
+        if (!(most < 1000) || o + 6 * nt > size) { *why = "a piece isn't as expected"; break; }
+        memcpy(q, d, 8); q[3] = (uint8_t)bits;
+        o = 8;
+        for (uint32_t v = 0; v < nv; v++) {
+            const uint32_t l = npc_vertex(d, o, size), m = d[o]; int id[17], used = 0; float w[17];
+            for (uint32_t j = 0; j < m; j++) {            /* its bones, now his: the same one twice is one, and four at most */
+                const uint32_t q0 = d[o + 7 + 8 * m + j]; const float x = fabsf((float)cuf_h(d + o + 1 + 6 * m + 2 * j));
+                for (int e = 0; e < 2; e++) {
+                    const uint32_t bone = q0 < idn ? cuf_u(ids + 4 + 4 * q0) : 0; const int t = theirs[i] ? to[bone][e] : e ? -1 : (int)bone; const float y = x * (theirs[i] ? w2[bone][e] : 1);
+                    if (t < 0 || y <= 0) continue;
+                    int s = 0;
+                    while (s < used && id[s] != t) s++;
+                    if (s == used) { id[used] = t; w[used++] = 0; }
+                    w[s] += y;
+                }
+            }
+            if (!used) { id[0] = 0; w[0] = 1; used = 1; }
+            for (int x = 0; x < used; x++) for (int y = x + 1; y < used; y++) if (w[y] > w[x]) { const float t = w[x]; const int u = id[x]; w[x] = w[y]; id[x] = id[y]; w[y] = t; id[y] = u; }
+            if (used > 4) used = 4;
+            float all = 0; int left = 1 << bits;
+            for (int j = 0; j < used; j++) all += w[j];
+            uint8_t *r = q + z;
+            r[0] = (uint8_t)used;
+            for (int j = 0; j < used; j++) {
+                for (int e = 0; e < 3; e++) { const int x = (int)lrintf(place[6 * v + e] * (float)(1u << bits)); r[1 + 6 * j + 2 * e] = (uint8_t)(x >> 8); r[2 + 6 * j + 2 * e] = (uint8_t)x; }
+                r[7 + 8 * used + j] = in_list[id[j]];
+            }
+            for (int j = used - 1; j >= 0; j--) { const int x = j ? (int)lrintf((float)(1 << bits) * w[j] / all) : left; left -= x; r[1 + 6 * used + 2 * j] = (uint8_t)(x >> 8); r[2 + 6 * used + 2 * j] = (uint8_t)x; }
+            for (int e = 0; e < 3; e++) { const int x = (int)lrintf(place[6 * v + 3 + e]); r[1 + 8 * used + 2 * e] = (uint8_t)(x >> 8); r[2 + 8 * used + 2 * e] = (uint8_t)x; }
+            memcpy(r + 7 + 9 * used, d + o + 7 + 9 * m, 4);
+            z += 11 + 9 * (uint32_t)used; o += l;
+        }
+        q[4] = 0; q[5] = (uint8_t)(z >> 16); q[6] = (uint8_t)(z >> 8); q[7] = (uint8_t)z;
+        memcpy(q + z, d + o, 6 * nt); z += 6 * nt;
+        while (z & 31) q[z++] = 0;
+        cuf_put(out + head[i] + 26, z);
+        n += z;
+        if (n > kn + bn + (bn >> 1)) { *why = "the new model is too large"; break; }
+    }
+    free(place);
+    uint8_t *pt = out + kparts + 58 * in;                 /* the part's size, for what is out of sight: seen from the root, whose axes are x, z, y */
+    cuf_put(pt + 30, 0);
+    for (int j = 0; j < 3; j++) { const float v = wide[j == 0 ? 0 : 3 - j] * 1.05f; cuf_putf(pt + 34 + 4 * j, -v); cuf_putf(pt + 46 + 4 * j, v); }
+    *len = n;
+    if (!*why && (!cuf_look(out, n, &h) || pieces < 2)) *why = "the new model didn't come out right";
+    if (*why) { free(out); return NULL; }
+    return out;
+}
+/* A picture of it for the costume screen, there is none on the disc: the finished model drawn from the front, arms let down, in the
+   colours of its own texture, over 128 x 256 pixels (4 bytes each in the graphics chip's tiles), placed like the game's other nine. */
+static void npc_tex(const uint8_t *t, int w, int x, int y, float *rgb)   /* one point of a texture (CMPR: blocks of 8 x 8, four 4 x 4 in each) */
+{
+    x &= w - 1; y &= w - 1;
+    const uint8_t *q = t + ((y >> 3) * (w >> 3) + (x >> 3)) * 32 + ((y >> 2 & 1) * 2 + (x >> 2 & 1)) * 8;
+    const int a = q[0] << 8 | q[1], b = q[2] << 8 | q[3], s = q[4 + (y & 3)] >> (6 - 2 * (x & 3)) & 3;
+    const float A[3] = {(a >> 11) / 31.f, (a >> 5 & 63) / 63.f, (a & 31) / 31.f}, B[3] = {(b >> 11) / 31.f, (b >> 5 & 63) / 63.f, (b & 31) / 31.f};
+    const float m = s == 0 ? 1 : s == 1 ? 0 : a > b ? (s == 2 ? 2 / 3.f : 1 / 3.f) : .5f;
+    for (int i = 0; i < 3; i++) rgb[i] = A[i] * m + B[i] * (1 - m);
+}
+#ifndef NPC_ARM
+#define NPC_ARM 1.14f                                    /* how far the arms are let down, radians */
+#define NPC_LARGE 53.f                                   /* pixels for one of the game's units of length */
+#define NPC_FADE 172                                     /* where it starts to fade out below */
+#endif
+static int npc_draw(const uint8_t *d, uint32_t n, const uint8_t *ks, uint32_t ksn, const char *const *mat, const uint8_t *const *tex, const int *tw, int texs, uint8_t *px)
+{
+    CufFile f; NpcSkel a;
+    enum {W = 128, H = 256, S = 3};                       /* (drawn three times as large, then made small) */
+    if (!cuf_look(d, n, &f) || !npc_skel(ks, ksn, &a)) return 0;
+    float *z = malloc(sizeof(float) * W * S * H * S), *c = calloc(3 * W * S * H * S, sizeof(float));
+    uint8_t arm[256]; double piv[2][3] = {{0}};
+    int drawn = 0; float top = 0;
+    if (!z || !c) { free(z); free(c); return 0; }
+    for (int i = 0; i < W * S * H * S; i++) z[i] = -1e9f;
+    memset(arm, 0, sizeof arm);
+    for (uint32_t i = 0; i < a.n; i++) {                  /* the bones of each arm */
+        const char *nm = (const char *)a.at + 76 * i; const uint32_t up = cuf_u(a.at + 76 * i + 28);
+        arm[i] = !_stricmp(nm, "Larm") ? 1 : !_stricmp(nm, "Rarm") ? 2 : i ? arm[up] : 0;
+    }
+    const uint32_t parts = f.cnt + 28 + 8 + 128;
+    for (int pass = 0; pass < 2; pass++) {
+        uint32_t at = f.geo;
+        for (uint32_t i = 0, k = cuf_u(d + f.list); i < k; i++) {
+            const uint8_t *q = d + f.list + 4 + 50 * i, *g = d + at; const uint32_t size = cuf_u(q + 26), nv = cuf_u(q + 34), nt = cuf_u(q + 38);
+            at += size;
+            if (npc_own(d + parts + 58 * (q[16] | q[17] << 8)) || nv > 20000) continue;
+            uint32_t m = f.mats; int ti = -1;
+            for (uint32_t j = cuf_u(q + 4); j--; ) m += ((uint32_t)strlen((const char *)d + m) + 4) & ~3u;
+            for (int j = 0; j < texs; j++) if (!_stricmp((const char *)d + m, mat[j])) ti = j;
+            if (ti < 0) continue;
+            float *v = malloc(sizeof(float) * 8 * (nv + 1)); uint32_t o = 8, r = 0;
+            if (!v) continue;
+            const float s = 1.0f / (float)(1u << (g[3] & 31));
+            for (; r < nv; r++) {
+                const uint32_t l = npc_vertex(g, o, size), b = g[o]; float *p = v + 8 * r, w[3] = {0, 0, 0};
+                if (!l) break;
+                for (int j = 0; j < 3; j++) { p[j] = cuf_h(g + o + 1 + 2 * j) * s; p[3 + j] = cuf_h(g + o + 1 + 8 * b + 2 * j) / 32768.f; }
+                p[6] = cuf_h(g + o + 7 + 9 * b) / 1024.f; p[7] = cuf_h(g + o + 9 + 9 * b) / 1024.f;
+                for (uint32_t j = 0; j < b; j++) w[arm[g[o + 7 + 8 * b + j]]] += fabsf((float)cuf_h(g + o + 1 + 6 * b + 2 * j)) * s;
+                for (int e = 0; e < 2; e++) {
+                    if (w[1 + e] <= 0) continue;
+                    if (!pass) { const double y = w[1 + e] * w[0]; piv[e][0] += p[0] * y; piv[e][1] += p[1] * y; piv[e][2] += y; continue; }   /* the shoulder: where arm and body share */
+                    const float t = (e ? 1.f : -1.f) * -NPC_ARM * (w[1 + e] > 1 ? 1 : w[1 + e]), cs = cosf(t), sn = sinf(t);
+                    const float X = p[0] - (float)piv[e][0], Y = p[1] - (float)piv[e][1], nx = p[3];
+                    p[0] = (float)piv[e][0] + X * cs - Y * sn; p[1] = (float)piv[e][1] + X * sn + Y * cs;
+                    p[3] = nx * cs - p[4] * sn; p[4] = nx * sn + p[4] * cs;
+                }
+                if (p[1] > top) top = p[1];
+                o += l;
+            }
+            if (pass && r == nv && o + 6 * nt <= size)
+                for (uint32_t t = 0; t < nt; t++) {
+                    const uint8_t *e = g + o + 6 * t; const float *p[3]; float x[3], y[3]; int bad = 0;
+                    for (int j = 0; j < 3; j++) {
+                        const uint32_t w = (uint32_t)e[2 * j] << 8 | e[2 * j + 1];
+                        if (w >= nv) { bad = 1; break; }
+                        p[j] = v + 8 * w;
+                        x[j] = (64.f - p[j][0] * NPC_LARGE) * S; y[j] = (8.f + (top - p[j][1]) * NPC_LARGE) * S;
+                    }
+                    if (bad) continue;
+                    const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+                    if (fabsf(area) < 1e-4f) continue;
+                    int ax = (int)floorf(fminf(x[0], fminf(x[1], x[2]))), bx = (int)ceilf(fmaxf(x[0], fmaxf(x[1], x[2]))), ay = (int)floorf(fminf(y[0], fminf(y[1], y[2]))), by = (int)ceilf(fmaxf(y[0], fmaxf(y[1], y[2])));
+                    if (ax < 0) ax = 0; if (ay < 0) ay = 0; if (bx > W * S - 1) bx = W * S - 1; if (by > H * S - 1) by = H * S - 1;
+                    for (int Y = ay; Y <= by; Y++) for (int X = ax; X <= bx; X++) {
+                        const float px_ = X + .5f, py = Y + .5f, u = ((x[1] - px_) * (y[2] - py) - (x[2] - px_) * (y[1] - py)) / area, w = ((x[2] - px_) * (y[0] - py) - (x[0] - px_) * (y[2] - py)) / area, l = 1 - u - w;
+                        if (u < 0 || w < 0 || l < 0) continue;
+                        const float depth = u * p[0][2] + w * p[1][2] + l * p[2][2]; const int i2 = Y * W * S + X;
+                        if (depth <= z[i2]) continue;
+                        float nn[3], rgb[3];
+                        for (int j = 0; j < 3; j++) nn[j] = u * p[0][3 + j] + w * p[1][3 + j] + l * p[2][3 + j];
+                        const float ln = 1.f / (sqrtf(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]) + 1e-6f);
+                        for (int j = 0; j < 3; j++) nn[j] *= ln;
+                        npc_tex(tex[ti], tw[ti], (int)floorf((u * p[0][6] + w * p[1][6] + l * p[2][6]) * tw[ti]), (int)floorf((u * p[0][7] + w * p[1][7] + l * p[2][7]) * tw[ti]), rgb);
+                        const float key = fmaxf(0, nn[0] * .35f + nn[1] * .45f + nn[2] * .82f), rim = powf(fmaxf(0, 1 - fabsf(nn[2])), 3) * .18f, lit = .22f + 1.0f * key;
+                        z[i2] = depth; drawn++;
+                        for (int j = 0; j < 3; j++) c[3 * i2 + j] = rgb[j] * lit + rim;
+                    }
+                }
+            free(v);
+        }
+        if (!pass) for (int e = 0; e < 2; e++) { 
+            if (piv[e][2] > 0) { piv[e][0] /= piv[e][2]; piv[e][1] /= piv[e][2]; continue; }
+            piv[e][0] = piv[e][1] = 0;                    /* (nothing shared, as on a droid: the arm's own bone) */
+            const int at = npc_find(&a, e ? "Rarm" : "Larm");
+            for (int i = at, k = 0; i > 0 && k < 64; i = (int)cuf_u(a.at + 76 * i + 28), k++) for (int j = 0; j < 2; j++) piv[e][j] += cuf_f(d + f.mats_end + 12 * i + 4 * j);
+            for (int j = 0; j < 2; j++) piv[e][j] += cuf_f(d + f.mats_end + 4 * j);
+        }
+    }
+    if (drawn > 3000)
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            float s[3] = {0, 0, 0}; int k = 0;
+            for (int j = 0; j < S * S; j++) { const int i = (y * S + j / S) * W * S + x * S + j % S; if (z[i] > -1e8f) { k++; for (int q = 0; q < 3; q++) s[q] += c[3 * i + q]; } }
+            const float fade = y < NPC_FADE ? 1 : y > NPC_FADE + 28 ? 0 : (NPC_FADE + 28 - y) / 28.f, al = (float)k / (S * S) * fade;
+            uint8_t *q = px + ((y >> 2) * (W >> 2) + (x >> 2)) * 64 + ((y & 3) * 4 + (x & 3)) * 2;
+            uint8_t v[3] = {0, 0, 0};
+            if (k) for (int j = 0; j < 3; j++) { const float g = s[j] / k; v[j] = (uint8_t)(255 * (g < 0 ? 0 : g > 1 ? 1 : g)); }
+            q[0] = (uint8_t)(255 * al); q[1] = v[0]; q[32] = v[1]; q[33] = v[2];
+        }
+    free(z); free(c);
+    return drawn > 3000;
+}
 static uint32_t cuf_call(CPUContext *ctx, uint32_t sp, uint32_t fn, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
 {
     const CPUContext keep = *ctx;
@@ -17586,12 +18119,41 @@ static uint8_t *cuf_all(CPUContext *ctx, uint32_t sp, uint32_t file, uint32_t bu
     }
     return b;
 }
-static const char cuf_name[] = "ShackledCostume", cuf_title[] = "Shackled Starkiller",
-    cuf_body[] = "Starkiller as Vader's prisoner on Kamino, with binders on his wrists.";
+static struct { unsigned made, kept, drawn; char why[80]; } npc_n[CUF_N];
+static const char *npc_why;
 /* room below the game's stack: 24 bytes for a file, a name, 1024 to read into, and a frame for the calls */
 static uint32_t cuf_room(CPUContext *ctx) { const uint32_t base = (ctx->r[1] - 0x600u) & ~31u; MEM_WRITE32(base + 0x40u, ctx->r[1]); return base; }
 static int cuf_plain(uint32_t file) { return MEM_READ32(file) == 0x8059A3B8u; }   /* the game's plain file object */
 static void cuf_serve(uint32_t file, uint8_t *b, uint32_t n) { free(cuf_b); cuf_b = b; cuf_len = n; cuf_pos = 0; cuf_st = b && n ? file : 0; }
+static uint8_t *cuf_disc(CPUContext *ctx, uint32_t base, const char *folder, const char *name, uint32_t *n)   /* a file of the game, its folder given apart */
+{
+    const uint32_t sp = base + 0x40u, fo = base + 0x80u, path = base + 0xA0u, buf = base + 0x100u;
+    uint8_t *b = NULL;
+    const size_t fl = strlen(folder) + 1, nl = strlen(name) + 1;
+    if (fl + nl > 0x60) return NULL;
+    for (size_t i = 0; i < fl; i++) MEM_WRITE8(path + (uint32_t)i, (uint8_t)folder[i]);
+    for (size_t i = 0; i < nl; i++) MEM_WRITE8(path + (uint32_t)(fl + i), (uint8_t)name[i]);
+    cuf_call(ctx, sp, 0x8017AE60u, fo, 0, 0, 0);
+    if (cuf_call(ctx, sp, 0x8017B600u, fo, path, path + (uint32_t)fl, 1)) {
+        b = cuf_all(ctx, sp, fo, buf, n);
+        cuf_call(ctx, sp, 0x8017B500u, fo, 0, 0, 0);
+    }
+    cuf_call(ctx, sp, 0x8017AF70u, fo, 0xFFFFFFFFu, 0, 0);
+    return b;
+}
+/* the model `k` with the body of costume `w` instead of his own. a: his skeleton where it is at hand (NULL: read, from `his`) */
+static uint8_t *npc_make(CPUContext *ctx, uint32_t base, int w, const char *his, const uint8_t *k, uint32_t kn, uint32_t *len, uint8_t *a, uint32_t an)
+{
+    char f[80]; uint32_t bn = 0, cn = 0; uint8_t *own = NULL, *b, *c, *o = NULL;
+    npc_why = "a file isn't on this disc";
+    if (!a) { snprintf(f, sizeof f, "%s.skb", his); a = own = cuf_disc(ctx, base, "skeletal", f, &an); }
+    snprintf(f, sizeof f, "%s.bfm", cuf_ours[w].model); b = cuf_disc(ctx, base, "skeletal", f, &bn);
+    snprintf(f, sizeof f, "%s.skb", cuf_ours[w].model); c = cuf_disc(ctx, base, "skeletal", f, &cn);
+    if (a && b && c) o = npc_build(k, kn, a, an, b, bn, c, cn, len, &npc_why);
+    if (!o) snprintf(npc_n[w].why, sizeof npc_n[w].why, "%s", npc_why);
+    free(own); free(b); free(c);
+    return o;
+}
 void rt_cuf_model(CPUContext *ctx)
 {
     if (cuf_busy || !cuf_wear || !cuf_plain(ctx->r[4])) return;
@@ -17607,6 +18169,15 @@ void rt_cuf_model(CPUContext *ctx)
     static const char cuffs[] = "apprentice_shackles.bfm";   /* (its folder, "skeletal", is given apart: 8054EC10) */
     uint8_t *k, *s = NULL, *out = NULL; uint32_t kn = 0, sn = 0, on = 0;
     k = cuf_all(ctx, sp, ctx->r[4], buf, &kn);
+    if (cuf_wear > 1) {                                   /* somebody else's body */
+        out = k ? npc_make(ctx, base, cuf_wear - 1, name, k, kn, &on, NULL, 0) : NULL;
+        if (out) { free(k); npc_n[cuf_wear - 1].made++; } else { out = k; on = kn; npc_n[cuf_wear - 1].kept++; }
+        cuf_serve(ctx->r[4], out, on);
+        printf("%s: %s %s%s%s\n", cuf_ours[cuf_wear - 1].title, name, on != kn || out != k ? "has the other body" : "left as it is (", out == k ? npc_n[cuf_wear - 1].why : "", out == k ? ")" : "");
+        fflush(stdout);
+        cuf_busy = 0;
+        return;
+    }
     for (uint32_t j = 0; j < sizeof cuffs; j++) MEM_WRITE8(path + j, (uint8_t)cuffs[j]);
     cuf_call(ctx, sp, 0x8017AE60u, fo, 0, 0, 0);
     if (cuf_call(ctx, sp, 0x8017B600u, fo, 0x8054EC10u, path, 1)) {   /* (8021F340 opens a model the same way) */
@@ -17642,13 +18213,15 @@ static uint8_t *cuf_costume(const uint8_t *d, uint32_t n, uint32_t *len)   /* ga
         if (p + 4 > n || cuf_u(d + p) > 1) return NULL;
         p += 4;
     }
-    uint8_t *o = malloc(n + 400u);
+    uint8_t *o = malloc(n + 400u * CUF_N);
     if (!o) return NULL;
-    memcpy(o, d, p); cuf_put(o + at - 4, k + 1);
+    memcpy(o, d, p); cuf_put(o + at - 4, k + CUF_N);
     uint32_t q = p;
-    const char *w[7] = {cuf_name, "Apprentice_Kamino.dfm", "Apprentice_Kamino_psp.dfm", cuf_title, cuf_body, "TBD", ""};
-    for (int j = 0; j < 7; j++) { const uint32_t l = (uint32_t)strlen(w[j]) + 1; memcpy(o + q, w[j], l); q += l; }
-    cuf_put(o + q, 1); q += 4;
+    for (int i = 0; i < CUF_N; i++) {
+        const char *w[7] = {cuf_ours[i].name, "Apprentice_Kamino.dfm", "Apprentice_Kamino_psp.dfm", cuf_ours[i].title, cuf_ours[i].text, "TBD", ""};
+        for (int j = 0; j < 7; j++) { const uint32_t l = (uint32_t)strlen(w[j]) + 1; memcpy(o + q, w[j], l); q += l; }
+        cuf_put(o + q, 1); q += 4;
+    }
     memcpy(o + q, d + p, n - p); q += n - p;
     *len = q;
     return o;
@@ -17666,30 +18239,36 @@ void rt_cuf_data(CPUContext *ctx)                         /* (its first number w
     fflush(stdout);
     cuf_busy = 0;
 }
-static uint32_t cuf_entry(uint32_t list)                  /* its place in the profile's list (+8 the entries, 36 bytes each, +12 how many) */
+static uint32_t cuf_entry(uint32_t list, int which)                  /* its place in the profile's list (+8 the entries, 36 bytes each, +12 how many) */
 {
     if (cuf_list <= 0 || !nat_str(list)) return 0;
     const uint32_t e = MEM_READ32(list + 8u), n = MEM_READ32(list + 12u);
-    for (uint32_t i = 0; i < n && i < 32; i++) {
+    for (uint32_t i = 0; i < n && i < 64; i++) {
         if (!nat_str(e + 36 * i)) return 0;
         const char *s = (const char *)nat_str(MEM_READ32(e + 36 * i));
-        if (s && !strcmp(s, cuf_name)) return e + 36 * i;
+        if (s && !strcmp(s, cuf_ours[which].name)) return e + 36 * i;
     }
     return 0;
 }
-void rt_cuf_chosen(CPUContext *ctx) { const uint32_t e = cuf_entry(ctx->r[3]); cuf_wear = e && MEM_READ32(e + 32u) == 3; }   /* (3: in use) */
+void rt_cuf_chosen(CPUContext *ctx) 
+{
+    cuf_wear = 0;
+    for (int i = 0; i < CUF_N; i++) { const uint32_t e = cuf_entry(ctx->r[3], i); if (e && MEM_READ32(e + 32u) == 3) cuf_wear = i + 1; }   /* (3: in use) */
+}
 static void cuf_unlock(CPUContext *ctx)                   /* the costume screen looks at what is locked: a save from before doesn't know it (0) */
 {
     const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u);
     if (cuf_list <= 0 || !nat_str(g)) return;
-    const uint32_t e = cuf_entry(cuf_call(ctx, cuf_room(ctx) + 0x40u, 0x802DFAC0u, MEM_READ32(g + 0x10000u - 21596u), 0, 0, 0));
-    if (e && !MEM_READ32(e + 32u)) MEM_WRITE32(e + 32u, 2);
+    const uint32_t l = cuf_call(ctx, cuf_room(ctx) + 0x40u, 0x802DFAC0u, MEM_READ32(g + 0x10000u - 21596u), 0, 0, 0);
+    for (int i = 0; i < CUF_N; i++) { const uint32_t e = cuf_entry(l, i); if (e && !MEM_READ32(e + 32u)) MEM_WRITE32(e + 32u, 2); }
 }
 int rt_cuf_text(CPUContext *ctx)
 {
     if (cuf_list <= 0) return 0;
     const char *s = (const char *)nat_str(ctx->r[4]);
-    if (!s || *s != 'S' || (strcmp(s, cuf_title) && strcmp(s, cuf_body))) return 0;
+    int ours = 0;
+    for (int i = 0; s && i < CUF_N; i++) if (*s == *cuf_ours[i].title || *s == *cuf_ours[i].text) ours |= !strcmp(s, cuf_ours[i].title) || !strcmp(s, cuf_ours[i].text);
+    if (!ours) return 0;
     call_indirect(ctx, 0x8012FD60u);                      /* the same for a text as it stands */
     return 1;
 }
@@ -17718,7 +18297,6 @@ int rt_cuf_peek(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf
 int rt_cuf_getc(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf_pos < cuf_len ? cuf_b[cuf_pos++] : 0xFFFFFFFFu; return 1; }
 void rt_cuf_open(CPUContext *ctx) { if (cuf_mine(ctx)) cuf_st = 0; }   /* the same place in memory, another file */
 /* its picture: 128 x 256, four bytes a pixel in the graphics chip's tiles of 4 x 4 (first alpha and red, then green and blue) */
-#define CUF_PIC "art\\UI\\costume_09.tex"
 #define CUF_PIC_OF "art\\UI\\costume_01.tex"
 static int cuf_pic; static uint32_t cuf_slot;
 static void cuf_band(uint8_t *px, float cx, float cy, float tilt)   /* one cuff: a metal band across the arm, a dark clasp, a red light */
@@ -17753,26 +18331,99 @@ static void cuf_band(uint8_t *px, float cx, float cy, float tilt)   /* one cuff:
 static void cuf_draw(uint8_t *px) { cuf_band(px, 12.3f, 145.5f, -.07f); cuf_band(px, 113.2f, 145.5f, .07f); }
 static uint32_t cuf_number(int mine)
 {
-    static uint32_t h[2];
-    if (!h[0]) { h[1] = xml_hash(CUF_PIC); h[0] = xml_hash(CUF_PIC_OF); }
+    static uint32_t h[CUF_N + 1];                         /* the Kamino uniform's, then ours */
+    if (!h[0]) {
+        for (int i = 1; i <= CUF_N; i++) { char f[40]; snprintf(f, sizeof f, "art\\UI\\costume_%02d.tex", 8 + i); h[i] = xml_hash(f); }
+        h[0] = xml_hash(CUF_PIC_OF);
+    }
     return h[mine];
 }
-void rt_cuf_find(CPUContext *ctx) { if (cuf_list > 0 && MEM_READ32(ctx->r[3] + 512u) == cuf_number(1)) MEM_WRITE32(ctx->r[3] + 512u, cuf_number(0)); }
-void rt_cuf_pic(CPUContext *ctx) { cuf_pic = cuf_list > 0 && MEM_READ32(ctx->r[4] + 8u) == cuf_number(1); }
+static int cuf_which(uint32_t h) { for (int i = 1; cuf_list > 0 && i <= CUF_N; i++) if (h == cuf_number(i)) return i; return 0; }
+void rt_cuf_find(CPUContext *ctx) { if (cuf_which(MEM_READ32(ctx->r[3] + 512u))) MEM_WRITE32(ctx->r[3] + 512u, cuf_number(0)); }
+void rt_cuf_pic(CPUContext *ctx) { if (!cuf_busy) cuf_pic = cuf_which(MEM_READ32(ctx->r[4] + 8u)); }
+/* The pictures of the others. All of them in the game's memory would be 3 MB it hasn't got while a level is loaded, so what the game reads
+   is a file of ours with a small empty picture (16 KB) that starts with a sign and the costume's number; whoever draws it finds the sign
+   (gx_pack_find) and uses the real one, like a picture of a texture pack. Each is drawn once, on a thread of its own, from the files read here. */
+typedef struct { int w, n; uint8_t *o, *t[3]; uint32_t on; const uint8_t *px[3]; int wide[3]; const char *mat[3]; } NpcJob;
+static uint32_t *npc_had[CUF_N]; static void *npc_at[CUF_N]; static volatile long npc_shown;
+static uint8_t *npc_kam, *npc_kamsk; static uint32_t npc_kamn, npc_kamskn;   /* his cutscene model and its skeleton, kept */
+static unsigned long __stdcall npc_paint(void *p)
+{
+    NpcJob *j = p; uint8_t *px = calloc(1, 128u * 256u * 4u); uint32_t *q = malloc(128u * 256u * 4u);
+    if (px && q && npc_draw(j->o, j->on, npc_kamsk, npc_kamskn, j->mat, j->px, j->wide, j->n, px)) {
+        for (int y = 0; y < 256; y++) for (int x = 0; x < 128; x++) {
+            const uint8_t *s = px + ((y >> 2) * 32 + (x >> 2)) * 64 + ((y & 3) * 4 + (x & 3)) * 2;
+            q[y * 128 + x] = (uint32_t)s[0] << 24 | (uint32_t)s[1] << 16 | (uint32_t)s[32] << 8 | s[33];
+        }
+        npc_had[j->w] = q; q = NULL;
+        __atomic_add_fetch(&npc_shown, 1, __ATOMIC_RELAXED);
+    } else snprintf(npc_n[j->w].why, sizeof npc_n[j->w].why, "its picture couldn't be drawn");
+    free(px); free(q); free(j->o);
+    for (int i = 0; i < 3; i++) free(j->t[i]);
+    free(j);
+    return 0;
+}
+static const uint32_t *npc_pic(int w)                     /* (any thread; still being drawn: waits for it) */
+{
+    if (w < 1 || w >= CUF_N || !npc_at[w]) return NULL;
+    WaitForSingleObject(npc_at[w], 0xFFFFFFFFul);
+    return npc_had[w];
+}
+static void npc_start(CPUContext *ctx, int w)             /* reads what picture w needs and has it drawn */
+{
+    const uint32_t base = cuf_room(ctx);
+    NpcJob *j = calloc(1, sizeof *j);
+    if (!j) return;
+    cuf_busy = 1;
+    j->w = w;
+    if (!npc_kam) npc_kam = cuf_disc(ctx, base, "skeletal", "apprentice_kamino_cine.bfm", &npc_kamn);
+    if (!npc_kamsk) npc_kamsk = cuf_disc(ctx, base, "skeletal", "apprentice_kamino_cine.skb", &npc_kamskn);
+    if (npc_kam && npc_kamsk) j->o = npc_make(ctx, base, w, "", npc_kam, npc_kamn, &j->on, npc_kamsk, npc_kamskn);
+    for (int i = 0; j->o && i < 3 && cuf_ours[w].of[i].mat; i++) {
+        uint32_t n = 0; int same = 0;
+        while (same < i && strcmp(cuf_ours[w].of[same].tex, cuf_ours[w].of[i].tex)) same++;
+        const uint8_t *t = same < i && same < j->n ? j->px[same] : NULL; int wide = t ? j->wide[same] : 0;
+        if (!t) {
+            uint8_t *d = j->t[i] = cuf_disc(ctx, base, cuf_ours[w].folder, cuf_ours[w].of[i].tex, &n);
+            const uint32_t s = d && n > 52 ? cuf_u(d + 28) : 0;
+            if (s < 8 || s > 1024 || s & (s - 1) || cuf_u(d + 24) != 11 || cuf_u(d + 32) != s || n < 52 + s * s / 2) { snprintf(npc_n[w].why, sizeof npc_n[w].why, "a texture of its picture isn't as expected"); break; }
+            t = d + 52; wide = (int)s;
+        }
+        j->px[i] = t; j->wide[i] = wide; j->mat[i] = cuf_ours[w].of[i].mat; j->n = i + 1;
+    }
+    cuf_busy = 0;
+    if (j->o && j->n && (npc_at[w] = CreateThread(NULL, 0, npc_paint, j, 0, NULL))) return;
+    free(j->o);
+    for (int i = 0; i < 3; i++) free(j->t[i]);
+    free(j);
+}
+static void npc_file(CPUContext *ctx, int w)              /* the file the game gets: a picture's 52 bytes (its kind, 11, packed), then one with nothing to see */
+{
+    static uint8_t tried[CUF_N];
+    if (!tried[w]) { tried[w] = 1; npc_start(ctx, w); }
+    const uint32_t n = 52 + 128 * 256 / 2; uint8_t *d = calloc(1, n);
+    if (!d) return;
+    cuf_put(d, 7); cuf_put(d + 24, 11); cuf_put(d + 28, 128); cuf_put(d + 32, 256); cuf_put(d + 48, 0x14509CD8u);
+    for (uint32_t i = 52; i < n; i += 8) memset(d + i + 4, 0xFF, 4);
+    memset(d + 52, 0, 32); memcpy(d + 52, NPC_SIGN, 24); d[52 + 24] = (uint8_t)w;
+    cuf_serve(ctx->r[3], d, n);
+}
 void rt_cuf_pic_done(CPUContext *ctx) { (void)ctx; cuf_pic = 0; }
-void rt_cuf_pixels(CPUContext *ctx) { cuf_slot = cuf_pic && ctx->r[6] == 17 && ctx->r[4] == 128u * 256u * 4u ? ctx->r[3] : 0; }
+void rt_cuf_pixels(CPUContext *ctx) { if (cuf_busy) return; cuf_slot = cuf_pic && ctx->r[6] == 17 && ctx->r[4] == 128u * 256u * 4u ? ctx->r[3] : 0; }
 void rt_cuf_paint(CPUContext *ctx)
 {
-    (void)ctx;
+    if (cuf_busy) return;
     const uint32_t a = cuf_slot ? MEM_READ32(cuf_slot) : 0;
     cuf_slot = 0;
     if (!a || !nat_str(a) || nat_room(a) < 128u * 256u * 4u) return;
+    if (cuf_pic != 1) return;
     cuf_draw((uint8_t *)nat_str(a));
     cuf_n.drawn++;
 }
 int rt_xml_read(CPUContext *ctx)
 {
     if (cuf_mine(ctx)) return cuf_read(ctx);
+    if (cuf_pic > 1 && ctx->lr == 0x80256E44u && ctx->r[5] == 4 && !cuf_busy) { npc_file(ctx, cuf_pic - 1); return cuf_read(ctx); }   /* the start of a picture's file */
     if (!xml_kind || ctx->lr != 0x802D3FC4u) return 0;
     const int kind = xml_kind;
     xml_kind = 0;
@@ -17793,7 +18444,7 @@ int rt_xml_read(CPUContext *ctx)
     if (len) { memcpy(m, o, len); memset(m + len, 0, want - len); }
     else memset(m + got, 0, want - got);                  /* (unchanged: the rest of the room empty) */
     free(o);
-    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : "has Shackled Starkiller too") : "left as it is (not as expected)");
+    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : "has our costumes too") : "left as it is (not as expected)");
     fflush(stdout);
     ctx->r[3] = want;                                     /* all of it, as LoadXml expects */
     return 1;
@@ -24026,6 +24677,11 @@ static void rt_stop(const char *fmt, ...)
     out("Timer: came at most %.1f ms late; waits of over 20 s that ran to their very end: %llu\n", (double)dec_late_max / 60750.0, dec_long_n);
     { int any = 0; out("Cheats (unlocked without earning):"); for (int i = 0; i < UL_N; i++) if (ul_on[i]) { out(" %s", ul_name[i]); any = 1; } out("%s\n", any ? "" : " none"); }
     chal_report();
+    if (cuf_list > 0)
+        for (int i = 1; i < CUF_N; i++)                   /* (only who was worn, or didn't come out) */
+            if (npc_n[i].made || npc_n[i].kept || npc_n[i].why[0])
+                out("Costume %s: %s; body put on %u time(s), left out %u%s%s\n", cuf_ours[i].title, cuf_wear == i + 1 ? "in use" : "not in use", npc_n[i].made, npc_n[i].kept, npc_n[i].why[0] ? "; " : "", npc_n[i].why);
+    if (npc_shown) out("Costume pictures: %ld drawn from the game's own models\n", (long)npc_shown);
     if (cuf_list) out("Shackled Starkiller: %s, %s; the cuffs put on %u time(s), left out %u, its picture made %u%s%s\n", cuf_list > 0 ? "in the costume list" : "the costume list isn't as expected", cuf_wear ? "in use" : "not in use", cuf_n.made, cuf_n.kept, cuf_n.drawn, cuf_n.why[0] ? ", last: " : "", cuf_n.why);
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
     if (frz_nsig) {
