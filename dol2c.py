@@ -1117,6 +1117,7 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
              0x8023E980: "rt_cam_pos",        # the renderer takes a view's camera position (r3) - the story camera's up / down added
              0x800B1660: "rt_move_yaw",       # the stick (r4) into the way to go, by the camera's yaw (f2), on the ground and in the air: the yaw you see
+             0x8007F5A0: "rt_dash_in", 0x8008BDA0: "rt_stick_in", 0x802DD0F0: "rt_stick_in",   # the dash, another move by the stick, what his moves go for: by the camera you see
              0x80101210: "rt_cam_done",       # after the frame's views are drawn: the view as the game had it again
              0x801AFD10: "rt_cam_eye_in",     # a view works out which zone it is in and what it sees, from its eye (+104): ours
              0x80183290: "rt_cam_eye_back",   # ... its eye read (8025AFC0), the first thing after: the game's eye back
@@ -1132,13 +1133,13 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x802D3F00: "rt_xml_begin",      # Costumes in the pause menu: a menu screen reads its XML file (r3 the screen, +0x40 its name) ...
              0x8017A030: "rt_xml_alloc",      # ... the room for it (called from 802D3FA8: room for a longer one) ...
              0x8017B320: "rt_xml_read",       # ... reading it (from 802D3FC0: read, then changed - see xml_change)
+             0x8021A300: "rt_cape_skel", 0x801B53A0: "rt_cape_cloth",   # a costume with a cape: its bones in his skeleton, and how they hang
              0x8021FD10: "rt_cuf_model",      # Shackled Starkiller: a model file is read (r4 the file, r5 its name) - see cuf_build ...
              0x8017B370: "rt_cuf_seek", 0x8017B3C0: "rt_cuf_tell", 0x8017B230: "rt_cuf_peek", 0x8017AFE0: "rt_cuf_getc", 0x8017AE60: "rt_cuf_open",   # ... from here instead of the disc
              0x80299BE0: "rt_cuf_data",       # ... the game's own data is read (r4 the file): one more costume in its list ...
              0x80388E60: "rt_cuf_chosen",     # ... the player is made: which costume is chosen (r3 the list) ...
              0x801694F0: "rt_cuf_find",       # ... a file is looked for by its number (r3, +512): its picture is made from the Kamino uniform's ...
              0x80257300: "rt_cuf_pic",        # ... a picture is loaded (r4, +8 its number) ...
-             0x80267C40: "rt_cuf_pixels",     # ... its pixels are read (r3 where: +0 the memory, r4 bytes, r6 their kind) ...
              0x8012FD30: "rt_cuf_text",       # ... a text by its name (r3 where, r4 the name): this costume's two are the texts themselves
              0x801E5500: "rt_aim_pointing",   # targeting asks "is the Remote pointing at the screen?": not, with the pointer hidden
              0x80223390: "rt_tag_frame",      # Frame rate above 30: a tag's place (a hand, a grapple point) at the animation's exact frame
@@ -1196,7 +1197,7 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
     0x8039ACD0: (("/* 8039AD48 3860007D */ r3 = (uint32_t)125;  /* li */", "/* 8039AD48 3860007D */ r3 = (uint32_t)33;  /* li (PC: was 125) */"),
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
-QTE_SIGN = ((0x801694F0, 0x9421FFE0), (0x80257300, 0x9421FCF0), (0x80267C40, 0x9421FFC0), (0x8021FD10, 0x9421FFA0), (0x8017B370, 0x80030004), (0x8017B3C0, 0x80030004), (0x8017B230, 0x9421FFF0), (0x8017AFE0, 0x9421FFF0), (0x8017AE60, 0x9421FFF0), (0x80299BE0, 0x9421FFE0), (0x80388E60, 0x9421FFF0), (0x8012FD30, 0x88040000), (0x800FF9C0, 0x9421FFD0), (0x80113EE0, 0x9421FFE0), (0x8010A130, 0x88630111), (0x8010A010, 0x800300B8), (0x801F8F0C, 0x7CA320AE), (0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
+QTE_SIGN = ((0x8021A300, 0x9421FF50), (0x801B53A0, 0x9421FD80), (0x8007F5A0, 0x9421FEF0), (0x8008BDA0, 0x9421FF30), (0x802DD0F0, 0x9421FFF0), (0x801694F0, 0x9421FFE0), (0x80257300, 0x9421FCF0), (0x8021FD10, 0x9421FFA0), (0x8017B370, 0x80030004), (0x8017B3C0, 0x80030004), (0x8017B230, 0x9421FFF0), (0x8017AFE0, 0x9421FFF0), (0x8017AE60, 0x9421FFF0), (0x80299BE0, 0x9421FFE0), (0x80388E60, 0x9421FFF0), (0x8012FD30, 0x88040000), (0x800FF9C0, 0x9421FFD0), (0x80113EE0, 0x9421FFE0), (0x8010A130, 0x88630111), (0x8010A010, 0x800300B8), (0x801F8F0C, 0x7CA320AE), (0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
             (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x80222240, 0x9421FFB0), (0x80223390, 0x9421FE70), (0x802233F0, 0x7CFF3B78), (0x80223440, 0x48301CAD), (0x801B7E08, 0xC0029B84), (0x801B5968, 0xC0390040), (0x801B5A48, 0xC0390048), (0x801B5A8C, 0xC039003C), (0x801B5974, 0xC0390044), (0x801B6C64, 0xC0390054), (0x801BDE0C, 0x48063BE5), (0x801BDE2C, 0x48063CD5), (0x801BDCE0, 0x8017002C), (0x801000E4, 0xD03E01B8), (0x801000E8, 0xD02DAD90), (0x8010014C, 0xD03E01AC), (0x80100158, 0xD00DB178), (0x801F27F0, 0xD01E01B0), (0x801F27C4, 0x90BE01B4), (0x80225C50, 0xC0030020), (0x80225C64, 0xC0030024), (0x80225C98, 0xEC23082A), (0x80225CB4, 0xC002A3FC), (0x80225CC4, 0xD0030020), (0x8021AAE0, 0x9421FEF0), (0x8021ABC4, 0x7C7FD214), (0x80222438, 0x809300B0), (0x8022243C, 0x483032A9), (0x805256E4, 0x9421FFF0), (0x805256E8, 0x7C032040), (0x80525720, 0x8C66FFFF), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x800B1660, 0x9421FF70), (0x800B1674, 0x83E30018), (0x800B16A0, 0xD0410030), (0x800B1C74, 0xC05F0390), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
@@ -1207,7 +1208,7 @@ QTE_MAY_SKIP = (0x8012D2A0, 0x802DCA20, 0x8012FD30, 0x8017B370, 0x8017B3C0, 0x80
 
 # called again once the game's function is done (after QTE_HOOKS' own): a character drawn - its bones given back as the game
 # left them, so what the game reads of them next isn't our in-between pose (the Gorog's head shook while it held you)
-QTE_AFTER = {0x802DC480: "rt_chal_button", 0x801E61B0: "rt_chal_script", 0x800FDB30: "rt_chal_back", 0x80257300: "rt_cuf_pic_done", 0x80267C40: "rt_cuf_paint", 0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
+QTE_AFTER = {0x8007F5A0: "rt_dash_out", 0x8008BDA0: "rt_stick_out", 0x802DD0F0: "rt_stick_out", 0x802DC480: "rt_chal_button", 0x801E61B0: "rt_chal_script", 0x800FDB30: "rt_chal_back", 0x80257300: "rt_cuf_pic_done", 0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
 # (rt_pose_after: off - the game places what a character holds by its bones, so given back the game's own pose,
                  # the held one ran a step ahead of the smoothed hand holding it: Starkiller in the Gorog's grip)
 
@@ -1632,7 +1633,7 @@ void rt_sel_cursors(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
 void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
-void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx); void rt_cuf_model(CPUContext *ctx); void rt_cuf_open(CPUContext *ctx); void rt_cuf_data(CPUContext *ctx); void rt_cuf_chosen(CPUContext *ctx); int rt_cuf_text(CPUContext *ctx); void rt_cuf_find(CPUContext *ctx); void rt_cuf_pic(CPUContext *ctx); void rt_cuf_pic_done(CPUContext *ctx); void rt_cuf_pixels(CPUContext *ctx); void rt_cuf_paint(CPUContext *ctx); int rt_cuf_seek(CPUContext *ctx); int rt_cuf_tell(CPUContext *ctx); int rt_cuf_peek(CPUContext *ctx); int rt_cuf_getc(CPUContext *ctx);   /* Costumes in the pause menu */
+void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx); void rt_cuf_model(CPUContext *ctx); void rt_cuf_open(CPUContext *ctx); void rt_cuf_data(CPUContext *ctx); void rt_cuf_chosen(CPUContext *ctx); int rt_cuf_text(CPUContext *ctx); void rt_cuf_find(CPUContext *ctx); void rt_cuf_pic(CPUContext *ctx); void rt_cuf_pic_done(CPUContext *ctx); int rt_cuf_seek(CPUContext *ctx); int rt_cuf_tell(CPUContext *ctx); int rt_cuf_peek(CPUContext *ctx); int rt_cuf_getc(CPUContext *ctx);   /* Costumes in the pause menu */
 int rt_aim_pointing(CPUContext *ctx); int rt_memmove(CPUContext *ctx); void rt_spin_drift(CPUContext *ctx); void rt_cust_lights(CPUContext *ctx); int rt_cust_event(CPUContext *ctx); int rt_cos_back(CPUContext *ctx); void rt_cos_set(CPUContext *ctx);
 int rt_nat_mod2u(CPUContext *ctx); int rt_nat_div2u(CPUContext *ctx); int rt_nat_stricmp(CPUContext *ctx); int rt_nat_namehash(CPUContext *ctx);   /* game helpers in PC code */
 void rt_cin_frame(CPUContext *ctx);                             /* in-engine cutscenes above 30 a second: how far into the frame */
@@ -1650,6 +1651,9 @@ void rt_pose_after(void);                                       /* ... and drawn
 void rt_pkt_in(CPUContext *ctx); void rt_pkt_out(CPUContext *ctx);   /* ... whose each draw packet is */
 void rt_cam_eye_back(CPUContext *ctx);
 void rt_move_yaw(CPUContext *ctx);
+void rt_cape_skel(CPUContext *ctx); void rt_cape_cloth(CPUContext *ctx);
+void rt_stick_in(CPUContext *ctx); void rt_stick_out(CPUContext *ctx);
+void rt_dash_in(CPUContext *ctx); void rt_dash_out(CPUContext *ctx);
 void rt_cam_done(CPUContext *ctx);                              /* the pause screen pauses / resumes the game */                            /* ... moves its cursors: a mouse player's goes where the mouse is */
 void rt_ul_costumes(CPUContext *ctx); void rt_ul_crystals(CPUContext *ctx); void rt_ul_powers(CPUContext *ctx); void rt_ul_levels(CPUContext *ctx); void rt_ul_unleashed(CPUContext *ctx); void rt_ul_cheats(CPUContext *ctx); void rt_ul_help(CPUContext *ctx); void rt_ul_done(CPUContext *ctx);   /* Cheats: a screen asks what is unlocked */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
@@ -16665,6 +16669,7 @@ static volatile int cam_yaw_mouse;                        /* 1: the mouse drives
 static float cam_pitch_shown, cam_yaw_shown;               /* what was drawn: eased towards what is asked, every picture */
 static int cam_shown_ok;
 static float cam_feet_y_shown;                            /* the followed point's height, eased (rt_cam_pos) */
+static unsigned long long cam_kept_n;                     /* (report) pictures our camera stayed on in the fight and jump cameras */
 static float cam_dist_shown;                              /* the distance drawn: eased (the game's camera cuts in briefly as it turns) */
 static uint64_t cam_shown_t;
 static int cam_invert = -1;                               /* native_camera.txt "invert=on": mouse / stick up looks down */
@@ -16819,6 +16824,81 @@ void rt_move_yaw(CPUContext *ctx)
     const float off = fabsf(cam_wrap(y - (float)ctx->f[2]));
     mvy_n++; if (off > mvy_max) mvy_max = off;
     ctx->f[2] = ctx->ps1[2] = (double)y;
+}
+/* The dash (8007F5A0, r3 the move: +4 whose), another move that goes by the stick (8008BDA0, the same) and what his attacks and
+   pushes go for (802DD0F0, r3 the aim: +4 whose) read the camera's yaw from his view themselves. With our camera shown it is put
+   there for the call, and the game's back after it. The dash has a slip of its own: it turns him towards the stick only when
+   that is to one side of the way he faces - to the other he went straight on. The way it worked out is still where it left it
+   (its frame, 272 long: +112 and +120, the stick in his own directions), so he is turned by that then. */
+static void cam_w(uint32_t a, float f);
+static uint32_t dash_view, dash_yaw_was, dash_act, dash_sp, dash_rot;
+static unsigned long long dash_n, dash_turn_n, dash_side_n;
+static uint32_t lock_tgt; static int lock_listed(uint32_t who);
+static void stick_ours(uint32_t act)
+{
+    dash_view = 0;
+    if (!cam_yaw_mouse || !cam_own_t || tb_now() - cam_own_t > 60750000u / 4 || !cam_on_now() || !isfinite(cam_own_yaw)) return;
+    if (!qte_addr_ok(act) || MEM_READ32(0x80605088u + 4u) != act) return;
+    const uint32_t v = MEM_READ32(act + 3804u);
+    if (!qte_addr_ok(v)) return;
+    dash_yaw_was = MEM_READ32(v + 20u); dash_view = v;
+    cam_w(v + 20u, cam_own_yaw);
+}
+static void stick_back(void) { if (dash_view) MEM_WRITE32(dash_view + 20u, dash_yaw_was); dash_view = 0; }
+void rt_stick_in(CPUContext *ctx) { stick_ours(qte_addr_ok(ctx->r[3]) ? MEM_READ32(ctx->r[3] + 4u) : 0); }
+void rt_stick_out(CPUContext *ctx) { (void)ctx; stick_back(); }
+void rt_dash_in(CPUContext *ctx)
+{
+    const uint32_t act = qte_addr_ok(ctx->r[3]) ? MEM_READ32(ctx->r[3] + 4u) : 0;
+    stick_ours(act);
+    dash_act = 0;
+    if (!qte_addr_ok(act) || MEM_READ32(0x80605088u + 4u) != act || !cam_on_now() || tb_now() - cam_last_t > 60750000u / 4) return;   /* (the original camera: as it was) */
+    dash_act = act; dash_sp = ctx->r[1] - 272u; dash_rot = MEM_READ32(act + 76u);
+    cam_w(dash_sp + 112u, NAN); cam_w(dash_sp + 120u, NAN);
+    dash_n++;
+    /* With an enemy in front of him the game sends the dash at that enemy (+40 set, his place at +44), whatever the stick says:
+       aiming at somebody you couldn't dash aside or back. The stick decides now; at the enemy only when it is let go or pushed
+       about his way. Locked on, "the enemy" is the one locked. */
+    if (!MEM_READ8(ctx->r[3] + 40u) || MEM_READ32(ctx->r[3] + 56u) != 0) return;
+    const uint32_t self = ctx->r[3], view = MEM_READ32(act + 3804u), k = MEM_READ32(act + 4352u), g = MEM_READ32(0x8070AEE0u - 18404u);
+    if (!qte_addr_ok(view) || !qte_addr_ok(g) || k > 3) return;
+    if (lock_live && lock_listed(lock_tgt)) for (uint32_t i = 0; i < 3; i++) MEM_WRITE32(self + 44u + 4u * i, MEM_READ32(lock_tgt + 60u + 4u * i));
+    static CPUContext save;
+    save = *ctx;
+    ctx->r[1] = (save.r[1] - 1024u) & ~15u;
+    MEM_WRITE32(ctx->r[1], save.r[1]);
+    const uint32_t pad = g + 0x10000u + k * 1356u - 27096u;
+    float st[2];
+    for (uint32_t i = 0; i < 2; i++) { ctx->r[3] = pad; ctx->r[4] = 10u + i; ctx->lr = 0x8007F980u; call_indirect(ctx, 0x80104C10u); st[i] = (float)ctx->f[1]; }
+    *ctx = save;
+    if (!isfinite(st[0]) || !isfinite(st[1]) || st[0] * st[0] + st[1] * st[1] < 0.09f) return;
+    const float to = atan2f(cam_f(self + 44u) - cam_f(act + 60u), cam_f(self + 52u) - cam_f(act + 68u));
+    if (fabsf(cam_wrap(cam_f(view + 20u) + atan2f(st[0], -st[1]) - to)) < 0.45f) return;
+    MEM_WRITE8(self + 40u, 0);
+    dash_side_n++;
+}
+void rt_dash_out(CPUContext *ctx)
+{
+    stick_back();
+    const uint32_t act = dash_act;
+    dash_act = 0;
+    if (!act || MEM_READ32(act + 76u) != dash_rot) return;   /* (turned already) */
+    const float x = cam_f(dash_sp + 112u), z = cam_f(dash_sp + 120u);
+    if (!isfinite(x) || !isfinite(z) || x * x + z * z < 0.01f) return;   /* (it never got there, or the stick is let go) */
+    const float turn = atan2f(x, z);
+    if (!(turn < 0.f)) return;
+    static CPUContext save;
+    save = *ctx;
+    ctx->r[1] = (save.r[1] - 256u) & ~15u;
+    MEM_WRITE32(ctx->r[1], save.r[1]);
+    const uint32_t pos = ctx->r[1] + 64u, rot = ctx->r[1] + 80u, fn = MEM_READ32(MEM_READ32(act) + 460u);
+    for (uint32_t i = 0; i < 3; i++) { MEM_WRITE32(pos + 4u * i, MEM_READ32(act + 60u + 4u * i)); MEM_WRITE32(rot + 4u * i, MEM_READ32(act + 72u + 4u * i)); }
+    cam_w(rot + 4u, cam_f(act + 76u) + turn);
+    ctx->r[3] = act; ctx->r[4] = pos; ctx->r[5] = rot; ctx->lr = 0x8007FBACu;   /* (as the game does it for the other side) */
+    call_indirect(ctx, 0x80133610u);
+    if (fn >= 0x80003000u && fn < 0x81800000u) { ctx->r[3] = act; ctx->lr = 0x8007FBC0u; call_indirect(ctx, fn); }
+    *ctx = save;
+    dash_turn_n++;
 }
 static float cam_g_vel;                                   /* how fast the game's camera turns, rad/s (cam_mouse_hold) */
 static int16_t cam_mouse_hold(void)                       /* the right stick for the game's own turn: towards the mouse's yaw */
@@ -17046,9 +17126,13 @@ void rt_cam_pos(CPUContext *ctx)
            away. A shot near him that doesn't (some cutscenes run while his own update still does, so the rest didn't catch
            them, and the debounce kept ours on for the first seconds of others) is the game's, at once; ours comes back once
            the game's camera has been following him again for a third of a second, where the game had it. */
-        static uint64_t follow_since;
+        static uint64_t follow_since, lost_since, seen_t;
+        static float was_x, was_y, was_z;
         static int scripted;
         const uint64_t now = tb_now();
+        const float mx = px - was_x, my = py - was_y, mz = pz - was_z;
+        const int cut = !seen_t || now - seen_t > 60750000u / 4 || mx * mx + my * my + mz * mz > 8.f * 8.f;   /* (it was somewhere else a picture ago) */
+        seen_t = now; was_x = px; was_y = py; was_z = pz;
         const float sy_ = sinf(yaw), cy_ = cosf(yaw), vx = fx - px, vz = fz - pz;
         const float along = vx * sy_ + vz * cy_, side = fabsf(vx * cy_ - vz * sy_);
         const float line_y = cp > 0.05f ? py - sinf(pitch) / cp * along : py;
@@ -17059,8 +17143,19 @@ void rt_cam_pos(CPUContext *ctx)
            him that ours cut in for a moment: the camera skipped. */
         const uint32_t sw = MEM_READ32(0x807059F8u), mode = qte_addr_ok(sw) ? MEM_READ32(sw + 0xAE4u) : 0;
         const int cin = (cin_seen && now - cin_seen < 60750000u / 4) || mode == 7 || mode == 3 || mode == 10;
-        if (!follows || cin) { follow_since = 0; scripted = 1; }
-        else if (!follow_since) follow_since = now;
+        /* Its other modes are his too, but don't look at him that way: 5, the fight camera (it comes on with the first hit), 1 and
+           2 in the air, 6 aiming, 0 in between. Taken for a shot they showed the game's own camera for a moment - the view jumped
+           at the first attack, and up and down in jumps. In those it is a shot only when the camera is suddenly elsewhere; in 4
+           also when it has not been following him for two seconds. */
+        const int his = qte_addr_ok(sw) && (mode <= 2 || (mode >= 4 && mode <= 6));
+        if (cin) { follow_since = lost_since = 0; scripted = 1; }
+        else if (follows) { lost_since = 0; if (!follow_since) follow_since = now; }
+        else {
+            follow_since = 0;
+            if (mode != 4 || !lost_since) lost_since = now;
+            if (!his || cut || now - lost_since > 60750000u * 2) scripted = 1;
+            else if (!scripted) cam_kept_n++;
+        }
         if (scripted && follow_since && now - follow_since > 60750000u / 3) {
             scripted = 0;
             cam_yaw_mouse = 0; cam_pitch_add = NAN;           /* (from where the game's camera is now) */
@@ -17090,10 +17185,14 @@ void rt_cam_pos(CPUContext *ctx)
         const uint64_t now = tb_now();
         float dt = st_ && now - st_ < 60750000u / 4 ? cam_step() : 1.f;
         st_ = now;
-        if (dt > 0.25f || dt < 0.f || fabsf(sx_ - fx) > 6.f || fabsf(sz_ - fz) > 6.f || fabsf(sy_ - fy) > 6.f) { sx_ = fx; sz_ = fz; sy_ = fy; }
-        else {
+        if (dt > 0.25f || dt < 0.f || fabsf(sx_ - fx) > 20.f || fabsf(sz_ - fz) > 20.f || fabsf(sy_ - fy) > 20.f) { sx_ = fx; sz_ = fz; sy_ = fy; }
+        else {                                            /* (in a fast jump, fall or dash it is never more than 6 behind: it used to jump
+                                                             to him at 6 and fall behind again, over and over - bouncing) */
             float k = dt * 14.f; if (k > 1.f) k = 1.f;
             sx_ += (fx - sx_) * k; sz_ += (fz - sz_) * k; sy_ += (fy - sy_) * k;
+            const float bx_ = fx - sx_, bz_ = fz - sz_, bl = sqrtf(bx_ * bx_ + bz_ * bz_);
+            if (bl > 6.f) { sx_ = fx - bx_ * 6.f / bl; sz_ = fz - bz_ * 6.f / bl; }
+            if (sy_ > fy + 6.f) sy_ = fy + 6.f; else if (sy_ < fy - 6.f) sy_ = fy - 6.f;
         }
         qx = sx_; qz = sz_;
         cam_feet_y_shown = sy_;
@@ -17165,14 +17264,22 @@ void rt_cam_pos(CPUContext *ctx)
         /* a hit seen in only one picture is left out: the test now and then says "something here" for a single picture with
            nothing there (native_camlog: 18 -> 4.9 -> 18 at 18.35 s, the view still) - the bouncing. A wall stays in the way:
            the furthest of the last three answers is taken, so a real one pulls the camera in three pictures later. */
-        static float last_d[6] = {18.f, 18.f, 18.f, 18.f, 18.f, 18.f};
-        static unsigned last_i;
-        last_d[last_i++ % 6] = d;
-        if (d < 5.f && last_d[(last_i + 4) % 6] < 5.f && fabsf(last_d[(last_i + 4) % 6] - d) < 1.5f)
-            for (int i = 0; i < 6; i++) last_d[i] = d;   /* close by (a ceiling or floor, looking steeply): seen in two pictures
-                                                             running is enough - waiting for six took the camera through it */
-        d = last_d[0];
-        for (int i = 1; i < 6; i++) if (last_d[i] > d) d = last_d[i];   /* (the furthest of the last six: a tenth of a second) */
+        static struct { uint64_t t; float d; } seen[64];   /* (by time: six pictures are only a fortieth of a second at 240 a second) */
+        static unsigned seen_i;
+        const uint64_t at = tb_now();
+        seen[seen_i % 64].t = at; seen[seen_i++ % 64].d = d;
+        float far_d = d; int near_n = 0, near_ok = d < 5.f;
+        for (int i = 0; i < 64; i++) {
+            if (!seen[i].t || at - seen[i].t > 60750000u / 10) continue;
+            if (seen[i].d > far_d) far_d = seen[i].d;       /* the furthest of the last tenth of a second */
+            if (at - seen[i].t <= 60750000u / 25) { near_n++; if (!(seen[i].d < 5.f) || fabsf(seen[i].d - d) >= 1.5f) near_ok = 0; }
+        }
+        if (near_ok && near_n > 1) {                       /* close by (a ceiling or floor, looking steeply): a twenty-fifth of a second is
+                                                             enough - waiting longer took the camera through it */
+            for (int i = 0; i < 64; i++) seen[i].d = d;
+            far_d = d;
+        }
+        d = far_d;
         if (fabsf(d - col_d) < 0.75f && d > col_d) d = col_d;   /* (and small steps out left alone: standing still, the answer
                                                              wandered between 13.4 and 15.8 with nothing moving - native_camlog at 237 s) */
         const uint64_t now = tb_now();
@@ -17340,10 +17447,11 @@ static const char cos_grid[] =
     "      </Control>\n"
     "    </ControlGrid>";
 /* the costumes that are ours, in the order they are added (cuf_wear is one more than the place here). The first has no body of its own
-   (cuf_build); the others name their model, and for their picture its materials' texture */
+   (cuf_build) and names no model; the others do, and for their picture its materials' texture */
 #define CUF_N 25
 static const struct { const char *name, *title, *text, *model, *folder; struct { const char *mat, *tex; } of[3]; } cuf_ours[CUF_N] = {
-    {"ShackledCostume", "Shackled Starkiller", "Starkiller as Vader's prisoner on Kamino, with binders on his wrists."},
+    {"ShackledCostume", "Shackled Starkiller", "Starkiller as Vader's prisoner on Kamino, with binders on his wrists.",
+     NULL, "art\\char\\Apprentice", {{"apprentice_kamino_cine", "apprentice_kamino_cine_d.tex"}, {"apprentice_head", "apprentice_kamino_head_d.tex"}, {"apprentice_shackles", "apprentice_shackles_d.tex"}}},
     {"AberrantCloneCostume", "Aberrant Clone", "One of the failed clones of Starkiller, escaped from the cloning tanks on Kamino.",
      "abberantclonesaber", "art\\char\\AbberantClones", {{"AbberantCloneSaber_Glow", "abberantclonesaber_d.tex"}, {"AbberantCloneSaber", "abberantclonesaber_d.tex"}}},
     {"AberrantForceCloneCostume", "Aberrant Clone (Force)", "A failed clone of Starkiller whose strength lies in pushing and lifting.",
@@ -17483,7 +17591,7 @@ static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t r
      more line is added while the game reads it. The texts are ours, so they stand there themselves (rt_cuf_text). Saves keep
      costumes by name, so older saves work, and the game without this leaves the name out;
    - the costume screen's XML gets one more picture in its row (xml_change), "costume_09". There is no such file: the Kamino
-     uniform's (costume_01) is read for it, a second time, and the cuffs are drawn on the wrists of that copy (cuf_draw);
+     uniform's (costume_01) is found for it, and what is read is a picture drawn here from the model with the cuffs on (npc_start);
    - with it chosen, when the Kamino uniform's model is read (or the one for cutscenes), it is read from a copy made here, with the cuffs as two more pieces of it, each on the bone that carries the forearm just
    above the hand. Nothing is written anywhere, and neither file is in this program: both come from the player's own disc.
    The file (.bfm, little end first): a list of names; 7 numbers (detail levels, parts, bones, materials, tags, bone lists,
@@ -17492,7 +17600,7 @@ static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t r
 static uint32_t cuf_st, cuf_len, cuf_pos;                 /* the file object answered from here, and where it is */
 static uint8_t *cuf_b;
 static int cuf_busy;
-static struct { unsigned made, kept, drawn; char why[80]; } cuf_n;
+static struct { unsigned made, kept; char why[80]; } cuf_n;
 typedef struct { uint32_t cnt, c[7], mats, mats_end, list, meta, geo; } CufFile;   /* places in the file */
 static uint32_t cuf_u(const uint8_t *p) { return (uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0]; }
 static void cuf_put(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
@@ -17704,6 +17812,7 @@ static void npc_carry(const NpcSkel *a, const NpcSkel *c, const int *same, uint3
     uint32_t p = i;
     while (p && same[p] < 0) p = cuf_u(c->at + 76 * p + 28);
     to[0] = same[p] < 0 ? 0 : same[p];
+    if (to[0] >= (int)a->n) return;                       /* (the end of a real cape) */
     if (!npc_cloth((const char *)c->at + 76 * i)) return;
     if (at[1] > 3.45f) {
         const int s = npc_find(a, at[1] > 4.7f ? "spineTop" : at[1] > 4.2f ? "spine02" : at[1] > 3.75f ? "spine01" : "root");
@@ -17721,7 +17830,153 @@ static void npc_carry(const NpcSkel *a, const NpcSkel *c, const int *same, uint3
 /* k his model and ks its skeleton, b the other body and bs its. Order of a file: see cuf_look. The two were made standing differently
    (arms higher or lower) and in other sizes: the other body is first made as large as him from the feet to the hips and stood the way he
    stands, bone by bone, so that his moves bend it where they bend him. */
-static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint32_t ksn, const uint8_t *b, uint32_t bn, const uint8_t *bs, uint32_t bsn, uint32_t *len, const char **why)
+/* ---- Real capes ----
+   A cape hangs and swings because each of its bones is in the game's cloth file (.jug, text: a bone's name, then a line of numbers -
+   how stiff, how heavy, ... and where the next bone hangs from it). He has no such bones, so they are added to his skeleton (.skb), at the
+   end where nothing of his moves, with the cape's own lines in his cloth file. The game takes 140 bones at most: where all of the
+   other's cloth doesn't fit, the cape alone. */
+#define NPC_BONES 140
+typedef struct { int n; uint8_t *skb, *jug; uint32_t skbn, jugn; } NpcMore;   /* how many bones were added; the two files with them */
+typedef struct { const char *at; int l; } NpcLine;
+static int npc_lines(const uint8_t *d, uint32_t n, NpcLine *o, int max)
+{
+    int k = 0;
+    for (uint32_t i = 0; i < n && k < max; ) {
+        uint32_t e = i;
+        while (e < n && d[e] != '\n' && d[e]) e++;
+        int l = (int)(e - i);
+        while (l && (d[i + l - 1] == '\r' || d[i + l - 1] == ' ')) l--;
+        o[k].at = (const char *)d + i; o[k++].l = l;
+        i = e + 1;
+    }
+    return k;
+}
+static int npc_same(const NpcLine *a, const char *w) { return a->l == (int)strlen(w) && !_strnicmp(a->at, w, (size_t)a->l); }
+/* a cloth file: its bones start at line *b (two lines each), what they hit at *c (one each) */
+static int npc_jug(const NpcLine *q, int n, int *b, int *bn, int *c, int *cn)
+{
+    *b = *c = -1; *bn = *cn = 0;
+    if (n < 5 || !npc_same(q, "Version") || strtol(q[1].at, NULL, 10) != 16) return 0;
+    for (int i = 0; i + 1 < n; i++) {
+        if (npc_same(q + i, "boneCount") && *b < 0) *bn = (int)strtol(q[i + 1].at, NULL, 10);
+        else if (npc_same(q + i, "boneList") && *b < 0) *b = i + 1;
+        else if (npc_same(q + i, "collideBoneCount")) { *cn = (int)strtol(q[i + 1].at, NULL, 10); *c = i + 2; }
+    }
+    return *b > 0 && *c > *b && *bn >= 0 && *bn <= 200 && *cn >= 0 && *cn <= 20 && *b + 2 * *bn <= *c && *c + *cn <= n;
+}
+static int npc_line_bone(const NpcSkel *s, const NpcLine *q)
+{
+    char w[25];
+    if (q->l < 1 || q->l > 23) return -1;
+    memcpy(w, q->at, (size_t)q->l); w[q->l] = 0;
+    return npc_find(s, w);
+}
+static int npc_numbers(const NpcLine *q, int from, float *v, int max)   /* the numbers of a line, by commas */
+{
+    int k = 0; char w[40];
+    for (int i = from; i < q->l && k < max; ) {
+        int e = i, l;
+        while (e < q->l && q->at[e] != ',') e++;
+        l = e - i;
+        if (l > 38) return 0;
+        memcpy(w, q->at + i, (size_t)l); w[l] = 0;
+        v[k++] = (float)atof(w);
+        i = e + 1;
+    }
+    return k;
+}
+/* one bone's lines, with where the next one hangs now */
+static int npc_put_bone(char *o, int room, const NpcLine *q, const float *to)
+{
+    float v[24]; const int n = npc_numbers(q + 1, 0, v, 24);
+    if (n < 10) return -1;
+    int l = snprintf(o, (size_t)room, "%.*s\r\n", q->l, q->at);
+    for (int i = 0; i < n && l < room; i++) l += snprintf(o + l, (size_t)(room - l), "%s%.7g", i ? "," : "", i >= 5 && i < 8 ? to[i - 5] : v[i]);
+    if (l < room) l += snprintf(o + l, (size_t)(room - l), "\r\n");
+    return l < room ? l : -1;
+}
+static int npc_next(const NpcSkel *s, const NpcBone *b, int i, const float *at)   /* the bone hanging from i at `at` */
+{
+    int k = -1; float m = .02f;
+    for (uint32_t j = (uint32_t)i + 1; j < s->n; j++) if (b[j].up == i) {
+        const float d = fabsf(b[j].at[0] - b[i].at[0] - at[0]) + fabsf(b[j].at[1] - b[i].at[1] - at[1]) + fabsf(b[j].at[2] - b[i].at[2] - at[2]);
+        if (d < m) { m = d; k = (int)j; }
+    }
+    return k;
+}
+/* his cloth file and the other's in one. same: the other's bones in his skeleton, the added ones with it; now / his: where they all are */
+static uint8_t *npc_cloths(const uint8_t *kj, uint32_t kjn, const uint8_t *bj, uint32_t bjn, const NpcSkel *a, const NpcBone *A, const NpcSkel *c, const NpcBone *C, const int *same,
+                           const float now[][3], const float his[][3], const float turn[][9], float big, uint32_t *len)
+{
+    static NpcLine q[600], p[600];
+    const int qn = npc_lines(bj, bjn, q, 600), pn = npc_lines(kj, kjn, p, 600); int qb, qk, qc, qck, pb, pk, pc, pck, n = 0, k = 0, hits = 0;
+    if (!npc_jug(q, qn, &qb, &qk, &qc, &qck)) return NULL;
+    if (!npc_jug(p, pn, &pb, &pk, &pc, &pck)) pk = pck = 0;   /* (his in cutscenes: nothing in it) */
+    const int room = 65536; char *o = malloc((size_t)room), *w = malloc((size_t)room); uint8_t got[256] = {0};
+    if (!o || !w) { free(o); free(w); return NULL; }
+#define NPC_OUT(...) do { if (n < room) n += snprintf(o + n, (size_t)(room - n), __VA_ARGS__); } while (0)
+    for (int who = 1; who >= 0; who--) for (int i = 0; i < (who ? qk : pk); i++) {
+        const NpcLine *l = who ? q + qb + 2 * i : p + pb + 2 * i; const NpcSkel *s = who ? c : a; const NpcBone *b0 = who ? C : A;
+        const int j = npc_line_bone(s, l), t = j < 0 ? -1 : who ? same[j] : j; float v[24], to[3] = {0, 0, 0};
+        if (t < 0 || got[t] || npc_numbers(l + 1, 0, v, 24) < 10) continue;
+        if (who && t < (int)a->n) {                       /* (one he has too: only where it is cloth in his file as well) */
+            int y = 0;
+            for (int x = 0; x < pk; x++) if (npc_line_bone(a, p + pb + 2 * x) == t) y = 1;
+            if (!y) continue;
+        }
+        if (fabsf(v[5]) + fabsf(v[6]) + fabsf(v[7]) > 1e-5f) {
+            const int e = npc_next(s, b0, j, v + 5);
+            if (who) {
+                npc_turn(turn[j], v + 5, to);
+                for (int x = 0; x < 3; x++) to[x] = e < 0 ? to[x] * big : now[e][x] - now[j][x];
+            } else for (int x = 0; x < 3; x++) to[x] = e < 0 ? v[5 + x] : his[e][x] - his[j][x];
+        }
+        const int m = npc_put_bone(w + n, room - n, l, to);
+        if (m < 0) { free(o); free(w); return NULL; }
+        n += m; got[t] = 1; k++;
+    }
+    const int wn = n; w[wn < room ? wn : room - 1] = 0; n = 0;
+    NPC_OUT("Version\r\n16\r\nboneCount\r\n%d\r\nboneList\r\n%s", k, w);
+    /* what the cloth hits: the other's, as large as it is now; his for what isn't there */
+    int m = 0; memset(got, 0, sizeof got);
+    for (int who = 1; who >= 0; who--) for (int i = 0; i < (who ? qck : pck); i++) {
+        const NpcLine *l = who ? q + qc + i : p + pc + i; int e = 1; NpcLine nm; float v[12]; int x;
+        while (e < l->l && l->at[e] != '"') e++;
+        nm.at = l->at + 1; nm.l = e - 1;
+        if (l->l < 4 || l->at[0] != '"' || e + 2 >= l->l || (x = npc_line_bone(a, &nm)) < 0 || got[x] || npc_numbers(l, e + 2, v, 12) != 9) continue;
+        got[x] = 1;
+        const float z = who ? big : 1;
+        m += snprintf(w + m, (size_t)(room - m), "\"%.*s\",%.5g,%.5g, %.5g,%.5g,%.5g, %.6g,%.6g,%.6g, %.5g\r\n", nm.l, nm.at, v[0] * z, v[1] * z, v[2] * z, v[3] * z, v[4] * z, v[5], v[6], v[7], v[8] * z);
+        hits++;
+    }
+    w[m] = 0;
+    NPC_OUT("collideBoneCount\r\n%d\r\n%sboneLinkCount\r\n0\r\nhairSimFlag\r\n0\r\nlinkScale\r\n1.000000\r\n", hits, w);
+#undef NPC_OUT
+    free(w);
+    if (n >= room - 1 || !k) { free(o); return NULL; }
+    *len = (uint32_t)n;
+    return (uint8_t *)o;
+}
+/* which of the other's cloth bones to add: those in its cloth file that he hasn't got, and what they hang from. e: their numbers there */
+static int npc_added(const NpcSkel *a, const NpcSkel *c, const NpcBone *C, const int *same, const uint8_t *bj, uint32_t bjn, int *e)
+{
+    static NpcLine q[600]; int qb, qk, qc, qck;
+    if (!bj || !npc_jug(q, npc_lines(bj, bjn, q, 600), &qb, &qk, &qc, &qck)) return 0;
+    for (int only = 0; only < 2; only++) {
+        uint8_t in[256] = {0}; int n = 0;
+        for (int i = 0; i < qk; i++) {
+            int j = npc_line_bone(c, q + qb + 2 * i);
+            if (j < 1 || same[j] >= 0) continue;
+            if (only) { char l[25]; int x = 0; for (; x < 24; x++) l[x] = (char)(c->at[76 * j + x] | (c->at[76 * j + x] >= 'A' && c->at[76 * j + x] <= 'Z' ? 32 : 0)); l[24] = 0; if (!strstr(l, "cape")) continue; }
+            for (; j > 0 && same[j] < 0; j = C[j].up) in[j] = 1;
+        }
+        for (uint32_t i = 0; i < c->n; i++) if (in[i]) e[n++] = (int)i;
+        if (n + (int)a->n <= NPC_BONES) return n;
+    }
+    return 0;
+}
+static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint32_t ksn, const uint8_t *b, uint32_t bn, const uint8_t *bs, uint32_t bsn, uint32_t *len, const char **why, int still,
+                          const uint8_t *kj, uint32_t kjn, const uint8_t *bj, uint32_t bjn, NpcMore *more)
 {
     CufFile f, g, h;
     NpcSkel a, c;
@@ -17753,11 +18008,28 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
         for (int j = 0; j < 3; j++) now[i][j] = now[up][j] + e[j];
     }
     /* The hands. His fingers' moves and the place of a hilt in his hand are made for his hand, so theirs is fitted to it: the palm turned
-       and stretched so that its knuckles come where his are, and each piece of a finger laid from his joint to his next one. */
+       and stretched so that its knuckles come where his are, and each piece of a finger laid from his joint to his next one. A hand
+       smaller than his keeps its size (small: how much of his): it gets his hand's shape in small, and the hilt comes closer instead. */
+    float small[2] = {1, 1};                              /* (still: for a picture, with nothing to hold: the hands as they were made) */
     for (uint32_t i = 0; i < c.n; i++) for (int j = 0; j < 9; j++) fit[i][j] = turn[i][j] * big;
     for (int s = 0; s < 2; s++) {
         static const char *const name[2][4] = {{"Lwrist", "Lindex01", "Lpinky01", "Lring01"}, {"Rwrist", "Rindex01", "Rpinky01", "Rring01"}};
         int t[3], h[3];
+        if (still) {
+            const int w = npc_find(&c, name[s][0]); float same_way = 0;
+            for (int j = 0; w > 0 && j < 9; j++) same_way += turn[w][j] * turn[C[w].up][j];
+            if (same_way > 2.5f) continue;                /* (1 + 2 cos of the angle: its wrist turns like his; each finger as it is) */
+            for (uint32_t i = w > 0 ? (uint32_t)w : c.n; i < c.n; i++) {
+                const int up = C[i].up; uint32_t p = i; float d[3], e[3];
+                while (p > (uint32_t)w) p = (uint32_t)C[p].up;
+                if (p != (uint32_t)w || up < 0) continue;
+                memcpy(turn[i], turn[up], sizeof turn[i]); memcpy(fit[i], fit[up], sizeof fit[i]);   /* (straight on from the forearm) */
+                for (int j = 0; j < 3; j++) d[j] = C[i].at[j] - C[up].at[j];
+                npc_turn(fit[up], d, e);
+                for (int j = 0; j < 3; j++) now[i][j] = now[up][j] + e[j];
+            }
+            continue;
+        }
         for (int j = 0; j < 3; j++) { t[j] = npc_find(&c, name[s][j]); h[j] = npc_find(&a, name[s][j]); }
         if (t[2] < 0 || h[2] < 0) { t[2] = npc_find(&c, name[s][3]); h[2] = npc_find(&a, name[s][3]); }
         if (t[0] < 1 || h[0] < 1 || t[1] <= t[0] || h[1] < 1 || t[2] <= t[0] || h[2] < 1) continue;
@@ -17776,8 +18048,9 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
             for (int j = 0; j < 3; j++) { F[e][j] = x[j]; F[e][3 + j] = y[j]; F[e][6 + j] = z[j]; }
             ln[e][0] = lx; ln[e][1] = lz;
         }
-        const float wide = ln[1][0] / ln[0][0], far = ln[1][1] / ln[0][1], st[3] = {wide, sqrtf(wide * far), far};
-        if (bad || !(wide > .3f && wide < 3 && far > .3f && far < 3)) continue;
+        const float wide = ln[1][0] / ln[0][0], far = ln[1][1] / ln[0][1], own = big / sqrtf(wide * far), k0 = own < .97f ? own : 1, st[3] = {wide * k0, sqrtf(wide * far) * k0, far * k0};
+        if (bad || !(wide > .3f && wide < 3 && far > .3f && far < 3) || !(k0 > .4f)) continue;
+        small[s] = k0;
         for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) {
             palm[3 * x + y] = pt[3 * x + y] = 0;
             for (int e = 0; e < 3; e++) { const float v = F[1][3 * e + x] * F[0][3 * e + y]; pt[3 * x + y] += v; palm[3 * x + y] += v * st[e]; }
@@ -17792,7 +18065,7 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
             for (int j = 0; j < 3; j++) d[j] = C[i].at[j] - C[up].at[j];
             npc_turn(fit[up], d, e);
             const int mine = same[i] > 0 && _strnicmp((const char *)c.at + 76 * i + 1, "saber", 5);
-            for (int j = 0; j < 3; j++) now[i][j] = mine ? now[p][j] + A[same[i]].at[j] - A[h[0]].at[j] : now[up][j] + e[j];
+            for (int j = 0; j < 3; j++) now[i][j] = mine ? now[p][j] + (A[same[i]].at[j] - A[h[0]].at[j]) * k0 : now[up][j] + e[j];
             if (!mine) continue;
             uint32_t k = i + 1;                           /* the next joint */
             while (k < c.n && (C[k].up != (int)i || same[k] < 1)) k++;
@@ -17800,7 +18073,7 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
             float g[3], l0 = 0, l1 = 0, q[3], w = 0;
             for (int j = 0; j < 3; j++) d[j] = C[k].at[j] - C[i].at[j];
             npc_turn(turn[up], d, g);
-            for (int j = 0; j < 3; j++) { e[j] = A[same[k]].at[j] - A[same[i]].at[j]; l0 += g[j] * g[j]; l1 += e[j] * e[j]; }
+            for (int j = 0; j < 3; j++) { e[j] = (A[same[k]].at[j] - A[same[i]].at[j]) * k0; l0 += g[j] * g[j]; l1 += e[j] * e[j]; }
             l0 = sqrtf(l0) + 1e-6f; l1 = sqrtf(l1) + 1e-6f;
             for (int j = 0; j < 3; j++) { g[j] /= l0; e[j] /= l1; w += g[j] * e[j]; }
             if (w < -.5f || l1 / l0 > 4 || l1 / l0 < .25f) continue;
@@ -17815,6 +18088,36 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
     }
     const float lift = A[la[0]].at[1] - now[lc[0]][1];
     for (uint32_t i = 0; i < c.n; i++) now[i][1] += lift;
+    int add[256], adds = more ? npc_added(&a, &c, C, same, bj, bjn, add) : 0;
+    if (more) memset(more, 0, sizeof *more);
+    /* his bones where the other body has them (the sabers and what only he has: as far from their parents as before) */
+    for (uint32_t i = 0; i < a.n; i++) {
+        const char *nm = (const char *)a.at + 76 * i; const int x = i ? npc_find(&c, nm) : -1;
+        for (int j = 0; j < 3; j++) his[i][j] = !i ? A[0].at[j] : x > 0 && _strnicmp(nm + 1, "saber", 5) ? now[x][j] : his[A[i].up][j] + A[i].at[j] - A[A[i].up].at[j];
+    }
+    if (adds) {
+        int all[256];
+        memcpy(all, same, sizeof all);
+        for (int i = 0; i < adds; i++) all[add[i]] = (int)a.n + i;
+        more->jug = npc_cloths(kj, kjn, bj, bjn, &a, A, &c, C, all, now, his, turn, big, &more->jugn);
+        const uint32_t end = (uint32_t)(a.at - ks) + 76 * a.n;
+        more->skb = more->jug ? malloc(ksn + 76u * (uint32_t)adds) : NULL;
+        if (more->skb) {                                  /* his skeleton, theirs after his last bone */
+            uint8_t *o = more->skb;
+            memcpy(o, ks, end); memcpy(o + end + 76 * adds, ks + end, ksn - end);
+            cuf_put(o + (a.at - ks) - 4, a.n + (uint32_t)adds);
+            for (int i = 0; i < adds; i++) {
+                const int x = add[i]; uint8_t *q = o + end + 76 * i; const float *r = C[x].r; int last = i;
+                memcpy(q, c.at + 76 * x, 76);
+                cuf_put(q + 28, (uint32_t)all[C[x].up]); cuf_put(q + 32, 0xFFFFFFFFu);   /* what it hangs from; no other side */
+                for (int u = 0; u < 3; u++) for (int v = 0; v < 3; v++) cuf_putf(q + 36 + 4 * (3 * u + v), turn[x][3 * u] * r[v] + turn[x][3 * u + 1] * r[3 + v] + turn[x][3 * u + 2] * r[6 + v]);
+                for (int z = i + 1; z < adds; z++) { int p = add[z]; while (p > x) p = C[p].up; if (p != x) break; last = z; }
+                cuf_put(q + 72, a.n + (uint32_t)last);    /* the last one that hangs from it */
+            }
+            more->skbn = ksn + 76u * (uint32_t)adds; more->n = adds;
+            memcpy(same, all, sizeof all);
+        } else { free(more->jug); more->jug = NULL; adds = 0; }
+    }
     uint8_t kind[256]; memset(kind, 0, sizeof kind);      /* 1: a cape from the shoulders (spread out at rest, so brought in), 2: a gun or staff in the hand (left out) */
     for (uint32_t i = 1; i < c.n; i++) {
         const char *nm = (const char *)c.at + 76 * i; uint32_t p = i;
@@ -17822,22 +18125,49 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
         kind[i] = same[i] >= 0 ? 0 : !_strnicmp(nm, "wep_", 4) ? 2 : npc_cloth(nm) && now[p][1] > 4.7f ? 1 : 0;
     }
     for (uint32_t i = 0; i < c.n; i++) npc_carry(&a, &c, same, i, now[i], to[i], w2[i]);
-    /* his bones where the other body has them (the sabers and what only he has: as far from their parents as before) */
-    for (uint32_t i = 0; i < a.n; i++) {
-        const char *nm = (const char *)a.at + 76 * i; const int x = i ? npc_find(&c, nm) : -1;
-        for (int j = 0; j < 3; j++) his[i][j] = !i ? A[0].at[j] : x > 0 && _strnicmp(nm + 1, "saber", 5) ? now[x][j] : his[A[i].up][j] + A[i].at[j] - A[A[i].up].at[j];
+    for (int s = 0; s < 2; s++) {                         /* (a smaller hand: where his moves put the hilt, seen from the wrist, is the bone's place at rest and this) */
+        static const float held[2][3] = {{.0555f, .7469f, -.5213f}, {-.0540f, .7591f, -.5300f}};
+        const int q = npc_find(&a, s ? "Rsaber" : "Lsaber"), w = npc_find(&a, s ? "Rwrist" : "Lwrist");
+        float by[3];
+        if (small[s] == 1 || q < 1 || w < 1 || A[q].up != w) continue;
+        for (int j = 0; j < 3; j++) by[j] = (small[s] - 1) * (A[q].at[j] - A[w].at[j] + held[s][j]);
+        for (uint32_t i = (uint32_t)q; i < a.n; i++) {
+            uint32_t p = i;
+            while (p > (uint32_t)q) p = (uint32_t)A[p].up;
+            if (p == (uint32_t)q) for (int j = 0; j < 3; j++) his[i][j] += by[j];
+        }
+    }
+    int grip[2]; float axis[2][3];                        /* the hilts' bones, and which way each one's blade points */
+    for (int s = 0; s < 2; s++) {
+        const int q = grip[s] = npc_find(&a, s ? "Rsaber" : "Lsaber"), e = npc_find(&a, s ? "Rsaber_end" : "Lsaber_end");
+        const float l = q > 0 && e > 0 ? npc_far(A[q].at, A[e].at) : 0;
+        if (l < .01f) { grip[s] = -1; continue; }
+        for (int j = 0; j < 3; j++) axis[s][j] = (A[e].at[j] - A[q].at[j]) / l;
     }
     /* his one list of bones: each number in a vertex is a place in it; where in it each bone is */
-    const uint32_t kl = f.mats_end + f.c[2] * 44, kb = cuf_u(k + kl); uint8_t in_list[256];
+    const uint32_t kl = f.mats_end + f.c[2] * 44, kb = cuf_u(k + kl); uint8_t in_list[256], his_list[256] = {0};
     memset(in_list, 0, sizeof in_list);
-    if (kb > 255) { *why = "his model isn't as expected"; return NULL; }
+    if (kb > 255) { *why = "his model isn't as expected"; goto out; }
     for (uint32_t i = 0; i < kb; i++) if (cuf_u(k + kl + 4 + 4 * i) < 255) in_list[cuf_u(k + kl + 4 + 4 * i)] = (uint8_t)i;
     const uint32_t kparts = f.cnt + 28 + 8 + 128, kp = cuf_u(k + f.list), bp = cuf_u(b + g.list);
+    /* with bones added, the other's pieces have a list of their own, of what they use: one list holds 128 at most */
+    int ids1[256]; uint32_t ids1n = 0;
+    if (adds) {
+        memset(in_list, 0, sizeof in_list);
+        for (uint32_t i = 0; i < c.n; i++) for (int e = 0; e < 2; e++) {
+            const int t = to[i][e]; uint32_t x = 0;
+            if (t < 0) continue;
+            while (x < ids1n && ids1[x] != t) x++;
+            if (x == ids1n) { in_list[t] = (uint8_t)ids1n; ids1[ids1n++] = t; }
+        }
+        if (ids1n > 128) { *why = "too many bones"; goto out; }
+        for (uint32_t i = 0; i < kb; i++) if (cuf_u(k + kl + 4 + 4 * i) < 255) his_list[cuf_u(k + kl + 4 + 4 * i)] = (uint8_t)i;
+    }
     uint32_t in = 0;                                      /* the part of his that shows the body: "body", or "chest" where he has many */
     for (uint32_t i = 0; i < f.c[1]; i++) if (!strcmp((const char *)k + kparts + 58 * i, "body") || !strcmp((const char *)k + kparts + 58 * i, "chest")) in = i;
     out = calloc(1, kn + (size_t)bn + (bn >> 1) + 8192u);
     float *place = malloc(sizeof(float) * 6 * 65536);
-    if (!out || !place) { free(out); free(place); *why = "no memory"; return NULL; }
+    if (!out || !place) { free(place); *why = "no memory"; goto out; }
     /* his names and parts, both ones' materials, his bones */
     uint32_t n = f.mats_end;
     memcpy(out, k, n);
@@ -17853,7 +18183,7 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
             m += ((uint32_t)strlen((const char *)d + m) + 4) & ~3u;
         }
     }
-    if (!one || strlen(one) > 60 || (g.c[3] + f.c[3]) > 100) { free(out); free(place); *why = "the other body isn't as expected"; return NULL; }
+    if (!one || strlen(one) > 60 || (g.c[3] + f.c[3]) > 100) { free(place); *why = "the other body isn't as expected"; goto out; }
     n = f.mats;
     for (int who = 0; who < 2; who++) {
         const uint8_t *d = who ? b : k; uint32_t m = who ? g.mats : f.mats;
@@ -17863,9 +18193,29 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
             m += ((uint32_t)strlen(nm) + 4) & ~3u;
         }
     }
-    memcpy(out + n, k + f.mats_end, f.list - f.mats_end);
-    for (uint32_t i = 0; i < a.n; i++) for (int j = 0; j < 3; j++) cuf_putf(out + n + 12 * i + 4 * j, his[i][j] - (i ? his[A[i].up][j] : 0));
-    n += f.list - f.mats_end;
+    if (!adds) {
+        memcpy(out + n, k + f.mats_end, f.list - f.mats_end);
+        for (uint32_t i = 0; i < a.n; i++) for (int j = 0; j < 3; j++) cuf_putf(out + n + 12 * i + 4 * j, his[i][j] - (i ? his[A[i].up][j] : 0));
+        n += f.list - f.mats_end;
+    } else {                                              /* each bone's place, the box round what it carries, two numbers; then the list */
+        const uint32_t t = a.n + (uint32_t)adds; const uint8_t *p = k + f.mats_end + 12 * a.n, *r = b + g.mats_end + 12 * c.n;
+        cuf_put(out + f.cnt + 8, t);
+        for (uint32_t i = 0; i < a.n; i++) for (int j = 0; j < 3; j++) cuf_putf(out + n + 12 * i + 4 * j, his[i][j] - (i ? his[A[i].up][j] : 0));
+        memcpy(out + n + 12 * t, p, 24 * a.n); memcpy(out + n + 36 * t, p + 24 * a.n, 4 * a.n); memcpy(out + n + 40 * t, p + 28 * a.n, 4 * a.n);
+        for (int i = 0; i < adds; i++) {
+            const int x = add[i], up = C[x].up, z = (int)cuf_u(r + 28 * c.n + 4 * x); const uint32_t q = a.n + (uint32_t)i;
+            for (int j = 0; j < 3; j++) cuf_putf(out + n + 12 * q + 4 * j, now[x][j] - (same[up] >= (int)a.n ? now[up][j] : his[same[up]][j]));
+            for (int j = 0; j < 6; j++) cuf_putf(out + n + 12 * t + 24 * q + 4 * j, cuf_f(r + 24 * x + 4 * j) * big);
+            memcpy(out + n + 36 * t + 4 * q, r + 24 * c.n + 4 * x, 4);
+            cuf_put(out + n + 40 * t + 4 * q, z > 0 && z < (int)c.n && same[z] >= (int)a.n ? (uint32_t)same[z] : 0xFFFFFFFFu);
+        }
+        n += 44 * t;
+        cuf_put(out + f.cnt + 20, 2);
+        memcpy(out + n, k + kl, 4 + 4 * kb); n += 4 + 4 * kb;
+        cuf_put(out + n, ids1n);
+        for (uint32_t i = 0; i < ids1n; i++) cuf_put(out + n + 4 + 4 * i, (uint32_t)ids1[i]);
+        n += 4 + 4 * ids1n;
+    }
     const uint32_t list = n; uint32_t pieces = 0, geo[64]; const uint8_t *from[64]; int theirs[64]; uint32_t head[64];
     n += 4;
     for (int who = 0; who < 2; who++) {
@@ -17879,9 +18229,9 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
                 memcpy(out + n, e, 50);
                 if (who) {
                     cuf_put(out + n + 4, cuf_u(e + 4) + f.c[3]);
-                    cuf_put(out + n + 8, 0);
+                    cuf_put(out + n + 8, adds ? 1 : 0);
                     out[n + 16] = (uint8_t)in; out[n + 17] = 0;
-                    cuf_put(out + n + 42, kb);
+                    cuf_put(out + n + 42, adds ? ids1n : kb);
                 }
                 head[pieces] = n; n += 50; geo[pieces] = at; from[pieces] = e; theirs[pieces++] = who;
             }
@@ -17896,6 +18246,7 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
         const uint32_t size = cuf_u(from[i] + 26), nv = cuf_u(from[i] + 34), nt = cuf_u(from[i] + 38);
         const uint8_t *ids = k + kl; uint32_t o = 8, z = 8;
         if (theirs[i]) { uint32_t l = g.mats_end + g.c[2] * 44, s = cuf_u(from[i] + 8); while (s--) l += 4 + 4 * cuf_u(b + l); ids = b + l; }
+        const char *pn = (const char *)k + kparts + 58 * (from[i][16] | from[i][17] << 8); const int hilt = !theirs[i] && !_strnicmp(pn, "hilt", 4);
         const uint32_t idn = cuf_u(ids); const float unit = 1.0f / (float)(1u << (d[3] & 31)); float most = 0;
         if (nv > 65535) { *why = "a piece isn't as expected"; break; }
         for (uint32_t v = 0; v < nv; v++) {               /* where each vertex is now, and which way it looks */
@@ -17911,7 +18262,15 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
                     for (int e = 0; e < 3; e++) r[e] = p[e] - C[bone].at[e];
                     npc_turn(fit[bone], r, t); npc_turn(turn[bone], u, s);
                     for (int e = 0; e < 3; e++) { x[e] += w * (now[bone][e] + t[e]); y[e] += w * s[e]; }
-                } else for (int e = 0; e < 3; e++) { x[e] += w * (p[e] + his[bone][e] - A[bone].at[e]); y[e] += w * u[e]; }   /* (his hilts: into the new hands) */
+                } else {
+                    const int s = hilt && (int)bone == grip[0] ? 0 : hilt && (int)bone == grip[1] ? 1 : -1;
+                    if (s >= 0 && small[s] < 1) {         /* (a small hand: the hilt a little thinner, as long as before) */
+                        const float *q0 = A[bone].at, th = sqrtf(small[s]); float al = 0;
+                        for (int e = 0; e < 3; e++) al += (p[e] - q0[e]) * axis[s][e];
+                        for (int e = 0; e < 3; e++) p[e] = q0[e] + axis[s][e] * al + (p[e] - q0[e] - axis[s][e] * al) * th;
+                    }
+                    for (int e = 0; e < 3; e++) { x[e] += w * (p[e] + his[bone][e] - A[bone].at[e]); y[e] += w * u[e]; }   /* (his hilts: into the new hands) */
+                }
                 all += w;
             }
             if (*why || !(all > 0)) { *why = "a piece isn't as expected"; break; }
@@ -17954,7 +18313,7 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
             r[0] = (uint8_t)used;
             for (int j = 0; j < used; j++) {
                 for (int e = 0; e < 3; e++) { const int x = (int)lrintf(place[6 * v + e] * (float)(1u << bits)); r[1 + 6 * j + 2 * e] = (uint8_t)(x >> 8); r[2 + 6 * j + 2 * e] = (uint8_t)x; }
-                r[7 + 8 * used + j] = in_list[id[j]];
+                r[7 + 8 * used + j] = adds && !theirs[i] ? his_list[id[j]] : in_list[id[j]];
             }
             for (int j = used - 1; j >= 0; j--) { const int x = j ? (int)lrintf((float)(1 << bits) * w[j] / all) : left; left -= x; r[1 + 6 * used + 2 * j] = (uint8_t)(x >> 8); r[2 + 6 * used + 2 * j] = (uint8_t)x; }
             for (int e = 0; e < 3; e++) { const int x = (int)lrintf(place[6 * v + 3 + e]); r[1 + 8 * used + 2 * e] = (uint8_t)(x >> 8); r[2 + 8 * used + 2 * e] = (uint8_t)x; }
@@ -17974,7 +18333,8 @@ static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint
     for (int j = 0; j < 3; j++) { const float v = wide[j == 0 ? 0 : 3 - j] * 1.05f; cuf_putf(pt + 34 + 4 * j, -v); cuf_putf(pt + 46 + 4 * j, v); }
     *len = n;
     if (!*why && (!cuf_look(out, n, &h) || pieces < 2)) *why = "the new model didn't come out right";
-    if (*why) { free(out); return NULL; }
+out:
+    if (*why) { if (more) { free(more->skb); free(more->jug); memset(more, 0, sizeof *more); } free(out); return NULL; }
     return out;
 }
 /* A picture of it for the costume screen, there is none on the disc: the finished model drawn from the front, arms let down, in the
@@ -18119,7 +18479,7 @@ static uint8_t *cuf_all(CPUContext *ctx, uint32_t sp, uint32_t file, uint32_t bu
     }
     return b;
 }
-static struct { unsigned made, kept, drawn; char why[80]; } npc_n[CUF_N];
+static struct { unsigned made, kept, drawn; int cloth; char why[80]; } npc_n[CUF_N];
 static const char *npc_why;
 /* room below the game's stack: 24 bytes for a file, a name, 1024 to read into, and a frame for the calls */
 static uint32_t cuf_room(CPUContext *ctx) { const uint32_t base = (ctx->r[1] - 0x600u) & ~31u; MEM_WRITE32(base + 0x40u, ctx->r[1]); return base; }
@@ -18142,28 +18502,87 @@ static uint8_t *cuf_disc(CPUContext *ctx, uint32_t base, const char *folder, con
     return b;
 }
 /* the model `k` with the body of costume `w` instead of his own. a: his skeleton where it is at hand (NULL: read, from `his`) */
+static NpcMore npc_more[2];                               /* the skeleton and the cloth file that go with the model read last: his own, his in cutscenes */
 static uint8_t *npc_make(CPUContext *ctx, uint32_t base, int w, const char *his, const uint8_t *k, uint32_t kn, uint32_t *len, uint8_t *a, uint32_t an)
 {
-    char f[80]; uint32_t bn = 0, cn = 0; uint8_t *own = NULL, *b, *c, *o = NULL;
+    char f[80]; uint32_t bn = 0, cn = 0, jn = 0, hn = 0; uint8_t *own = NULL, *b, *c, *o = NULL, *j = NULL, *h = NULL; NpcMore more = {0};
     npc_why = "a file isn't on this disc";
     if (!a) { snprintf(f, sizeof f, "%s.skb", his); a = own = cuf_disc(ctx, base, "skeletal", f, &an); }
     snprintf(f, sizeof f, "%s.bfm", cuf_ours[w].model); b = cuf_disc(ctx, base, "skeletal", f, &bn);
     snprintf(f, sizeof f, "%s.skb", cuf_ours[w].model); c = cuf_disc(ctx, base, "skeletal", f, &cn);
-    if (a && b && c) o = npc_build(k, kn, a, an, b, bn, c, cn, len, &npc_why);
+    if (own && b && c) {                                  /* (not for a picture) */
+        snprintf(f, sizeof f, "%s.jug", cuf_ours[w].model); j = cuf_disc(ctx, base, "skeletal", f, &jn);
+        snprintf(f, sizeof f, "%s.jug", his); h = cuf_disc(ctx, base, "skeletal", f, &hn);
+        if (j && h) o = npc_build(k, kn, a, an, b, bn, c, cn, len, &npc_why, 0, h, hn, j, jn, &more);
+        npc_more[_stricmp(his, "apprentice_kamino") != 0] = more;   /* (the ones before were let go when the model was asked for) */
+        npc_n[w].cloth = more.n;
+        free(j); free(h);
+    }
+    if (a && b && c && !o) o = npc_build(k, kn, a, an, b, bn, c, cn, len, &npc_why, !own, NULL, 0, NULL, 0, NULL);   /* (as it was before: on his own bones) */
     if (!o) snprintf(npc_n[w].why, sizeof npc_n[w].why, "%s", npc_why);
     free(own); free(b); free(c);
     return o;
 }
+static int his_model(uint32_t at, char *name, size_t room)   /* a file's name without folder and ending: 0 his model, 1 his in cutscenes, -1 another */
+{
+    const char *nm = (const char *)nat_str(at); int i = 0;
+    if (!nm) return -1;
+    for (const char *p = nm; *p && p - nm < 120; p++) if (*p == '\\' || *p == '/') i = (int)(p - nm) + 1;
+    snprintf(name, room, "%.60s", nm + i);
+    if (strchr(name, '.')) *strchr(name, '.') = 0;
+    return !_stricmp(name, "apprentice_kamino") ? 0 : !_stricmp(name, "apprentice_kamino_cine") ? 1 : -1;
+}
+/* 8021A300 (r4 the file, r5 its name): a skeleton is read, right after the model that asked for it. With a cape's bones in his model,
+   his skeleton with the same bones (npc_build made both) - the two always go together. */
+static unsigned cape_sk_n, cape_jug_n, cape_no_n;
+void rt_cape_skel(CPUContext *ctx)
+{
+    char name[64];
+    if (cuf_busy || (!npc_more[0].n && !npc_more[1].n)) return;
+    const int k = his_model(ctx->r[5], name, sizeof name);
+    if (k < 0 || !npc_more[k].n) return;
+    uint8_t *b = cuf_plain(ctx->r[4]) ? malloc(npc_more[k].skbn) : NULL;
+    if (!b) { cape_no_n++; return; }
+    memcpy(b, npc_more[k].skb, npc_more[k].skbn);
+    cuf_serve(ctx->r[4], b, npc_more[k].skbn);
+    cape_sk_n++;
+}
+/* 801B53A0 (r3 the file's name): a cloth file is asked for. The game keeps those it has read until the level goes (how many: r13 - 20628;
+   at 805FEC08: each one's memory +1584, name +1784, 64 long, size +4984): ours is put there under the name asked for, so it is found. One
+   left from another costume loses its name. */
+void rt_cape_cloth(CPUContext *ctx)
+{
+    static uint32_t ours[2]; char name[64];
+    if (cuf_busy) return;
+    const int k = his_model(ctx->r[3], name, sizeof name);
+    if (k < 0) return;
+    const uint32_t t = 0x805FEC08u, cnt = 0x8070AEE0u - 20628u; uint32_t n = MEM_READ32(cnt);
+    const NpcMore *m = &npc_more[k]; const char *path = (const char *)nat_str(ctx->r[3]);
+    if (n > 50 || !path || strlen(path) > 62 || (!m->n && !ours[k])) return;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t at = MEM_READ32(t + 1584u + 4u * i); const char *w = (const char *)nat_str(t + 1784u + 64u * i);
+        if (!w || _stricmp(w, path)) continue;
+        if (m->n && at == ours[k] && MEM_READ32(t + 4984u + 4u * i) == m->jugn && !memcmp(nat_str(at), m->jug, m->jugn)) return;   /* (it is there) */
+        if (m->n || at == ours[k]) MEM_WRITE8(t + 1784u + 64u * i, 0);
+    }
+    ours[k] = 0;
+    if (!m->n) return;
+    const uint32_t base = cuf_room(ctx), at = n < 50 ? cuf_call(ctx, base + 0x40u, 0x80179CA0u, m->jugn + 1, 0, 0, 0) : 0; uint8_t *to = at ? (uint8_t *)nat_str(at) : NULL;
+    if (!to) { cape_no_n++; return; }                     /* (then the game's own: the cape hangs still) */
+    memcpy(to, m->jug, m->jugn); to[m->jugn] = 0;
+    MEM_WRITE32(t + 1584u + 4u * n, at); MEM_WRITE32(t + 4984u + 4u * n, m->jugn);
+    for (uint32_t i = 0; i <= strlen(path); i++) MEM_WRITE8(t + 1784u + 64u * n + i, (uint8_t)path[i]);
+    MEM_WRITE32(cnt, n + 1);
+    ours[k] = at; cape_jug_n++;
+}
 void rt_cuf_model(CPUContext *ctx)
 {
-    if (cuf_busy || !cuf_wear || !cuf_plain(ctx->r[4])) return;
-    const char *nm = (const char *)nat_str(ctx->r[5]);
-    if (!nm) return;
-    char name[64]; int i = 0;
-    for (const char *p = nm; *p && p - nm < 120; p++) if (*p == '\\' || *p == '/') i = (int)(p - nm) + 1;
-    snprintf(name, sizeof name, "%.60s", nm + i);
-    if (strchr(name, '.')) *strchr(name, '.') = 0;
-    if (_stricmp(name, "apprentice_kamino") && _stricmp(name, "apprentice_kamino_cine")) return;
+    char name[64];
+    if (cuf_busy || !cuf_plain(ctx->r[4])) return;
+    const int which = his_model(ctx->r[5], name, sizeof name);
+    if (which < 0) return;
+    free(npc_more[which].skb); free(npc_more[which].jug); memset(&npc_more[which], 0, sizeof npc_more[which]);
+    if (!cuf_wear) return;
     cuf_busy = 1; cuf_st = 0; cuf_n.why[0] = 0;
     const uint32_t base = cuf_room(ctx), sp = base + 0x40u, fo = base + 0x80u, path = base + 0xA0u, buf = base + 0x100u;
     static const char cuffs[] = "apprentice_shackles.bfm";   /* (its folder, "skeletal", is given apart: 8054EC10) */
@@ -18296,39 +18715,9 @@ int rt_cuf_tell(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf
 int rt_cuf_peek(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf_pos < cuf_len ? cuf_b[cuf_pos] : 0xFFFFFFFFu; return 1; }
 int rt_cuf_getc(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf_pos < cuf_len ? cuf_b[cuf_pos++] : 0xFFFFFFFFu; return 1; }
 void rt_cuf_open(CPUContext *ctx) { if (cuf_mine(ctx)) cuf_st = 0; }   /* the same place in memory, another file */
-/* its picture: 128 x 256, four bytes a pixel in the graphics chip's tiles of 4 x 4 (first alpha and red, then green and blue) */
+/* our costumes' pictures: the game is given this one of its own to find, and then other contents (npc_file) */
 #define CUF_PIC_OF "art\\UI\\costume_01.tex"
-static int cuf_pic; static uint32_t cuf_slot;
-static void cuf_band(uint8_t *px, float cx, float cy, float tilt)   /* one cuff: a metal band across the arm, a dark clasp, a red light */
-{
-    const float hw = 7.0f, hh = 6.8f, n = sqrtf(1.0f + tilt * tilt), ax = tilt / n, ay = 1.0f / n;
-    for (int y = (int)(cy - hh - 4); y < (int)(cy + hh + 5); y++)
-        for (int x = (int)(cx - hw - 5) < 0 ? 0 : (int)(cx - hw - 5); x < (int)(cx + hw + 6) && x < 128; x++) {
-            float sum[3] = {0, 0, 0}; int in = 0;
-            for (int s = 0; s < 16; s++) {
-                const float dx = x + .125f + .25f * (s & 3) - cx, dy = y + .125f + .25f * (s >> 2) - cy,
-                    u = (dx * ay - dy * ax) / hw, au = fabsf(u);                  /* across the arm, -1 to 1 */
-                if (au > 1.0f) continue;
-                const float v = dx * ax + dy * ay - 1.3f * sqrtf(1.0f - u * u) + .65f, av = fabsf(v);   /* along it, seen a little from above */
-                const int rim = av > hh - 2.2f; const float w = rim ? 1.0f : .9f;
-                if (au > w || av > hh) continue;
-                const float a = (u + .35f) / .33f, b = (u - .7f) / .2f, light = .42f + .5f * expf(-a * a) + .16f * expf(-b * b) - .25f * u * u;
-                float k = light, c[3] = {150, 152, 160};
-                if (rim) k *= 1.18f; else if (fabsf(av - (hh - 2.7f)) < .5f) k *= .45f;
-                if (fabsf(u - .05f) < .3f && av < hh - 3.4f) { c[0] = c[1] = 58; c[2] = 64; k = .8f + .5f * light; }
-                if (fabsf(u - .05f) < .13f && av < 1.1f) { c[0] = 225; c[1] = 60; c[2] = 40; k = 1; }
-                if (au > w - .14f || av > hh - .7f) k *= .45f;
-                for (int i = 0; i < 3; i++) sum[i] += c[i] * k;
-                in++;
-            }
-            if (!in) continue;
-            uint8_t *q = px + ((y >> 2) * 32 + (x >> 2)) * 64 + ((y & 3) * 4 + (x & 3)) * 2, *to[3] = {q + 1, q + 32, q + 33};
-            const float a = in / 16.0f, old = q[0] / 255.0f, now = a + old * (1 - a);
-            for (int i = 0; i < 3; i++) { const float v = (sum[i] / in * a + *to[i] * old * (1 - a)) / now; *to[i] = (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v); }
-            q[0] = (uint8_t)(now * 255);
-        }
-}
-static void cuf_draw(uint8_t *px) { cuf_band(px, 12.3f, 145.5f, -.07f); cuf_band(px, 113.2f, 145.5f, .07f); }
+static int cuf_pic;
 static uint32_t cuf_number(int mine)
 {
     static uint32_t h[CUF_N + 1];                         /* the Kamino uniform's, then ours */
@@ -18365,7 +18754,7 @@ static unsigned long __stdcall npc_paint(void *p)
 }
 static const uint32_t *npc_pic(int w)                     /* (any thread; still being drawn: waits for it) */
 {
-    if (w < 1 || w >= CUF_N || !npc_at[w]) return NULL;
+    if (w < 0 || w >= CUF_N || !npc_at[w]) return NULL;
     WaitForSingleObject(npc_at[w], 0xFFFFFFFFul);
     return npc_had[w];
 }
@@ -18378,7 +18767,11 @@ static void npc_start(CPUContext *ctx, int w)             /* reads what picture 
     j->w = w;
     if (!npc_kam) npc_kam = cuf_disc(ctx, base, "skeletal", "apprentice_kamino_cine.bfm", &npc_kamn);
     if (!npc_kamsk) npc_kamsk = cuf_disc(ctx, base, "skeletal", "apprentice_kamino_cine.skb", &npc_kamskn);
-    if (npc_kam && npc_kamsk) j->o = npc_make(ctx, base, w, "", npc_kam, npc_kamn, &j->on, npc_kamsk, npc_kamskn);
+    if (npc_kam && npc_kamsk && !w) {                     /* himself, with the cuffs */
+        uint32_t n = 0; uint8_t *s = cuf_disc(ctx, base, "skeletal", "apprentice_shackles.bfm", &n);
+        if (s) j->o = cuf_build(npc_kam, npc_kamn, s, n, &j->on);
+        free(s);
+    } else if (npc_kam && npc_kamsk) j->o = npc_make(ctx, base, w, "", npc_kam, npc_kamn, &j->on, npc_kamsk, npc_kamskn);
     for (int i = 0; j->o && i < 3 && cuf_ours[w].of[i].mat; i++) {
         uint32_t n = 0; int same = 0;
         while (same < i && strcmp(cuf_ours[w].of[same].tex, cuf_ours[w].of[i].tex)) same++;
@@ -18409,21 +18802,10 @@ static void npc_file(CPUContext *ctx, int w)              /* the file the game g
     cuf_serve(ctx->r[3], d, n);
 }
 void rt_cuf_pic_done(CPUContext *ctx) { (void)ctx; cuf_pic = 0; }
-void rt_cuf_pixels(CPUContext *ctx) { if (cuf_busy) return; cuf_slot = cuf_pic && ctx->r[6] == 17 && ctx->r[4] == 128u * 256u * 4u ? ctx->r[3] : 0; }
-void rt_cuf_paint(CPUContext *ctx)
-{
-    if (cuf_busy) return;
-    const uint32_t a = cuf_slot ? MEM_READ32(cuf_slot) : 0;
-    cuf_slot = 0;
-    if (!a || !nat_str(a) || nat_room(a) < 128u * 256u * 4u) return;
-    if (cuf_pic != 1) return;
-    cuf_draw((uint8_t *)nat_str(a));
-    cuf_n.drawn++;
-}
 int rt_xml_read(CPUContext *ctx)
 {
     if (cuf_mine(ctx)) return cuf_read(ctx);
-    if (cuf_pic > 1 && ctx->lr == 0x80256E44u && ctx->r[5] == 4 && !cuf_busy) { npc_file(ctx, cuf_pic - 1); return cuf_read(ctx); }   /* the start of a picture's file */
+    if (cuf_pic && ctx->lr == 0x80256E44u && ctx->r[5] == 4 && !cuf_busy) { npc_file(ctx, cuf_pic - 1); return cuf_read(ctx); }   /* the start of a picture's file */
     if (!xml_kind || ctx->lr != 0x802D3FC4u) return 0;
     const int kind = xml_kind;
     xml_kind = 0;
@@ -24680,9 +25062,10 @@ static void rt_stop(const char *fmt, ...)
     if (cuf_list > 0)
         for (int i = 1; i < CUF_N; i++)                   /* (only who was worn, or didn't come out) */
             if (npc_n[i].made || npc_n[i].kept || npc_n[i].why[0])
-                out("Costume %s: %s; body put on %u time(s), left out %u%s%s\n", cuf_ours[i].title, cuf_wear == i + 1 ? "in use" : "not in use", npc_n[i].made, npc_n[i].kept, npc_n[i].why[0] ? "; " : "", npc_n[i].why);
+                out("Costume %s: %s; body put on %u time(s), left out %u, cape bones of its own %d%s%s\n", cuf_ours[i].title, cuf_wear == i + 1 ? "in use" : "not in use", npc_n[i].made, npc_n[i].kept, npc_n[i].cloth, npc_n[i].why[0] ? "; " : "", npc_n[i].why);
+    if (cape_sk_n || cape_jug_n || cape_no_n) out("Costume capes: skeleton given %u time(s), cloth file %u, not possible %u\n", cape_sk_n, cape_jug_n, cape_no_n);
     if (npc_shown) out("Costume pictures: %ld drawn from the game's own models\n", (long)npc_shown);
-    if (cuf_list) out("Shackled Starkiller: %s, %s; the cuffs put on %u time(s), left out %u, its picture made %u%s%s\n", cuf_list > 0 ? "in the costume list" : "the costume list isn't as expected", cuf_wear ? "in use" : "not in use", cuf_n.made, cuf_n.kept, cuf_n.drawn, cuf_n.why[0] ? ", last: " : "", cuf_n.why);
+    if (cuf_list) out("Shackled Starkiller: %s, %s; the cuffs put on %u time(s), left out %u, its picture %s%s%s\n", cuf_list > 0 ? "in the costume list" : "the costume list isn't as expected", cuf_wear == 1 ? "in use" : "not in use", cuf_n.made, cuf_n.kept, npc_had[0] ? "drawn" : npc_n[0].why[0] ? npc_n[0].why : "not asked for", cuf_n.why[0] ? ", last: " : "", cuf_n.why);
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
     if (frz_nsig) {
         static char t[4400];
@@ -24777,6 +25160,7 @@ static void rt_stop(const char *fmt, ...)
             }
             out("\n");
         }
+        if (dash_n || cam_kept_n) out("            dashes: %llu, turned to the side the game leaves out: %llu, by the stick and not at the enemy in front: %llu; pictures the camera stayed on in fights and jumps: %llu\n", dash_n, dash_turn_n, dash_side_n, cam_kept_n);
         if (mvy_n) out("            steps taken by the camera you see: %llu; the game's own looked up to %.2f rad another way\n", mvy_n, mvy_max);
         for (int i = 0; i < 2; i++) if (mva[i].asked)
             out("            %s: asked for %llu, taken by the game %llu (after %.3f s on average, %.3f s at most), not possible then %llu\n", i ? "lightsaber special" : "Saber Throw",
