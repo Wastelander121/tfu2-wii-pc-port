@@ -1117,6 +1117,7 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x8037F880: "rt_unlock_ask", 0x8037F960: "rt_unlock_ask",   # "is this multiplayer character / arena unlocked?"
              0x8023E980: "rt_cam_pos",        # the renderer takes a view's camera position (r3) - the story camera's up / down added
              0x800B1660: "rt_move_yaw",       # the stick (r4) into the way to go, by the camera's yaw (f2), on the ground and in the air: the yaw you see
+             0x8007F5A0: "rt_dash_in", 0x8008BDA0: "rt_stick_in", 0x802DD0F0: "rt_stick_in",   # the dash, another move by the stick, what his moves go for: by the camera you see
              0x80101210: "rt_cam_done",       # after the frame's views are drawn: the view as the game had it again
              0x801AFD10: "rt_cam_eye_in",     # a view works out which zone it is in and what it sees, from its eye (+104): ours
              0x80183290: "rt_cam_eye_back",   # ... its eye read (8025AFC0), the first thing after: the game's eye back
@@ -1128,10 +1129,23 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x802EE660: "rt_pause_set", 0x8033F860: "rt_pause_set",   # the pause screen (story / multiplayer) pauses (r4 1) or
                                               # resumes (r4 0) the game: meanwhile the controls are the menu's
              0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
+             0x802E1F60: "rt_opt_make",       # the options screen is made (r3 it): in pages (see opt_row) ...
+             0x802E28D0: "rt_opt_none",       # ... opened ...
+             0x802E26F0: "rt_opt_lit",        # ... which of its rows is lit ...
+             0x802E2540: "rt_opt_press",      # ... a button
+             0x8012DEB0: "rt_opt_slider",     # a slider is drawn
              0x801F3DC0: "rt_movie_start",    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable
              0x802D3F00: "rt_xml_begin",      # Costumes in the pause menu: a menu screen reads its XML file (r3 the screen, +0x40 its name) ...
              0x8017A030: "rt_xml_alloc",      # ... the room for it (called from 802D3FA8: room for a longer one) ...
              0x8017B320: "rt_xml_read",       # ... reading it (from 802D3FC0: read, then changed - see xml_change)
+             0x8021A300: "rt_cape_skel", 0x801B53A0: "rt_cape_cloth",   # a costume with a cape: its bones in his skeleton, and how they hang
+             0x8021FD10: "rt_cuf_model",      # Shackled Starkiller: a model file is read (r4 the file, r5 its name) - see cuf_build ...
+             0x8017B370: "rt_cuf_seek", 0x8017B3C0: "rt_cuf_tell", 0x8017B230: "rt_cuf_peek", 0x8017AFE0: "rt_cuf_getc", 0x8017AE60: "rt_cuf_open",   # ... from here instead of the disc
+             0x80299BE0: "rt_cuf_data",       # ... the game's own data is read (r4 the file): one more costume in its list ...
+             0x80388E60: "rt_cuf_chosen",     # ... the player is made: which costume is chosen (r3 the list) ...
+             0x801694F0: "rt_cuf_find",       # ... a file is looked for by its number (r3, +512): its picture is made from the Kamino uniform's ...
+             0x80257300: "rt_cuf_pic",        # ... a picture is loaded (r4, +8 its number) ...
+             0x8012FD30: "rt_cuf_text",       # ... a text by its name (r3 where, r4 the name): this costume's two are the texts themselves
              0x801E5500: "rt_aim_pointing",   # targeting asks "is the Remote pointing at the screen?": not, with the pointer hidden
              0x80223390: "rt_tag_frame",      # Frame rate above 30: a tag's place (a hand, a grapple point) at the animation's exact frame
              0x801B7DB0: "rt_cape_in",        # Frame rate above 30: capes and other hanging bones, one step (r3 them, f1 the step): made for its length
@@ -1146,6 +1160,12 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x800B4590: "rt_repulse",        # the player's input, each step (r3): Force Repulse, Saber Throw and the special asked for by their buttons
              0x802FB810: "rt_duel_in",        # a multiplayer fighter's input, each step (r3): the secondary attack by its button
              0x800D3EA0: "rt_walk_in",        # a character moved for a step (r3 him, r4 his animation's own way): the ambush takes Starkiller up
+             0x800EC2E0: "rt_chal",           # the saves' own turn, once a frame, in the menus and in the game: the challenges run here
+             0x8012D2A0: "rt_chal_stops",     # is a screen up that stops the game? (yes: a challenge's result)
+             0x802DC920: "rt_chal_lit",       # the main menu is shown ...
+             0x802DCC80: "rt_chal_lit",       # ... which of its buttons is lit
+             0x802DCA20: "rt_chal_press",     # the main menu's input (r3 it, r4 player, r5 what: 17 chosen, r6 1 pressed)
+             0x802DC480: "rt_chal_before", 0x801E61B0: "rt_chal_before", 0x800FDB30: "rt_chal_before",   # (what matters is after them: QTE_AFTER)
              0x800FF9C0: "rt_dbg_menu",       # the game's hotkeys, every frame (r3 the game): the developer menu is run here
              0x80113EE0: "rt_dbg_ask",        # ... its message box (it waits for an answer in a loop of its own): left out
              0x800D2FD0: "rt_steer_in",       # Frame rate above 60: a push added to a character (r3 him, r4 it): the stick in a match's jumps
@@ -1182,18 +1202,18 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
     0x8039ACD0: (("/* 8039AD48 3860007D */ r3 = (uint32_t)125;  /* li */", "/* 8039AD48 3860007D */ r3 = (uint32_t)33;  /* li (PC: was 125) */"),
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
-QTE_SIGN = ((0x800FF9C0, 0x9421FFD0), (0x80113EE0, 0x9421FFE0), (0x8010A130, 0x88630111), (0x8010A010, 0x800300B8), (0x801F8F0C, 0x7CA320AE), (0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
+QTE_SIGN = ((0x802E1F60, 0x9421FFF0), (0x802E28D0, 0x9421FFE0), (0x802E26F0, 0x9421FFF0), (0x802E2540, 0x9421FFE0), (0x8012DEB0, 0x9421FFF0), (0x8021A300, 0x9421FF50), (0x801B53A0, 0x9421FD80), (0x8007F5A0, 0x9421FEF0), (0x8008BDA0, 0x9421FF30), (0x802DD0F0, 0x9421FFF0), (0x801694F0, 0x9421FFE0), (0x80257300, 0x9421FCF0), (0x8021FD10, 0x9421FFA0), (0x8017B370, 0x80030004), (0x8017B3C0, 0x80030004), (0x8017B230, 0x9421FFF0), (0x8017AFE0, 0x9421FFF0), (0x8017AE60, 0x9421FFF0), (0x80299BE0, 0x9421FFE0), (0x80388E60, 0x9421FFF0), (0x8012FD30, 0x88040000), (0x800FF9C0, 0x9421FFD0), (0x80113EE0, 0x9421FFE0), (0x8010A130, 0x88630111), (0x8010A010, 0x800300B8), (0x801F8F0C, 0x7CA320AE), (0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
             (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x80222240, 0x9421FFB0), (0x80223390, 0x9421FE70), (0x802233F0, 0x7CFF3B78), (0x80223440, 0x48301CAD), (0x801B7E08, 0xC0029B84), (0x801B5968, 0xC0390040), (0x801B5A48, 0xC0390048), (0x801B5A8C, 0xC039003C), (0x801B5974, 0xC0390044), (0x801B6C64, 0xC0390054), (0x801BDE0C, 0x48063BE5), (0x801BDE2C, 0x48063CD5), (0x801BDCE0, 0x8017002C), (0x801000E4, 0xD03E01B8), (0x801000E8, 0xD02DAD90), (0x8010014C, 0xD03E01AC), (0x80100158, 0xD00DB178), (0x801F27F0, 0xD01E01B0), (0x801F27C4, 0x90BE01B4), (0x80225C50, 0xC0030020), (0x80225C64, 0xC0030024), (0x80225C98, 0xEC23082A), (0x80225CB4, 0xC002A3FC), (0x80225CC4, 0xD0030020), (0x8021AAE0, 0x9421FEF0), (0x8021ABC4, 0x7C7FD214), (0x80222438, 0x809300B0), (0x8022243C, 0x483032A9), (0x805256E4, 0x9421FFF0), (0x805256E8, 0x7C032040), (0x80525720, 0x8C66FFFF), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x800B1660, 0x9421FF70), (0x800B1674, 0x83E30018), (0x800B16A0, 0xD0410030), (0x800B1C74, 0xC05F0390), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071), (0x802FB810, 0x9421FFB0), (0x802FBAF8, 0x881D0930), (0x802DDED8, 0x809E0100), (0x802DD360, 0x80034304), (0x800A7E74, 0x809C01BC),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
-QTE_MAY_SKIP = (0x80113EE0, 0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
+QTE_MAY_SKIP = (0x802E2540, 0x8012DEB0, 0x8012D2A0, 0x802DCA20, 0x8012FD30, 0x8017B370, 0x8017B3C0, 0x8017B230, 0x8017AFE0, 0x80113EE0, 0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 # called again once the game's function is done (after QTE_HOOKS' own): a character drawn - its bones given back as the game
 # left them, so what the game reads of them next isn't our in-between pose (the Gorog's head shook while it held you)
-QTE_AFTER = {0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
+QTE_AFTER = {0x802E1F60: "rt_opt_made", 0x802E28D0: "rt_opt_open", 0x802E26F0: "rt_opt_lit_done", 0x8007F5A0: "rt_dash_out", 0x8008BDA0: "rt_stick_out", 0x802DD0F0: "rt_stick_out", 0x802DC480: "rt_chal_button", 0x801E61B0: "rt_chal_script", 0x800FDB30: "rt_chal_back", 0x80257300: "rt_cuf_pic_done", 0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
 # (rt_pose_after: off - the game places what a character holds by its bones, so given back the game's own pose,
                  # the held one ran a step ahead of the smoothed hand holding it: Starkiller in the Gorog's grip)
 
@@ -1618,7 +1638,7 @@ void rt_sel_cursors(CPUContext *ctx);
 void rt_pause_set(CPUContext *ctx);
 void rt_cam_pos(CPUContext *ctx);                                /* the story camera: up / down (see there) */
 void rt_cam_eye_in(CPUContext *ctx);                            /* a view works out its zone: from our camera (see there) */
-void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx);   /* Costumes in the pause menu */
+void rt_xml_begin(CPUContext *ctx); void rt_xml_alloc(CPUContext *ctx); int rt_xml_read(CPUContext *ctx); void rt_cuf_model(CPUContext *ctx); void rt_cuf_open(CPUContext *ctx); void rt_cuf_data(CPUContext *ctx); void rt_cuf_chosen(CPUContext *ctx); int rt_cuf_text(CPUContext *ctx); void rt_cuf_find(CPUContext *ctx); void rt_cuf_pic(CPUContext *ctx); void rt_cuf_pic_done(CPUContext *ctx); int rt_cuf_seek(CPUContext *ctx); int rt_cuf_tell(CPUContext *ctx); int rt_cuf_peek(CPUContext *ctx); int rt_cuf_getc(CPUContext *ctx);   /* Costumes in the pause menu */
 int rt_aim_pointing(CPUContext *ctx); int rt_memmove(CPUContext *ctx); void rt_spin_drift(CPUContext *ctx); void rt_cust_lights(CPUContext *ctx); int rt_cust_event(CPUContext *ctx); int rt_cos_back(CPUContext *ctx); void rt_cos_set(CPUContext *ctx);
 int rt_nat_mod2u(CPUContext *ctx); int rt_nat_div2u(CPUContext *ctx); int rt_nat_stricmp(CPUContext *ctx); int rt_nat_namehash(CPUContext *ctx);   /* game helpers in PC code */
 void rt_cin_frame(CPUContext *ctx);                             /* in-engine cutscenes above 30 a second: how far into the frame */
@@ -1627,7 +1647,7 @@ void rt_tag_frame(CPUContext *ctx);                             /* ... a tag's p
 void rt_look_in(CPUContext *ctx);                              /* ... a head's turn to look at someone, faded in and out */
 void rt_look_out(CPUContext *ctx);
 void rt_cin_bone_at(CPUContext *ctx); void rt_cin_bone_turn(CPUContext *ctx);   /* ... and each bone of a character in it */
-void rt_repulse(CPUContext *ctx); void rt_duel_in(CPUContext *ctx); void rt_steer_in(CPUContext *ctx); void rt_dbg_menu(CPUContext *ctx); int rt_dbg_ask(CPUContext *ctx); void rt_aim_target(CPUContext *ctx); void rt_aim_commit(CPUContext *ctx); void rt_aim_side(CPUContext *ctx); void rt_push_in(CPUContext *ctx); void rt_push_out(CPUContext *ctx); void rt_hit_in(CPUContext *ctx); void rt_hit_out(CPUContext *ctx); void rt_walk_in(CPUContext *ctx);   /* Force Repulse, Force Push */
+void rt_repulse(CPUContext *ctx); void rt_duel_in(CPUContext *ctx); void rt_steer_in(CPUContext *ctx); void rt_chal(CPUContext *ctx); int rt_chal_press(CPUContext *ctx); void rt_chal_button(CPUContext *ctx); void rt_chal_script(CPUContext *ctx); void rt_chal_back(CPUContext *ctx); void rt_chal_before(CPUContext *ctx); void rt_chal_lit(CPUContext *ctx); int rt_chal_stops(CPUContext *ctx); void rt_dbg_menu(CPUContext *ctx); int rt_dbg_ask(CPUContext *ctx); void rt_aim_target(CPUContext *ctx); void rt_aim_commit(CPUContext *ctx); void rt_aim_side(CPUContext *ctx); void rt_push_in(CPUContext *ctx); void rt_push_out(CPUContext *ctx); void rt_hit_in(CPUContext *ctx); void rt_hit_out(CPUContext *ctx); void rt_walk_in(CPUContext *ctx);   /* Force Repulse, Force Push */
 void rt_cape_in(CPUContext *ctx); void rt_cape_out(CPUContext *ctx);   /* ... capes and other hanging bones */
 void rt_step_in(CPUContext *ctx); void rt_step_out(CPUContext *ctx);   /* ... each picture's step, exact */
 void rt_pose_src(CPUContext *ctx);                              /* ... a character drawn: its bones smoothed between poses */
@@ -1636,6 +1656,11 @@ void rt_pose_after(void);                                       /* ... and drawn
 void rt_pkt_in(CPUContext *ctx); void rt_pkt_out(CPUContext *ctx);   /* ... whose each draw packet is */
 void rt_cam_eye_back(CPUContext *ctx);
 void rt_move_yaw(CPUContext *ctx);
+void rt_opt_make(CPUContext *ctx); void rt_opt_made(CPUContext *ctx); void rt_opt_none(CPUContext *ctx); void rt_opt_open(CPUContext *ctx);
+void rt_opt_lit(CPUContext *ctx); void rt_opt_lit_done(CPUContext *ctx); int rt_opt_press(CPUContext *ctx); int rt_opt_slider(CPUContext *ctx);
+void rt_cape_skel(CPUContext *ctx); void rt_cape_cloth(CPUContext *ctx);
+void rt_stick_in(CPUContext *ctx); void rt_stick_out(CPUContext *ctx);
+void rt_dash_in(CPUContext *ctx); void rt_dash_out(CPUContext *ctx);
 void rt_cam_done(CPUContext *ctx);                              /* the pause screen pauses / resumes the game */                            /* ... moves its cursors: a mouse player's goes where the mouse is */
 void rt_ul_costumes(CPUContext *ctx); void rt_ul_crystals(CPUContext *ctx); void rt_ul_powers(CPUContext *ctx); void rt_ul_levels(CPUContext *ctx); void rt_ul_unleashed(CPUContext *ctx); void rt_ul_cheats(CPUContext *ctx); void rt_ul_help(CPUContext *ctx); void rt_ul_done(CPUContext *ctx);   /* Cheats: a screen asks what is unlocked */
 int rt_unlock_ask(CPUContext *ctx);                              /* a multiplayer character or arena unlocked? 1 = answered here */
@@ -2672,6 +2697,8 @@ void gpu_scene_begin(void);                               /* after gpu_ready, wh
 void vkr_scene_begin(void);
 int gpu_fsr_shaders(const char *folder);                  /* "TFU2Native.exe --fsr3-shaders": folder's *.hlsl to *.out, 1: all of them */
 int gpu_start(int scale, char *note, size_t n);           /* 1: the card is ready; note: its name, or why not */
+int gpu_remake(int scale, char *note, size_t n);          /* between two pictures: another scale, gpu_aa or gpu_upscale; 0: it can't (gpu_remake again, with what there was) */
+void gpu_resample(void);                                  /* between two pictures: another gpu_aniso */
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index);   /* places for this picture's points and triangles */
 void gpu_ready(void);                                     /* ... they are filled */
 void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const int *box);
@@ -3364,6 +3391,7 @@ typedef void (__stdcall *PFN_vkDestroyBuffer)(VkDevice device, VkBuffer buffer, 
 typedef void (__stdcall *PFN_vkDestroyDescriptorPool)(VkDevice device, VkDescriptorPool descriptorPool, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyDescriptorSetLayout)(VkDevice device, VkDescriptorSetLayout descriptorSetLayout, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyImage)(VkDevice device, VkImage image, const void* pAllocator);
+typedef void (__stdcall *PFN_vkDestroySampler)(VkDevice device, VkSampler sampler, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyImageView)(VkDevice device, VkImageView imageView, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyInstance)(VkInstance instance, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyPipeline)(VkDevice device, VkPipeline pipeline, const void* pAllocator);
@@ -3440,7 +3468,7 @@ typedef struct VkPipelineRenderingCreateInfo { VkStructureType sType; const void
     F(vkEnumerateDeviceExtensionProperties) F(vkCreateDevice) F(vkGetDeviceProcAddr) F(vkDestroyInstance)
 #define VK_DEV(F) F(vkGetDeviceQueue) F(vkCreateImage) F(vkDestroyImage) F(vkGetImageMemoryRequirements) F(vkBindImageMemory) \
     F(vkCreateImageView) F(vkDestroyImageView) F(vkCreateBuffer) F(vkDestroyBuffer) F(vkGetBufferMemoryRequirements) F(vkBindBufferMemory) \
-    F(vkAllocateMemory) F(vkFreeMemory) F(vkMapMemory) F(vkInvalidateMappedMemoryRanges) F(vkCreateSampler) F(vkCreateShaderModule) F(vkDestroyShaderModule) \
+    F(vkAllocateMemory) F(vkFreeMemory) F(vkMapMemory) F(vkInvalidateMappedMemoryRanges) F(vkCreateSampler) F(vkDestroySampler) F(vkCreateShaderModule) F(vkDestroyShaderModule) \
     F(vkCreateDescriptorSetLayout) F(vkCreatePipelineLayout) F(vkCreatePipelineCache) F(vkCreateGraphicsPipelines) F(vkCreateDescriptorPool) \
     F(vkResetDescriptorPool) F(vkAllocateDescriptorSets) F(vkUpdateDescriptorSets) F(vkCreateCommandPool) F(vkResetCommandPool) \
     F(vkAllocateCommandBuffers) F(vkBeginCommandBuffer) F(vkEndCommandBuffer) F(vkCreateFence) F(vkResetFences) F(vkWaitForFences) \
@@ -3754,28 +3782,28 @@ static VkPipeline pipe_make(int vs, int ps, const int32_t *spec, int nspec, VkFo
     VkPipeline p = VK_NULL_HANDLE;
     return vkCreateGraphicsPipelines(D, pcache, 1, &gi, NULL, &p) == VK_SUCCESS ? p : VK_NULL_HANDLE;
 }
-static VkPipeline game_pipe(int ps, const int32_t *spec, int nspec, int blend)
+static VkPipeline game_pipe(int ps, const int32_t *spec, int nspec, int blend, int samples)
 {
     VkPipelineColorBlendAttachmentState mix;
     blend_of(blend, &mix);
-    return pipe_make(VK_CODE_vs_draw, ps, spec, nspec, BGRA, ZF, MS, &mix, 1);
+    return pipe_make(VK_CODE_vs_draw, ps, spec, nspec, BGRA, ZF, samples, &mix, 1);
 }
 static VkPipeline general(int one, int blend)             /* the two programs that can draw every set-up */
 {
-    static VkPipeline had[2][4096];
+    static VkPipeline had[4][2][4096];                    /* (each for its number of samples: that can change while the game runs) */
     blend = eds3 ? 0 : blend & 4095;
-    VkPipeline *p = &had[one][blend];
-    if (!*p && !(*p = game_pipe(one ? VK_CODE_ps_one : VK_CODE_ps_draw, NULL, 0, blend))) lost = 1;
+    VkPipeline *p = &had[MS >= 8 ? 3 : MS >> 1][one][blend];
+    if (!*p && !(*p = game_pipe(one ? VK_CODE_ps_one : VK_CODE_ps_draw, NULL, 0, blend, MS))) lost = 1;
     return *p;
 }
 static VkPipeline quad_pipe(int vs, int ps, VkFormat col, VkFormat dep, int samples, int mask)   /* the programs that cover a whole picture */
 {
-    static struct { int vs, ps, samples, mask; VkFormat col, dep; VkPipeline p; } had[64];
+    static struct { int vs, ps, samples, mask; VkFormat col, dep; VkPipeline p; } had[256];
     static int n;
     for (int i = 0; i < n; i++) if (had[i].vs == vs && had[i].ps == ps && had[i].col == col && had[i].dep == dep && had[i].samples == samples && had[i].mask == mask) return had[i].p;
     VkPipelineColorBlendAttachmentState mix = {.colorWriteMask = (VkColorComponentFlags)mask};
     VkPipeline p = pipe_make(vs, ps, NULL, 0, col, dep, samples, &mix, 0);
-    if (!p || n == 64) { lost = 1; return p; }
+    if (!p || n == 256) { lost = 1; return p; }
     had[n].vs = vs; had[n].ps = ps; had[n].col = col; had[n].dep = dep; had[n].samples = samples; had[n].mask = mask; had[n].p = p; n++;
     return p;
 }
@@ -3799,7 +3827,7 @@ static DWORD WINAPI sp_worker(LPVOID u)
         Spec *e = &sp_tab[sp_q[sp_qr % SP_N]];
         int32_t c[69] = {0};
         memcpy(c, e->k + 1, (size_t)(e->nk - 1) * 4);
-        e->p = e->k[0] == SP_MOVE ? pipe_make(VK_CODE_vs_move, VK_CODE_ps_movs, c, 69, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 2) : game_pipe(VK_CODE_ps_spec, c, 69, e->k[0]);
+        e->p = e->k[0] == SP_MOVE ? pipe_make(VK_CODE_vs_move, VK_CODE_ps_movs, c, 69, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 2) : game_pipe(VK_CODE_ps_spec, c, 69, e->k[0] & 4095, e->k[0] >> 16);
         InterlockedExchange(&e->state, e->p ? 3 : 4);
         InterlockedIncrement(&sp_qr);
     }
@@ -3809,7 +3837,7 @@ static VkPipeline spec_get(const GpuDraw *d, int blend)
 {
     if (sp_off || d->ind[0] || d->m0[0] < 1 || d->m0[0] > 16) return VK_NULL_HANDLE;
     int32_t k[SP_K]; int nk = 0;
-    k[nk++] = blend == SP_MOVE ? blend : eds3 ? 0 : blend & 4095;
+    k[nk++] = blend == SP_MOVE ? blend : (eds3 ? 0 : blend & 4095) | MS << 16;
     k[nk++] = d->m0[0]; k[nk++] = d->m0[1]; k[nk++] = d->m0[2]; k[nk++] = d->m0[3]; k[nk++] = d->ind[2];
     for (int n = 0; n < d->m0[0]; n++) for (int j = 0; j < 4; j++) k[nk++] = d->st[n * 2][j];
     uint32_t h = 2166136261u;
@@ -4396,10 +4424,36 @@ static int code_load(char *note, size_t n)                /* native_vulkan.bin: 
 }
 static int fsr_start(char *why, size_t n);
 static void f_drop(void);
-static int parts(char *note, size_t n, const char *name)
+static int pics(char *note, size_t n, const char *name)   /* what hangs on the settings: the game's picture, its smoothing or upscaling (made again by vkr_remake) */
 {
     char why[200] = "";
     const int W = EW * S, H = EH * S, T = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (lost || !img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ec) ||
+        !img_make(W, H, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ez)) return 0;
+    if (gpu_upscale) { if (fsr_start(why, sizeof why)) { gpu_fsr = 1; gpu_aa = 0; } else { f_drop(); gpu_aa = 6; } }   /* (TAA: the nearest to it) */
+    if (gpu_aa == 6) taa = 1;
+    else if (gpu_aa >= 3) {                               /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
+        int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
+        const uint32_t can = LIM.framebufferColorSampleCounts & LIM.framebufferDepthSampleCounts & LIM.sampledImageDepthSampleCounts;
+        while (want > 1 && !(can & (uint32_t)want)) want >>= 1;
+        if (want > 1) {
+            if (img_make(W, H, 1, want, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ecm) && img_make(W, H, 1, want, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ezm)) MS = want;
+            else { img_free(&ecm); img_free(&ezm); }
+        }
+    } else if (gpu_aa == 1) post = img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &aa_t);
+    else if (gpu_aa == 2 && img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &aa_t) && img_make(W, H, 1, 1, VK_FORMAT_R8G8_UNORM, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &sm_e) &&
+             img_make(W, H, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &sm_b) && img_make(160, 560, 1, 1, VK_FORMAT_R8G8_UNORM, T, &sm_area) &&
+             img_make(64, 16, 1, 1, VK_FORMAT_R8_UNORM, T, &sm_search)) post = 2;
+    if (!general(0, 0x155D) || !general(1, 0x155D)) { f_drop(); return 0; }   /* (built now rather than in the first picture; Direct3D 11 starts without any of it) */
+    if (MS > 1) snprintf(note, n, "%s (Vulkan), MSAA %dx", name, MS);
+    else snprintf(note, n, "%s (Vulkan)%s", name, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : taa ? ", TAA" : gpu_aa ? ", anti-aliasing not available" : "");
+    if (gpu_fsr) fsr_name(note, n, S);
+    if (why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", why); }
+    return 1;
+}
+static int parts(char *note, size_t n, const char *name)
+{
+    const int T = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     snprintf(note, n, "Vulkan on %s: a part could not be set up", name);
     for (int i = 0; i < VK_CODES; i++) {
         VkShaderModuleCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = code[i].n, .pCode = code[i].p};
@@ -4434,31 +4488,11 @@ static int parts(char *note, size_t n, const char *name)
     s_lin = samp_make(1, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0, 0);
     s_lod = samp_make(1, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 20.f, 0);   /* FSR 3 reads smaller copies too */
     s_pt = samp_make(0, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0, 0);
-    if (lost || !img_make(1, 1, 1, 1, BGRA, T, &none) || !img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ec) ||
-        !img_make(W, H, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ez)) return 0;
-    if (gpu_upscale) { if (fsr_start(why, sizeof why)) { gpu_fsr = 1; gpu_aa = 0; } else { f_drop(); gpu_aa = 6; } }   /* (TAA: the nearest to it) */
-    if (gpu_aa == 6) taa = 1;
-    else if (gpu_aa >= 3) {                               /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
-        int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
-        const uint32_t can = LIM.framebufferColorSampleCounts & LIM.framebufferDepthSampleCounts & LIM.sampledImageDepthSampleCounts;
-        while (want > 1 && !(can & (uint32_t)want)) want >>= 1;
-        if (want > 1) {
-            if (img_make(W, H, 1, want, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ecm) && img_make(W, H, 1, want, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ezm)) MS = want;
-            else { img_free(&ecm); img_free(&ezm); }
-        }
-    } else if (gpu_aa == 1) post = img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &aa_t);
-    else if (gpu_aa == 2 && img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &aa_t) && img_make(W, H, 1, 1, VK_FORMAT_R8G8_UNORM, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &sm_e) &&
-             img_make(W, H, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &sm_b) && img_make(160, 560, 1, 1, VK_FORMAT_R8G8_UNORM, T, &sm_area) &&
-             img_make(64, 16, 1, 1, VK_FORMAT_R8_UNORM, T, &sm_search)) post = 2;
     sp_off = getenv("TFU2_NO_SPEC") != NULL;              /* (to compare: only the general programs) */
-    if (!general(0, 0x155D) || !general(1, 0x155D)) { f_drop(); return 0; }   /* (built now rather than in the first picture; Direct3D 11 starts without any of it) */
-    if (MS > 1) snprintf(note, n, "%s (Vulkan), MSAA %dx", name, MS);
-    else snprintf(note, n, "%s (Vulkan)%s", name, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : taa ? ", TAA" : gpu_aa ? ", anti-aliasing not available" : "");
-    if (gpu_fsr) fsr_name(note, n, S);
-    if (why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", why); }
-    return 1;
+    return !lost && img_make(1, 1, 1, 1, BGRA, T, &none) && pics(note, n, name);
 }
 static int only_check;                                    /* (see vkr_check) */
+static char nm[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
 int vkr_start(int scale, char *note, size_t n)
 {
     if (!only_check && !code_load(note, n)) return 0;
@@ -4539,7 +4573,6 @@ int vkr_start(int scale, char *note, size_t n)
 #undef F
     vkGetDeviceQueue(D, QF, 0, &Q);
     S = scale; sc = (float)scale;
-    static char nm[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
     snprintf(nm, sizeof nm, "%s", name);
     return parts(note, n, nm);
 }
@@ -4547,6 +4580,29 @@ int vkr_start(int scale, char *note, size_t n)
    up to a working device; the program ends right after. */
 int vkr_check(char *note, size_t n) { only_check = 1; return vkr_start(1, note, n); }
 
+/* ---- other settings while the game runs (see gpu_remake in recomp_gpu.c) ---- */
+static int slot_wait(Slot *s);
+static int all_done(void) { if (on || !slot_wait(&slots[0]) || !slot_wait(&slots[1])) return 0; bin_empty(turn); return 1; }   /* the card has nothing left to do */
+void vkr_resample(void)
+{
+    if (!all_done()) return;
+    for (int i = 0; i < 72; i++) if (samp[i]) { vkDestroySampler(D, samp[i], NULL); samp[i] = VK_NULL_HANDLE; }
+    turn++;                                               /* (the kept sets name them) */
+}
+int vkr_remake(int scale, char *note, size_t n)
+{
+    lost = 0;
+    if (!all_done()) return 0;
+    if (f_small) f_swap();
+    vkr_resample();
+    f_drop();
+    Img *all[] = {&ec, &ez, &ecm, &ezm, &vel, &velz, &velo, &seen, &hist[0], &hist[1], &ecn, &aa_t, &sm_e, &sm_b, &sm_area, &sm_search};
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (all[i]->i) img_free(all[i]);
+    MS = 1; ms_dirty = post = taa = moving = scene_done = hist_i = hist_ok = 0; fresh_start = 1;
+    S = scale; sc = (float)scale;
+    snprintf(note, n, "Vulkan on %s: a part could not be set up", nm);
+    return pics(note, n, nm) && !lost;
+}
 /* ---- one picture ---- */
 /* Where the time goes, for the report. The card's clock is read at a few places of every picture (mark); pictures with few
    draws - menus, loading - are left out of the sums. */
@@ -4913,6 +4969,8 @@ int gpu_suits(unsigned vendor, unsigned flags, unsigned long long own_mem, int c
 #ifndef GPU_HAVE
 #include <stdio.h>
 int gpu_start(int scale, char *note, size_t n) { snprintf(note, n, "built without the DirectX headers"); return 0; }
+int gpu_remake(int scale, char *note, size_t n) { return 0; }
+void gpu_resample(void) {}
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index) { return 0; }
 void gpu_ready(void) {}
 void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const int *box) {}
@@ -4941,7 +4999,7 @@ int gpu_fsr_shaders(const char *folder) { return 0; }
 #include <string.h>
 #include <math.h>
 /* recomp_vk.c: the same calls through Vulkan */
-int vkr_start(int scale, char *note, size_t n);
+int vkr_start(int scale, char *note, size_t n); int vkr_remake(int scale, char *note, size_t n); void vkr_resample(void);
 int vkr_begin(int nv, int ntri, void **verts, uint32_t **index);
 void vkr_ready(void);
 void vkr_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const int *box);
@@ -5337,12 +5395,12 @@ static void aa_setup(pD3DCompile comp)                    /* what the launcher's
     memset(&sd, 0, sizeof sd);
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.ComparisonFunc = D3D11_COMPARISON_NEVER; sd.MaxAnisotropy = 1;
     sd.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
-    if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lin))) return;
+    if (!sm_lin && FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lin))) return;
     sd.MaxLOD = 20.f;                                     /* FSR 3 reads smaller copies too */
-    if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lod))) return;
+    if (!sm_lod && FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lod))) return;
     sd.MaxLOD = 0.f;
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-    if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_pt))) return;
+    if (!sm_pt && FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_pt))) return;
     if (gpu_upscale) {
         if (fsr_start(comp, fsr_why, sizeof fsr_why)) { gpu_aa = 0; return; }
         f_drop(); gpu_aa = 6;                             /* (TAA: the nearest to it) */
@@ -5393,6 +5451,32 @@ static void aa_setup(pD3DCompile comp)                    /* what the launcher's
             rt_view(W, H, DXGI_FORMAT_B8G8R8A8_UNORM, &aa_t, &aa_r, &aa_v)) post = 2;
     }
 }
+static pD3DCompile comp_kept; static wchar_t *card_name;
+static int main_pics(void)                                /* the game's picture and its depth */
+{
+    if (!make_tex(EW * S, EH * S, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &ec) ||
+        !make_tex(EW * S, EH * S, 1, DXGI_FORMAT_R24G8_TYPELESS, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, &ez)) return 0;
+    D3D11_DEPTH_STENCIL_VIEW_DESC zd;
+    memset(&zd, 0, sizeof zd);
+    zd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; zd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    D3D11_SHADER_RESOURCE_VIEW_DESC zv;
+    memset(&zv, 0, sizeof zv);
+    zv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; zv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; zv.Texture2D.MipLevels = 1;
+    if (FAILED(ID3D11Device_CreateRenderTargetView(D, RES(ec), NULL, &ec_r)) || FAILED(ID3D11Device_CreateShaderResourceView(D, RES(ec), NULL, &ec_v)) ||
+        FAILED(ID3D11Device_CreateDepthStencilView(D, RES(ez), &zd, &ez_d)) || FAILED(ID3D11Device_CreateShaderResourceView(D, RES(ez), &zv, &ez_v))) return 0;
+    return 1;
+}
+static void pics_ready(char *note, size_t n)              /* ... black, with the smoothing or upscaling asked for; note: what came of it */
+{
+    float black[4] = {0, 0, 0, 0};
+    ID3D11DeviceContext_ClearRenderTargetView(X, ec_r, black);
+    ID3D11DeviceContext_ClearDepthStencilView(X, ez_d, D3D11_CLEAR_DEPTH, 0, 0);
+    aa_setup(comp_kept);
+    if (MS > 1) snprintf(note, n, "%ls, MSAA %dx", card_name ? card_name : L"?", MS);
+    else snprintf(note, n, "%ls%s", card_name ? card_name : L"?", taa ? ", TAA" : post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
+    if (gpu_fsr) fsr_name(note, n, S);
+    if (fsr_why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", fsr_why); }
+}
 static int d3d_start(int scale, char *note, size_t n);
 int gpu_start(int scale, char *note, size_t n)
 {
@@ -5426,7 +5510,7 @@ static int d3d_start(int scale, char *note, size_t n)
     if (!best && !gpu_soft) { snprintf(note, n, gpu_chip ? "no Intel graphics chip found" : "no NVIDIA or AMD graphics card found"); return 0; }
     D3D_FEATURE_LEVEL fl[2] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};   /* (11.1 only for FSR 3, which writes into nine pictures at once) */
     HRESULT h = E_FAIL;
-    for (int i = gpu_upscale ? 0 : 1; i < 2 && FAILED(h); i++)
+    for (int i = 0; i < 2 && FAILED(h); i++)              /* (always asked for: FSR 3 can be chosen while the game runs) */
         h = create((IDXGIAdapter *)best, gpu_soft ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_UNKNOWN, NULL, D3D11_CREATE_DEVICE_SINGLETHREADED, &fl[i], 2 - (UINT)i, D3D11_SDK_VERSION, &D, NULL, &X);
     if (FAILED(h)) { snprintf(note, n, "%ls did not start (%08lX)", bd.Description, (unsigned long)h); return 0; }
     S = scale; sc = (float)scale;
@@ -5459,16 +5543,7 @@ static int d3d_start(int scale, char *note, size_t n)
             free(src);
         }
     }
-    if (!make_tex(EW * S, EH * S, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &ec) ||
-        !make_tex(EW * S, EH * S, 1, DXGI_FORMAT_R24G8_TYPELESS, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, &ez)) return 0;
-    D3D11_DEPTH_STENCIL_VIEW_DESC zd;
-    memset(&zd, 0, sizeof zd);
-    zd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; zd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
-    D3D11_SHADER_RESOURCE_VIEW_DESC zv;
-    memset(&zv, 0, sizeof zv);
-    zv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; zv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; zv.Texture2D.MipLevels = 1;
-    if (FAILED(ID3D11Device_CreateRenderTargetView(D, RES(ec), NULL, &ec_r)) || FAILED(ID3D11Device_CreateShaderResourceView(D, RES(ec), NULL, &ec_v)) ||
-        FAILED(ID3D11Device_CreateDepthStencilView(D, RES(ez), &zd, &ez_d)) || FAILED(ID3D11Device_CreateShaderResourceView(D, RES(ez), &zv, &ez_v))) return 0;
+    if (!main_pics()) return 0;
     if (!make_buf(sizeof(GpuDraw), D3D11_BIND_CONSTANT_BUFFER, &cb_draw) || !make_buf(64, D3D11_BIND_CONSTANT_BUFFER, &cb_rest)) return 0;
     D3D11_RASTERIZER_DESC rd;
     memset(&rd, 0, sizeof rd);
@@ -5482,14 +5557,8 @@ static int d3d_start(int scale, char *note, size_t n)
     if (FAILED(ID3D11Device_CreateRasterizerState(D, &rd, &rast_cull[0]))) return 0;
     rd.CullMode = D3D11_CULL_FRONT;
     if (FAILED(ID3D11Device_CreateRasterizerState(D, &rd, &rast_cull[1]))) return 0;
-    float black[4] = {0, 0, 0, 0};
-    ID3D11DeviceContext_ClearRenderTargetView(X, ec_r, black);
-    ID3D11DeviceContext_ClearDepthStencilView(X, ez_d, D3D11_CLEAR_DEPTH, 0, 0);
-    aa_setup(comp);
-    if (MS > 1) snprintf(note, n, "%ls, MSAA %dx", bd.Description, MS);
-    else snprintf(note, n, "%ls%s", bd.Description, taa ? ", TAA" : post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
-    if (gpu_fsr) fsr_name(note, n, S);
-    if (fsr_why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", fsr_why); }
+    comp_kept = comp; card_name = wcsdup(bd.Description);
+    pics_ready(note, n);
     return 1;
 }
 static ID3D11BlendState *blend_of(int b)                  /* 1 on, 2 subtract, 4 colour, 8 alpha, 16 has see-through, 32 fixed alpha, 64.. source factor, 512.. target factor */
@@ -5880,7 +5949,9 @@ int fsr_load(const Fsr3Host *h, int scale, char *why, size_t n)
     if (k >= 48 && (k & 1)) k--;
     if (k < 4) k = 4;
     snprintf(why, n, "%s", "");
-    HMODULE m = LoadLibraryA(gpu_fsr_files[0]);
+    static HMODULE m;
+    if (m) FreeLibrary(m);                                /* (opened before: it starts anew, nothing in it is in use) */
+    m = LoadLibraryA(gpu_fsr_files[0]);
     if (!m) { snprintf(why, n, "native_fsr3.dll is not there; starting the game from the launcher makes it"); return 0; }
     int (*open)(const Fsr3Host *, const char *, int, int, int, int, char *, int) = (int (*)(const Fsr3Host *, const char *, int, int, int, int, char *, int))(void *)GetProcAddress(m, "fsr3_open");
     fsr.frame = (int (*)(const Fsr3Frame *))(void *)GetProcAddress(m, "fsr3_frame");
@@ -6018,6 +6089,35 @@ static void f_drop(void)                                  /* it did not start: a
     DROP(vel.v); DROP(vel.r); DROP(vel.t); DROP(velz_v); DROP(velz_d); DROP(velz);
     ID3D11DeviceContext_Flush(X);                         /* (only then is the memory free again) */
     gpu_fsr = 0; lost = 0;                                /* (make_buf may have said so; a card that is really gone says it again) */
+}
+static void f_swap(void);
+void gpu_resample(void)
+{
+    if (gpu_vk) { vkr_resample(); return; }
+    ID3D11DeviceContext_ClearState(X); quad_on = quad_was = 1;
+    for (int i = 0; i < 72; i++) DROP(samplers[i]);
+}
+int gpu_remake(int scale, char *note, size_t n)           /* everything whose size or kind hangs on the settings goes and is made again; textures, copies and programs stay */
+{
+    if (gpu_vk) return vkr_remake(scale, note, n);
+    if (f_small) f_swap();
+    motion_drop();
+    gpu_resample();                                       /* (nothing is in use after it) */
+    f_drop();
+    DROP(ps_taa); DROP(velo.v); DROP(velo.r); DROP(velo.t); DROP(ecn.v); DROP(ecn.r); DROP(ecn.t);
+    for (int i = 0; i < 2; i++) { DROP(hist[i].v); DROP(hist[i].r); DROP(hist[i].t); }
+    DROP(ecm_r); DROP(ecm); DROP(ezm_v); DROP(ezm_d); DROP(ezm); DROP(ps_zres);
+    DROP(aa_v); DROP(aa_r); DROP(aa_t); DROP(ps_fxaa);
+    DROP(vs_se); DROP(ps_se); DROP(vs_sb); DROP(ps_sb); DROP(vs_sn); DROP(ps_sn); DROP(sm_av); DROP(sm_sv);
+    DROP(sm_ev); DROP(sm_er); DROP(sm_e); DROP(sm_bv); DROP(sm_br); DROP(sm_b);
+    DROP(ec_v); DROP(ec_r); DROP(ec); DROP(ez_v); DROP(ez_d); DROP(ez);
+    ID3D11DeviceContext_Flush(X);
+    MS = 1; ms_dirty = post = taa = moving = scene_done = hist_i = hist_ok = lost = 0; fsr_why[0] = 0;
+    S = scale; sc = (float)scale;
+    snprintf(note, n, "%ls: a part could not be set up", card_name ? card_name : L"?");
+    if (!main_pics()) return 0;
+    pics_ready(note, n);
+    return !lost;
 }
 static int fsr_start(pD3DCompile comp, char *why, size_t n)
 {
@@ -6530,6 +6630,7 @@ static time_t g_started;
    a second one and starts it again when that ends with the number below. */
 #define FRESH_CODE 75
 #define FRESH_MAX 60
+#define SETTINGS_CODE 77                                 /* closed because new settings were chosen in its options: start again */
 #define LEARN_CODE 76                                    /* closed because it learned new code */
 static int g_exit_code = 1;
 static uint32_t g_exe_size;
@@ -6642,6 +6743,7 @@ static int fresh_watch(int *code)                         /* 1: the game ran in 
                 }
             }
         }
+        if (done == SETTINGS_CODE) { round = -1; continue; }
         if (done != FRESH_CODE) { fresh_note(exe, done, from); *code = (int)done; return 1; }
         printf("\n=== Stuck with nobody playing: fresh start %d ===\n\n", round + 1);
         fflush(stdout);
@@ -7934,6 +8036,8 @@ static void gx_bmp_save(const char *path, const GxTex *t)  /* 32-bit .bmp with s
         }
     fclose(f);
 }
+#define NPC_SIGN "TFU2PC costume picture #"         /* what the game's memory holds instead of such a picture (see npc_file) */
+static const uint32_t *npc_pic(int w);
 static const uint32_t *qte_icon(int idx);                 /* further down: button icons for the saber locks */
 static const uint32_t *pc_art(int id, const GxTex *t, int *rw, int *rh);   /* ... and the other Wii pictures */
 static uint64_t pc_hash(int id, int w, int h, int fmt);
@@ -7952,6 +8056,10 @@ static void gx_pack_find(GxTex *t, uint32_t size)
 {
     t->rep = NULL;
     t->blade = 0;
+    if (t->fmt == 14 && t->w == 128 && t->h == 256 && t->data && !memcmp(t->data, NPC_SIGN, 24)) {   /* somebody else as a costume: our picture of him */
+        if ((t->rep = npc_pic(t->data[24]))) { t->rw = 128; t->rh = 256; }
+        return;
+    }
     if (gx_pack_state == 0) gx_pack_init();
     if (gx_pack_state != 2 || !t->data || !size) return;
     uint64_t quick = gx_fnv(t->data, size < 64 ? size : 64, 0xCBF29CE484222325ull);
@@ -9486,6 +9594,53 @@ static void gpu_ended_well(void)                          /* the game stopped in
     gpu_switch_file(0, NULL, got, sizeof got);
     if (!strncmp(got, "drawing", 7)) gpu_switch_file(1, gpu_after == 2 ? "intel" : gpu_after ? "on" : "off", NULL, 0);
 }
+static int gpu_fine_for(int h)                            /* Render Resolution: steps of the Wii's 480 lines, at least that tall */
+{
+    if (!h) return gpu_chip ? 2 : 4;
+    int k = (h + 479) / 480;
+    if (k < 1) k = 1;
+    if (k > 8) k = 8;
+    if (gpu_chip && k > 2) k = 2;                         /* (the Intel chip: twice at most) */
+    return k;
+}
+/* The settings of the card's drawing, changed while the game runs (the game's options): asked for by the game's thread, done
+   by the one that draws, between two pictures. */
+static struct { int fine, aa, aniso, up, quality; } gpu_ran;   /* what was asked for last (gpu_aa and gpu_upscale say what came of it) */
+static uint32_t gpu_asked;                                /* the next: all five in one number; 0 none */
+static int gpu_fsr_no, gpu_starting;                      /* FSR 3 was asked for and isn't ready to run; the card is being started */
+static unsigned gpu_changes; static char gpu_change_why[400];
+static void gpu_ask(int fine, int aa, int aniso, int up, int quality)
+{
+    if (fine == gpu_ran.fine && aa == gpu_ran.aa && aniso == gpu_ran.aniso && up == gpu_ran.up && quality == gpu_ran.quality && !__atomic_load_n(&gpu_asked, __ATOMIC_ACQUIRE)) return;
+    __atomic_store_n(&gpu_asked, 1u << 31 | (uint32_t)(fine | aa << 4 | aniso << 8 | up << 16 | quality << 20), __ATOMIC_RELEASE);
+}
+static int gpu_as_ran(void)
+{
+    gpu_aa = gpu_ran.aa; gpu_aniso = gpu_ran.aniso; gpu_upscale = gpu_ran.up; gpu_quality = gpu_ran.quality;
+    if (!gpu_remake(gpu_ran.fine, gpu_note, sizeof gpu_note)) return 0;
+    gpu_fine = gpu_ran.fine;
+    return 1;
+}
+static int gpu_change(void)                               /* 0: the card is gone */
+{
+    const uint32_t k = __atomic_exchange_n(&gpu_asked, 0, __ATOMIC_ACQ_REL);
+    if (!k) return 1;
+    const __typeof__(gpu_ran) was = gpu_ran;
+    gpu_ran.fine = k & 15; gpu_ran.aa = k >> 4 & 15; gpu_ran.aniso = k >> 8 & 255; gpu_ran.up = k >> 16 & 15; gpu_ran.quality = k >> 20 & 15;
+    if (!memcmp(&was, &gpu_ran, sizeof was)) return 1;
+    gpu_changes++;
+    if (was.fine == gpu_ran.fine && was.aa == gpu_ran.aa && was.up == gpu_ran.up && (was.quality == gpu_ran.quality || !gpu_ran.up)) { gpu_aniso = gpu_ran.aniso; gpu_quality = gpu_ran.quality; gpu_resample(); return 1; }
+    int ok = gpu_as_ran(), no = ok && gpu_ran.up && !gpu_fsr;
+    if (no) {                                             /* FSR 3's files aren't there (the launcher makes them), or this card can't: the smoothing chosen beside it, until then */
+        snprintf(gpu_change_why, sizeof gpu_change_why, "%s", gpu_note);
+        gpu_ran.up = 0; ok = gpu_as_ran(); gpu_ran.up = 1;
+    }
+    __atomic_store_n(&gpu_fsr_no, no, __ATOMIC_RELEASE);
+    if (ok) return 1;
+    snprintf(gpu_change_why, sizeof gpu_change_why, "%s", gpu_note);
+    gpu_ran = was;                                        /* (no room on the card for that: as it was) */
+    return gpu_as_ran();
+}
 static unsigned long __stdcall gpu_init_thread(void *arg)
 {
     char got[64], say[64];
@@ -9506,14 +9661,7 @@ static unsigned long __stdcall gpu_init_thread(void *arg)
     (void)say;
     gpu_after = intel ? 2 : !strncmp(got, "on", 2);
     gpu_chip = gpu_after != 1;                            /* F8 on its own only ever starts the Intel chip */
-    gpu_fine = gpu_chip ? 2 : 4;
-    if (res_h) {                                          /* Render Resolution: steps of the Wii's 480 lines, at least that tall */
-        int k = (res_h + 479) / 480;
-        if (k < 1) k = 1;
-        if (k > 8) k = 8;
-        if (gpu_chip && k > 2) k = 2;                     /* (the Intel chip: twice at most) */
-        gpu_fine = k;
-    }
+    gpu_fine = gpu_fine_for(res_h);
     {                                                     /* the launcher's Anti-Aliasing and Anisotropic filtering */
         char path[1100], w[400] = {0};
         cfg_path(path, sizeof path, "native_graphics.txt");
@@ -9537,16 +9685,18 @@ static unsigned long __stdcall gpu_init_thread(void *arg)
         gpu_aniso = b ? atoi(b + 6) : 16;
         if (gpu_aniso != 4 && gpu_aniso != 8) gpu_aniso = 16;
     }
+    gpu_ran.fine = gpu_fine; gpu_ran.aa = gpu_aa; gpu_ran.aniso = gpu_aniso; gpu_ran.up = gpu_upscale; gpu_ran.quality = gpu_quality;
     gpu_switch_file(1, "drawing", NULL, 0);               /* stays in the file if this run ends badly */
     int ok = gpu_start(gpu_fine, gpu_note, sizeof gpu_note);
     if (!ok) gpu_ended_well();
     __atomic_store_n(&gpu_have, ok, __ATOMIC_RELEASE);
+    __atomic_store_n(&gpu_starting, 0, __ATOMIC_RELEASE);
     return 0;
 }
 __declspec(dllimport) void *__stdcall CreateThread(void *sa, size_t stack, unsigned long (__stdcall *fn)(void *), void *arg, unsigned long flags, unsigned long *id);
 static void gpu_key(void)                                 /* F8 */
 {
-    if (gpu_left_out) { gpu_left_out = 0; gpu_want = 1; CreateThread(NULL, 0, gpu_init_thread, (void *)1, 0, NULL); }
+    if (gpu_left_out) { gpu_left_out = 0; gpu_want = 1; gpu_starting = 1; CreateThread(NULL, 0, gpu_init_thread, (void *)1, 0, NULL); }
     else gpu_want = !gpu_want;
 }
 static uint32_t gpu_tex_size(const GxTex *t) { return (uint32_t)t->bpr * (uint32_t)((t->h + t->bh - 1) / t->bh) * (uint32_t)t->bb; }
@@ -9904,7 +10054,7 @@ static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone
 static void gpu_frame(const GxFrame *f)                   /* one whole picture, into gx_shown and the window's buffer */
 {
     uint64_t t0 = host_us();
-    int bw = 0, bh = 0, ok = gpu_jobs(f);
+    int bw = 0, bh = 0, ok = gpu_change() && gpu_jobs(f);
     uint64_t t1 = host_us();
     uint32_t *big = gx_show && gx_hwnd ? pic_big(&bw, &bh) : NULL;
     if (gpu_vk) { vkr_place = pic_place(); vkr_lent = NULL; }
@@ -14759,6 +14909,176 @@ static void stats_draw(uint32_t *px, int w, int h)        /* into the finished p
         }
     }
 }
+/* ---- Challenges: what is on the picture ----
+   The disc still has the five challenges' names and texts, in every language, but neither their screens' code nor their rules.
+   So their list, the count while one runs and how it went are drawn here, like the F3 figures; the game's texts are looked up
+   by name when they are needed (rt_chal and the rest, further down, run them). */
+#define CHAL_N 5
+static struct {
+    volatile int show;                                    /* what is drawn: 0 nothing, 1 the list, 2 how it went, 3 the count */
+    volatile int open;                                    /* the list or the result is up: the Wii's buttons say nothing (input_read) */
+    volatile int sel, on, won, count, goal, secs, life;   /* the line chosen; the challenge (-1 none); its count; seconds shown; life 0..100, -1 none */
+    char title[64], name[CHAL_N][96], body[CHAL_N][400], good[96], bad[200], other[96], again[96];
+    int pw, ph;                                           /* the panel's size in the picture (for the mouse) */
+    float row_y0, row_h, x0, x1;                          /* its lines, 0..1 of the picture */
+} chal_n = {.on = -1, .life = -1};
+static const int chal_goal[CHAL_N] = {20, 25, 18, 40, 0}, chal_secs[CHAL_N] = {120, 120, 150, 0, 0};
+static struct {
+    void *(__stdcall *cdc)(void *), *(__stdcall *dib)(void *, const void *, unsigned, void **, void *, unsigned), *(__stdcall *sel)(void *, void *);
+    void *(__stdcall *font)(int, int, int, int, int, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, const char *);
+    int (__stdcall *del)(void *), (__stdcall *mode)(void *, int), (__stdcall *text)(void *, int, int, const uint16_t *, int), (__stdcall *size)(void *, const uint16_t *, int, int *), (__stdcall *flush)(void);
+    unsigned (__stdcall *colour)(void *, unsigned);
+    int (__stdcall *wide)(unsigned, unsigned, const char *, int, uint16_t *, int);
+    void *dc, *bmp, *bmp0;
+    uint32_t *px;
+    int w, h, state;
+} chal_g;
+/* text (UTF-8) in lines no wider than room; centred in it with mid; returns how high it came out. NULL paint: only measured */
+static int chal_text(int fs, int weight, unsigned rgb, int x, int y, int room, const char *s, int mid, int paint)
+{
+    uint16_t t[600];
+    int n = chal_g.wide(65001, 0, s, -1, t, 599) - 1, at = 0, high = 0, sz[2];
+    if (n <= 0) return 0;
+    void *f = chal_g.font(-fs, 0, 0, 0, weight, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI"), *f0 = chal_g.sel(chal_g.dc, f);
+    chal_g.colour(chal_g.dc, (rgb & 0xFF) << 16 | (rgb & 0xFF00) | rgb >> 16);
+    while (at < n) {
+        int end = at, fit = at;
+        for (;;) {                                        /* word by word, until the line is full or ends */
+            while (end < n && t[end] != ' ' && t[end] != '\n') end++;
+            chal_g.size(chal_g.dc, t + at, end - at, sz);
+            if (sz[0] > room && fit > at) break;
+            fit = end;
+            if (end >= n || t[end] == '\n') break;
+            end++;
+        }
+        if (paint && fit > at) {
+            chal_g.size(chal_g.dc, t + at, fit - at, sz);
+            chal_g.text(chal_g.dc, mid ? x + (room - sz[0]) / 2 : x, y + high, t + at, fit - at);
+        }
+        high += fs * 13 / 10;
+        at = fit + 1;
+    }
+    chal_g.sel(chal_g.dc, f0);
+    chal_g.del(f);
+    return high;
+}
+static void chal_box(int x, int y, int w, int h, uint32_t c)
+{
+    for (int j = y < 0 ? 0 : y; j < y + h && j < chal_g.h; j++) for (int i = x < 0 ? 0 : x; i < x + w && i < chal_g.w; i++) chal_g.px[(size_t)j * (size_t)chal_g.w + i] = c;
+}
+static int chal_page(int w, int h)
+{
+    if (chal_g.px && chal_g.w == w && chal_g.h == h) return 1;
+    if (chal_g.bmp) { chal_g.sel(chal_g.dc, chal_g.bmp0); chal_g.del(chal_g.bmp); chal_g.bmp = NULL; chal_g.px = NULL; }
+    RtBmi bi = {40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0};
+    void *b = NULL;
+    chal_g.bmp = chal_g.dib(chal_g.dc, &bi, 0, &b, NULL, 0);
+    if (!chal_g.bmp || !b) { if (chal_g.bmp) chal_g.del(chal_g.bmp); chal_g.bmp = NULL; return 0; }
+    void *o = chal_g.sel(chal_g.dc, chal_g.bmp);
+    if (!chal_g.bmp0) chal_g.bmp0 = o;
+    chal_g.px = b; chal_g.w = w; chal_g.h = h;
+    chal_g.mode(chal_g.dc, 1);
+    return 1;
+}
+#define CHAL_BACK 0x0A121Cu
+#define CHAL_EDGE 0x5FA8C8u
+#define CHAL_LINE 0x1D4358u
+#define CHAL_TEXT 0xD8E6EAu
+#define CHAL_DIM  0x8CA4AEu
+static void chal_frame(int w, int h)
+{
+    const int e = h / 200 + 1;
+    chal_box(0, 0, w, h, CHAL_BACK);
+    chal_box(0, 0, w, e, CHAL_EDGE); chal_box(0, h - e, w, e, CHAL_EDGE); chal_box(0, 0, e, h, CHAL_EDGE); chal_box(w - e, 0, e, h, CHAL_EDGE);
+}
+static void chal_rows(int x, int y, int w, int rh, int fs, int n, const char *const *s, int sel, int W, int H, int x0, int y0)
+{
+    for (int i = 0; i < n; i++) {
+        if (i == sel) { chal_box(x, y + i * rh, w, rh - rh / 10, CHAL_LINE); chal_box(x, y + i * rh, rh / 12 + 1, rh - rh / 10, CHAL_EDGE); }
+        int f = fs;
+        while (f > 8 && chal_text(f, 600, 0, 0, 0, w - rh / 2, s[i], 0, 0) > f * 13 / 10) f--;   /* (a long name, smaller: one line each) */
+        chal_text(f, 600, i == sel ? 0xFFFFFF : CHAL_TEXT, x + rh / 4, y + i * rh + (rh - rh / 10 - f * 13 / 10) / 2, w - rh / 2, s[i], 0, 1);
+    }
+    chal_n.row_y0 = (float)(y0 + y) / (float)H; chal_n.row_h = (float)rh / (float)H;
+    chal_n.x0 = (float)(x0 + x) / (float)W; chal_n.x1 = (float)(x0 + x + w) / (float)W;
+}
+static void chal_draw(uint32_t *px, int w, int h)         /* into the finished picture, on the window's thread */
+{
+    static char was[96];
+    const int show = chal_n.show, on = chal_n.on, sel = chal_n.sel, count = chal_n.count, goal = chal_n.goal, secs = chal_n.secs, life = chal_n.life, won = chal_n.won;
+    if (!show || w < 160 || h < 120) return;
+    if (!chal_g.state) {
+        void *g = LoadLibraryA("gdi32.dll"), *k = LoadLibraryA("kernel32.dll");
+        chal_g.state = -1;
+#define C_GET(v, m, name) (*(void **)&chal_g.v = GetProcAddress(m, name)) != NULL
+        if (g && k && C_GET(cdc, g, "CreateCompatibleDC") && C_GET(dib, g, "CreateDIBSection") && C_GET(sel, g, "SelectObject") && C_GET(font, g, "CreateFontA") &&
+            C_GET(del, g, "DeleteObject") && C_GET(mode, g, "SetBkMode") && C_GET(text, g, "TextOutW") && C_GET(size, g, "GetTextExtentPoint32W") &&
+            C_GET(flush, g, "GdiFlush") && C_GET(colour, g, "SetTextColor") && C_GET(wide, k, "MultiByteToWideChar") && (chal_g.dc = chal_g.cdc(NULL)) != NULL) chal_g.state = 1;
+#undef C_GET
+    }
+    if (chal_g.state < 0) return;
+    int bw = show == 1 ? h * 13 / 10 : show == 2 ? h * 19 / 20 : h * 7 / 10, bh = show == 1 ? h * 7 / 10 : show == 2 ? h / 2 : h / 10;
+    if (bw > w * 96 / 100) bw = w * 96 / 100;
+    const int x0 = (w - bw) / 2, y0 = show == 3 ? h / 30 : (h - bh) / 2;
+    char key[96];
+    snprintf(key, sizeof key, "%d %d %d %d %d %d %d %d %d %d", show, show == 1 ? -1 : on, sel, count, goal, secs, life, won, w, h);
+    if (strcmp(key, was) || !chal_g.px) {
+        if (!chal_page(bw, bh)) return;
+        snprintf(was, sizeof was, "%s", key);
+        chal_frame(bw, bh);
+        char line[128];
+        if (show == 1) {                                  /* the list: names on the left, what the chosen one asks for on the right */
+            const char *s[CHAL_N];
+            const int pad = bh / 16, fs = bh / 21, half = bw * 50 / 100, top = bh * 24 / 100, i = sel < 0 || sel >= CHAL_N ? 0 : sel;
+            for (int k = 0; k < CHAL_N; k++) s[k] = chal_n.name[k];
+            chal_text(bh / 11, 600, 0xFFFFFF, pad, bh / 18, bw - 2 * pad, chal_n.title, 1, 1);
+            chal_box(pad, bh * 19 / 100, bw - 2 * pad, 1 + bh / 400, CHAL_EDGE);
+            chal_rows(pad, top, half - pad, bh * 12 / 100, fs, CHAL_N, s, sel, w, h, x0, y0);
+            int y = top + chal_text(fs * 11 / 10, 600, CHAL_EDGE, half + pad, top, bw - half - 2 * pad, chal_n.name[i], 0, 1) + fs / 2;
+            y += chal_text(fs, 400, CHAL_TEXT, half + pad, y, bw - half - 2 * pad, chal_n.body[i], 0, 1) + fs / 2;
+            line[0] = 0;
+            if (chal_goal[i]) snprintf(line, sizeof line, "Goal: %d", chal_goal[i]);
+            if (chal_secs[i]) snprintf(line + strlen(line), sizeof line - strlen(line), "\nTime: %d:%02d", chal_secs[i] / 60, chal_secs[i] % 60);
+            if (line[0]) chal_text(fs, 600, 0xFFFFFF, half + pad, y, bw - half - 2 * pad, line, 0, 1);
+            chal_text(fs * 8 / 10, 400, CHAL_DIM, pad, bh - fs * 16 / 10, bw - 2 * pad, "A / Enter: start        B / Esc: back", 1, 1);
+        } else if (show == 2) {                           /* how it went */
+            const char *s[2] = {chal_n.again, chal_n.other};
+            const int pad = bh / 12, fs = bh / 13, rh = bh * 17 / 100;
+            int y = bh / 10;
+            y += chal_text(bh / 8, 700, won ? 0x9FE0A8 : 0xF0A090, pad, y, bw - 2 * pad, won ? chal_n.good : chal_n.bad, 1, 1) + bh / 40;
+            if (on >= 0 && on < CHAL_N) y += chal_text(fs, 600, CHAL_TEXT, pad, y, bw - 2 * pad, chal_n.name[on], 1, 1);
+            if (goal) { snprintf(line, sizeof line, "%d / %d", count, goal); chal_text(fs, 600, 0xFFFFFF, pad, y, bw - 2 * pad, line, 1, 1); }
+            chal_rows(bw / 6, bh - rh * 2 - bh / 14, bw * 2 / 3, rh, fs, 2, s, sel, w, h, x0, y0);
+        } else {                                          /* while it runs */
+            const int fs = bh * 34 / 100, pad = bh / 5, third = bw / 4;
+            if (goal) snprintf(line, sizeof line, "%d / %d", count, goal); else line[0] = 0;
+            int f = fs * 8 / 10;
+            const char *nm = on >= 0 && on < CHAL_N ? chal_n.name[on] : "";
+            while (f > 8 && chal_text(f, 600, 0, 0, 0, bw - 2 * third - pad, nm, 1, 0) > f * 13 / 10) f--;
+            chal_text(f, 600, CHAL_EDGE, third + pad / 2, (bh - f * 13 / 10) / 2, bw - 2 * third - pad, nm, 1, 1);
+            if (line[0]) chal_text(fs, 700, 0xFFFFFF, pad, (bh - fs * 13 / 10) / 2, third, line, 0, 1);
+            if (life >= 0) {
+                const int lw = third - pad, lh = bh / 4;
+                chal_box(bw - pad - lw, (bh - lh) / 2, lw, lh, CHAL_LINE);
+                chal_box(bw - pad - lw, (bh - lh) / 2, lw * life / 100, lh, life < 25 ? 0xE05040 : 0x60C070);
+            } else {
+                snprintf(line, sizeof line, "%d:%02d", secs / 60, secs % 60);
+                chal_text(fs, 700, secs <= 10 && on >= 0 && on < CHAL_N && chal_secs[on] ? 0xF08070 : 0xFFFFFF, bw - third, (bh - fs * 13 / 10) / 2, third - pad, line, 1, 1);
+            }
+        }
+        chal_g.flush();
+    }
+    const uint32_t a = show == 3 ? 190 : 238;
+    for (int y = 0; y < bh && y0 + y < h; y++) {
+        uint32_t *o = px + (size_t)(y0 + y) * (size_t)w + x0;
+        const uint32_t *q = chal_g.px + (size_t)y * (size_t)bw;
+        for (int x = 0; x < bw && x0 + x < w; x++) {
+            const uint32_t p = o[x], c = q[x], b = (c & 0xFFFFFFu) == CHAL_BACK ? a : 256;
+            const uint32_t rb = ((p & 0xFF00FFu) * (256 - b) + (c & 0xFF00FFu) * b) >> 8 & 0xFF00FFu, g = ((p & 0xFF00u) * (256 - b) + (c & 0xFF00u) * b) >> 8 & 0xFF00u;
+            o[x] = 0xFF000000u | rb | g;
+        }
+    }
+}
 static int shape_look(void)                               /* once a picture: 1 = show it as 16:9 */
 {
     static unsigned was[3];
@@ -14847,9 +15167,10 @@ static void pic_show(const uint32_t *px, int w, int h, int ready)   /* Windows a
         pic_enlarge(even, w, h, big, dw, dh);
         px = big; w = dw; h = dh;
     }
-    if (!ready && px != big && (hint_alpha(host_us()) || stats_shown || lock_marked())) { memcpy(even, px, (size_t)w * (size_t)h * 4); px = even; }
+    if (!ready && px != big && (hint_alpha(host_us()) || stats_shown || chal_n.show || lock_marked())) { memcpy(even, px, (size_t)w * (size_t)h * 4); px = even; }
     lock_draw((uint32_t *)px, w, h);
     hint_draw((uint32_t *)px, w, h);                      /* (never into the game's own picture) */
+    chal_draw((uint32_t *)px, w, h);                      /* the challenges: their list, the count and time, how it went */
     stats_draw((uint32_t *)px, w, h);                     /* F3 */
     RtBmi bi = {40, w, -h, 1, 32, 0, 0, 0, 0, 0, 0};
     w_SetStretchBltMode(dc, 3);
@@ -16474,6 +16795,7 @@ static volatile int cam_yaw_mouse;                        /* 1: the mouse drives
 static float cam_pitch_shown, cam_yaw_shown;               /* what was drawn: eased towards what is asked, every picture */
 static int cam_shown_ok;
 static float cam_feet_y_shown;                            /* the followed point's height, eased (rt_cam_pos) */
+static unsigned long long cam_kept_n;                     /* (report) pictures our camera stayed on in the fight and jump cameras */
 static float cam_dist_shown;                              /* the distance drawn: eased (the game's camera cuts in briefly as it turns) */
 static uint64_t cam_shown_t;
 static int cam_invert = -1;                               /* native_camera.txt "invert=on": mouse / stick up looks down */
@@ -16628,6 +16950,81 @@ void rt_move_yaw(CPUContext *ctx)
     const float off = fabsf(cam_wrap(y - (float)ctx->f[2]));
     mvy_n++; if (off > mvy_max) mvy_max = off;
     ctx->f[2] = ctx->ps1[2] = (double)y;
+}
+/* The dash (8007F5A0, r3 the move: +4 whose), another move that goes by the stick (8008BDA0, the same) and what his attacks and
+   pushes go for (802DD0F0, r3 the aim: +4 whose) read the camera's yaw from his view themselves. With our camera shown it is put
+   there for the call, and the game's back after it. The dash has a slip of its own: it turns him towards the stick only when
+   that is to one side of the way he faces - to the other he went straight on. The way it worked out is still where it left it
+   (its frame, 272 long: +112 and +120, the stick in his own directions), so he is turned by that then. */
+static void cam_w(uint32_t a, float f);
+static uint32_t dash_view, dash_yaw_was, dash_act, dash_sp, dash_rot;
+static unsigned long long dash_n, dash_turn_n, dash_side_n;
+static uint32_t lock_tgt; static int lock_listed(uint32_t who);
+static void stick_ours(uint32_t act)
+{
+    dash_view = 0;
+    if (!cam_yaw_mouse || !cam_own_t || tb_now() - cam_own_t > 60750000u / 4 || !cam_on_now() || !isfinite(cam_own_yaw)) return;
+    if (!qte_addr_ok(act) || MEM_READ32(0x80605088u + 4u) != act) return;
+    const uint32_t v = MEM_READ32(act + 3804u);
+    if (!qte_addr_ok(v)) return;
+    dash_yaw_was = MEM_READ32(v + 20u); dash_view = v;
+    cam_w(v + 20u, cam_own_yaw);
+}
+static void stick_back(void) { if (dash_view) MEM_WRITE32(dash_view + 20u, dash_yaw_was); dash_view = 0; }
+void rt_stick_in(CPUContext *ctx) { stick_ours(qte_addr_ok(ctx->r[3]) ? MEM_READ32(ctx->r[3] + 4u) : 0); }
+void rt_stick_out(CPUContext *ctx) { (void)ctx; stick_back(); }
+void rt_dash_in(CPUContext *ctx)
+{
+    const uint32_t act = qte_addr_ok(ctx->r[3]) ? MEM_READ32(ctx->r[3] + 4u) : 0;
+    stick_ours(act);
+    dash_act = 0;
+    if (!qte_addr_ok(act) || MEM_READ32(0x80605088u + 4u) != act || !cam_on_now() || tb_now() - cam_last_t > 60750000u / 4) return;   /* (the original camera: as it was) */
+    dash_act = act; dash_sp = ctx->r[1] - 272u; dash_rot = MEM_READ32(act + 76u);
+    cam_w(dash_sp + 112u, NAN); cam_w(dash_sp + 120u, NAN);
+    dash_n++;
+    /* With an enemy in front of him the game sends the dash at that enemy (+40 set, his place at +44), whatever the stick says:
+       aiming at somebody you couldn't dash aside or back. The stick decides now; at the enemy only when it is let go or pushed
+       about his way. Locked on, "the enemy" is the one locked. */
+    if (!MEM_READ8(ctx->r[3] + 40u) || MEM_READ32(ctx->r[3] + 56u) != 0) return;
+    const uint32_t self = ctx->r[3], view = MEM_READ32(act + 3804u), k = MEM_READ32(act + 4352u), g = MEM_READ32(0x8070AEE0u - 18404u);
+    if (!qte_addr_ok(view) || !qte_addr_ok(g) || k > 3) return;
+    if (lock_live && lock_listed(lock_tgt)) for (uint32_t i = 0; i < 3; i++) MEM_WRITE32(self + 44u + 4u * i, MEM_READ32(lock_tgt + 60u + 4u * i));
+    static CPUContext save;
+    save = *ctx;
+    ctx->r[1] = (save.r[1] - 1024u) & ~15u;
+    MEM_WRITE32(ctx->r[1], save.r[1]);
+    const uint32_t pad = g + 0x10000u + k * 1356u - 27096u;
+    float st[2];
+    for (uint32_t i = 0; i < 2; i++) { ctx->r[3] = pad; ctx->r[4] = 10u + i; ctx->lr = 0x8007F980u; call_indirect(ctx, 0x80104C10u); st[i] = (float)ctx->f[1]; }
+    *ctx = save;
+    if (!isfinite(st[0]) || !isfinite(st[1]) || st[0] * st[0] + st[1] * st[1] < 0.09f) return;
+    const float to = atan2f(cam_f(self + 44u) - cam_f(act + 60u), cam_f(self + 52u) - cam_f(act + 68u));
+    if (fabsf(cam_wrap(cam_f(view + 20u) + atan2f(st[0], -st[1]) - to)) < 0.45f) return;
+    MEM_WRITE8(self + 40u, 0);
+    dash_side_n++;
+}
+void rt_dash_out(CPUContext *ctx)
+{
+    stick_back();
+    const uint32_t act = dash_act;
+    dash_act = 0;
+    if (!act || MEM_READ32(act + 76u) != dash_rot) return;   /* (turned already) */
+    const float x = cam_f(dash_sp + 112u), z = cam_f(dash_sp + 120u);
+    if (!isfinite(x) || !isfinite(z) || x * x + z * z < 0.01f) return;   /* (it never got there, or the stick is let go) */
+    const float turn = atan2f(x, z);
+    if (!(turn < 0.f)) return;
+    static CPUContext save;
+    save = *ctx;
+    ctx->r[1] = (save.r[1] - 256u) & ~15u;
+    MEM_WRITE32(ctx->r[1], save.r[1]);
+    const uint32_t pos = ctx->r[1] + 64u, rot = ctx->r[1] + 80u, fn = MEM_READ32(MEM_READ32(act) + 460u);
+    for (uint32_t i = 0; i < 3; i++) { MEM_WRITE32(pos + 4u * i, MEM_READ32(act + 60u + 4u * i)); MEM_WRITE32(rot + 4u * i, MEM_READ32(act + 72u + 4u * i)); }
+    cam_w(rot + 4u, cam_f(act + 76u) + turn);
+    ctx->r[3] = act; ctx->r[4] = pos; ctx->r[5] = rot; ctx->lr = 0x8007FBACu;   /* (as the game does it for the other side) */
+    call_indirect(ctx, 0x80133610u);
+    if (fn >= 0x80003000u && fn < 0x81800000u) { ctx->r[3] = act; ctx->lr = 0x8007FBC0u; call_indirect(ctx, fn); }
+    *ctx = save;
+    dash_turn_n++;
 }
 static float cam_g_vel;                                   /* how fast the game's camera turns, rad/s (cam_mouse_hold) */
 static int16_t cam_mouse_hold(void)                       /* the right stick for the game's own turn: towards the mouse's yaw */
@@ -16855,9 +17252,13 @@ void rt_cam_pos(CPUContext *ctx)
            away. A shot near him that doesn't (some cutscenes run while his own update still does, so the rest didn't catch
            them, and the debounce kept ours on for the first seconds of others) is the game's, at once; ours comes back once
            the game's camera has been following him again for a third of a second, where the game had it. */
-        static uint64_t follow_since;
+        static uint64_t follow_since, lost_since, seen_t;
+        static float was_x, was_y, was_z;
         static int scripted;
         const uint64_t now = tb_now();
+        const float mx = px - was_x, my = py - was_y, mz = pz - was_z;
+        const int cut = !seen_t || now - seen_t > 60750000u / 4 || mx * mx + my * my + mz * mz > 8.f * 8.f;   /* (it was somewhere else a picture ago) */
+        seen_t = now; was_x = px; was_y = py; was_z = pz;
         const float sy_ = sinf(yaw), cy_ = cosf(yaw), vx = fx - px, vz = fz - pz;
         const float along = vx * sy_ + vz * cy_, side = fabsf(vx * cy_ - vz * sy_);
         const float line_y = cp > 0.05f ? py - sinf(pitch) / cp * along : py;
@@ -16868,8 +17269,19 @@ void rt_cam_pos(CPUContext *ctx)
            him that ours cut in for a moment: the camera skipped. */
         const uint32_t sw = MEM_READ32(0x807059F8u), mode = qte_addr_ok(sw) ? MEM_READ32(sw + 0xAE4u) : 0;
         const int cin = (cin_seen && now - cin_seen < 60750000u / 4) || mode == 7 || mode == 3 || mode == 10;
-        if (!follows || cin) { follow_since = 0; scripted = 1; }
-        else if (!follow_since) follow_since = now;
+        /* Its other modes are his too, but don't look at him that way: 5, the fight camera (it comes on with the first hit), 1 and
+           2 in the air, 6 aiming, 0 in between. Taken for a shot they showed the game's own camera for a moment - the view jumped
+           at the first attack, and up and down in jumps. In those it is a shot only when the camera is suddenly elsewhere; in 4
+           also when it has not been following him for two seconds. */
+        const int his = qte_addr_ok(sw) && (mode <= 2 || (mode >= 4 && mode <= 6));
+        if (cin) { follow_since = lost_since = 0; scripted = 1; }
+        else if (follows) { lost_since = 0; if (!follow_since) follow_since = now; }
+        else {
+            follow_since = 0;
+            if (mode != 4 || !lost_since) lost_since = now;
+            if (!his || cut || now - lost_since > 60750000u * 2) scripted = 1;
+            else if (!scripted) cam_kept_n++;
+        }
         if (scripted && follow_since && now - follow_since > 60750000u / 3) {
             scripted = 0;
             cam_yaw_mouse = 0; cam_pitch_add = NAN;           /* (from where the game's camera is now) */
@@ -16899,10 +17311,14 @@ void rt_cam_pos(CPUContext *ctx)
         const uint64_t now = tb_now();
         float dt = st_ && now - st_ < 60750000u / 4 ? cam_step() : 1.f;
         st_ = now;
-        if (dt > 0.25f || dt < 0.f || fabsf(sx_ - fx) > 6.f || fabsf(sz_ - fz) > 6.f || fabsf(sy_ - fy) > 6.f) { sx_ = fx; sz_ = fz; sy_ = fy; }
-        else {
+        if (dt > 0.25f || dt < 0.f || fabsf(sx_ - fx) > 20.f || fabsf(sz_ - fz) > 20.f || fabsf(sy_ - fy) > 20.f) { sx_ = fx; sz_ = fz; sy_ = fy; }
+        else {                                            /* (in a fast jump, fall or dash it is never more than 6 behind: it used to jump
+                                                             to him at 6 and fall behind again, over and over - bouncing) */
             float k = dt * 14.f; if (k > 1.f) k = 1.f;
             sx_ += (fx - sx_) * k; sz_ += (fz - sz_) * k; sy_ += (fy - sy_) * k;
+            const float bx_ = fx - sx_, bz_ = fz - sz_, bl = sqrtf(bx_ * bx_ + bz_ * bz_);
+            if (bl > 6.f) { sx_ = fx - bx_ * 6.f / bl; sz_ = fz - bz_ * 6.f / bl; }
+            if (sy_ > fy + 6.f) sy_ = fy + 6.f; else if (sy_ < fy - 6.f) sy_ = fy - 6.f;
         }
         qx = sx_; qz = sz_;
         cam_feet_y_shown = sy_;
@@ -16974,14 +17390,22 @@ void rt_cam_pos(CPUContext *ctx)
         /* a hit seen in only one picture is left out: the test now and then says "something here" for a single picture with
            nothing there (native_camlog: 18 -> 4.9 -> 18 at 18.35 s, the view still) - the bouncing. A wall stays in the way:
            the furthest of the last three answers is taken, so a real one pulls the camera in three pictures later. */
-        static float last_d[6] = {18.f, 18.f, 18.f, 18.f, 18.f, 18.f};
-        static unsigned last_i;
-        last_d[last_i++ % 6] = d;
-        if (d < 5.f && last_d[(last_i + 4) % 6] < 5.f && fabsf(last_d[(last_i + 4) % 6] - d) < 1.5f)
-            for (int i = 0; i < 6; i++) last_d[i] = d;   /* close by (a ceiling or floor, looking steeply): seen in two pictures
-                                                             running is enough - waiting for six took the camera through it */
-        d = last_d[0];
-        for (int i = 1; i < 6; i++) if (last_d[i] > d) d = last_d[i];   /* (the furthest of the last six: a tenth of a second) */
+        static struct { uint64_t t; float d; } seen[64];   /* (by time: six pictures are only a fortieth of a second at 240 a second) */
+        static unsigned seen_i;
+        const uint64_t at = tb_now();
+        seen[seen_i % 64].t = at; seen[seen_i++ % 64].d = d;
+        float far_d = d; int near_n = 0, near_ok = d < 5.f;
+        for (int i = 0; i < 64; i++) {
+            if (!seen[i].t || at - seen[i].t > 60750000u / 10) continue;
+            if (seen[i].d > far_d) far_d = seen[i].d;       /* the furthest of the last tenth of a second */
+            if (at - seen[i].t <= 60750000u / 25) { near_n++; if (!(seen[i].d < 5.f) || fabsf(seen[i].d - d) >= 1.5f) near_ok = 0; }
+        }
+        if (near_ok && near_n > 1) {                       /* close by (a ceiling or floor, looking steeply): a twenty-fifth of a second is
+                                                             enough - waiting longer took the camera through it */
+            for (int i = 0; i < 64; i++) seen[i].d = d;
+            far_d = d;
+        }
+        d = far_d;
         if (fabsf(d - col_d) < 0.75f && d > col_d) d = col_d;   /* (and small steps out left alone: standing still, the answer
                                                              wandered between 13.4 and 15.8 with nothing moving - native_camlog at 237 s) */
         const uint64_t now = tb_now();
@@ -17063,10 +17487,12 @@ static int16_t ce_s16(const uint8_t *b, int o) { return (int16_t)((uint16_t)b[o]
    The XML is changed while the game reads it (CXmlScreen::LoadXml, 802D3F00): the room it makes for the file is made
    bigger, and after reading, the text is changed in place. Only if every piece of text to change is found as expected;
    otherwise the file stays as it is. */
-#define XML_EXTRA 6144u
+#define XML_EXTRA 72000u                                  /* (each costume of ours takes about 2,300) */
 static inline const uint8_t *nat_str(uint32_t a);
 static inline uint32_t nat_room(uint32_t a);
 static int xml_kind;                                      /* the file being read: 0 none of ours, 1 Customize, 2 costume screen */
+static int cuf_wear;                                      /* Shackled Starkiller (cuf_build): 1: this costume is the one in use */
+static int cuf_list;                                      /* 1: it is in the game's list, -1: the list wasn't as expected */
 static uint32_t xml_orig;                                 /* its real size */
 static int cos_from_customize;                            /* 1: the costume screen was opened from the pause menu's Customize */
 static int cos_changed;                                   /* 1: ... and another costume was chosen there */
@@ -17095,13 +17521,15 @@ static int cos_on(void)                                   /* native_costumes.txt
 void rt_xml_begin(CPUContext *ctx)
 {
     xml_kind = 0;
-    if (!cos_on()) return;
     const uint8_t *nm = nat_str(ctx->r[3] + 0x40u);
     if (!nm) return;
     char n[64]; int i = 0;
     for (; i < 63 && nm[i]; i++) n[i] = (char)nm[i];
     n[i] = 0;
-    if (!_stricmp(n, "UI\\CustomizeScreen.xml")) xml_kind = 1;
+    if (!_stricmp(n, "UI\\CustomizeScreen.xml") && cos_on()) xml_kind = 1;
+    if (!_stricmp(n, "UI\\ChooseCostumeScreen.xml") && cuf_list >= 0) xml_kind = 2;
+    if (!_stricmp(n, "UI\\MainMenuScreen.xml")) xml_kind = 3;
+    if (!_stricmp(n, "UI\\OptionsScreen.xml")) xml_kind = 4;
 }
 void rt_xml_alloc(CPUContext *ctx)
 {
@@ -17145,11 +17573,67 @@ static const char cos_grid[] =
     "        <Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"ForceUpgradeButton\" SoundID=\"Scroll\"/>\n"
     "      </Control>\n"
     "    </ControlGrid>";
+/* the costumes that are ours, in the order they are added (cuf_wear is one more than the place here). The first has no body of its own
+   (cuf_build) and names no model; the others do, and for their picture its materials' texture */
+#define CUF_N 25
+static const struct { const char *name, *title, *text, *model, *folder; struct { const char *mat, *tex; } of[3]; } cuf_ours[CUF_N] = {
+    {"ShackledCostume", "Shackled Starkiller", "Starkiller as Vader's prisoner on Kamino, with binders on his wrists.",
+     NULL, "art\\char\\Apprentice", {{"apprentice_kamino_cine", "apprentice_kamino_cine_d.tex"}, {"apprentice_head", "apprentice_kamino_head_d.tex"}, {"apprentice_shackles", "apprentice_shackles_d.tex"}}},
+    {"AberrantCloneCostume", "Aberrant Clone", "One of the failed clones of Starkiller, escaped from the cloning tanks on Kamino.",
+     "abberantclonesaber", "art\\char\\AbberantClones", {{"AbberantCloneSaber_Glow", "abberantclonesaber_d.tex"}, {"AbberantCloneSaber", "abberantclonesaber_d.tex"}}},
+    {"AberrantForceCloneCostume", "Aberrant Clone (Force)", "A failed clone of Starkiller whose strength lies in pushing and lifting.",
+     "abberantcloneforcepush", "art\\char\\AbberantClones", {{"AbberantCloneForcePush_Gloss", "abberantcloneforcepush_d.tex"}, {"AbberantCloneForcePush", "abberantcloneforcepush_d.tex"}, {"AbberantCloneForcePush_Glow", "abberantcloneforcepush_d.tex"}}},
+    {"AberrantLightningCloneCostume", "Aberrant Clone (Lightning)", "A failed clone of Starkiller, scarred by his own Force lightning.",
+     "abberantclonelightning", "art\\char\\AbberantClones", {{"AbberantCloneLightning", "abberantclonelightning_d.tex"}, {"AbberantCloneLightning_Glow", "abberantclonelightning_d.tex"}, {"AbberantCloneLightning_Gloss", "abberantclonelightning_d.tex"}}},
+    {"KotaCostume", "Rahm Kota", "Jedi General Rahm Kota, dressed for the war against the Empire.",
+     "rham_kota_rebel", "art\\char\\RahmKota", {{"rham_kota_rebel", "rahm_kota_rebel_d.tex"}}},
+    {"KotaArenaCostume", "Rahm Kota (Arena)", "Rahm Kota after seven days in the Tarko-se arena on Cato Neimoidia.",
+     "rham_kota_arena", "art\\char\\RahmKota", {{"rahm_kota_arena", "rahm_kota_arena_d.tex"}}},
+    {"VaderCostume", "Darth Vader", "Dark Lord of the Sith and master of the cloning tanks on Kamino.",
+     "darthvader", "art\\char\\DarthVader", {{"darth_vader_gloss", "darthvader_d.tex"}, {"darth_vader", "darthvader_d.tex"}, {"darth_vader_glow", "darthvader_e.tex"}}},
+    {"BobaFettCostume", "Boba Fett", "The bounty hunter Vader sent after Juno Eclipse.",
+     "bobafett", "art\\char\\BobaFett", {{"BobaFett", "boba_fett_d.tex"}}},
+    {"MarisBroodCostume", "Maris Brood", "A Zabrak survivor of the Jedi purge, once an apprentice of Shaak Ti.",
+     "mp_marisbrood", "art\\char\\MarisBrood", {{"MarisBrood_Gloss", "marisbrood_d.tex"}, {"MarisBrood", "marisbrood_d.tex"}}},
+    {"AsajjCostume", "Asajj Ventress", "An assassin of the Clone Wars, trained by Count Dooku.",
+     "mp_asajj", "art\\char\\Asajj", {{"Asajj", "asajj_d.tex"}}},
+    {"ProxyCostume", "PROXY", "The training droid who has served Starkiller since his childhood.",
+     "proxy", "art\\char\\Proxy", {{"Proxy", "proxy_d.tex"}}},
+    {"JunoCostume", "Juno Eclipse", "Captain Juno Eclipse of the Rebel Alliance.",
+     "junoeclipse", "art\\char\\JunoEclipse", {{"JunoBody", "juno_body_d.tex"}, {"JunoHead", "juno_head_d.tex"}}},
+    {"LeiaCostume", "Princess Leia", "Leia Organa of Alderaan, a leader of the young Rebellion.",
+     "leia", "art\\char\\Leia", {{"Leia_Head_cine", "leia_head_cine.tex"}, {"Leia_Body_Cine", "leia_d_cine.tex"}}},
+    {"BaronCostume", "Baron Tarko", "The Imperial governor of Cato Neimoidia and owner of its arena.",
+     "baron_yorga", "art\\char\\BaronYorga", {{"baron_yorga_headWii", "baron_yorga_head_d.tex"}, {"baron_yorga", "baron_yorga_d.tex"}}},
+    {"SithGuardCostume", "Sith Guard", "One of the red-robed guards who serve the Sith.",
+     "royal_guard", "art\\char\\RoyalGuard", {{"royal_guard_gloss", "royal_guard.tex"}, {"royal_guard", "royal_guard.tex"}}},
+    {"OfficerCostume", "Stormtrooper Officer", "A squad leader of the Imperial stormtroopers.",
+     "stormtroopersquadleader", "art\\char\\StormTrooper", {{"stormtrooper", "stormtrooper_d.tex"}}},
+    {"RebelTrooperCostume", "Rebel Trooper", "A soldier of the Rebel Alliance.",
+     "rebeltrooper", "art\\char\\RebelTrooper", {{"RebelTrooper", "rebeltrooper_d.tex"}}},
+    {"TerrorTrooperCostume", "Terror Trooper", "A cyborg hunter that hides behind a cloak until it strikes.",
+     "terrortrooper", "art\\char\\TerrorTrooper", {{"terrortrooper", "terrortrooper_d.tex"}}},
+    {"JumptrooperCostume", "Jumptrooper", "An Imperial trooper with a jetpack. Only the looks: he flies no better than Starkiller.",
+     "jump_trooper", "art\\char\\JumpTrooper", {{"jump_trooper", "jumptrooper_d.tex"}}},
+    {"RiotTrooperCostume", "Riot Trooper", "An Imperial trooper trained to fight at close quarters.",
+     "meleeunit", "art\\char\\MeleeUnit", {{"MeleeUnit", "meleeunit_d.tex"}}},
+    {"TrainingDroidCostume", "Sith Training Droid", "A droid built for duels, usually hidden behind a hologram.",
+     "sithtrainingdroid", "art\\char\\SithTrainingDroid", {{"sithtrainingdroid", "sithtrainingdroid_d.tex"}}},
+    {"NeimoidianGoldCostume", "Neimoidian (Gold)", "A wealthy guest of the arena on Cato Neimoidia.",
+     "neimoidian_01_cine", "art\\char\\Neimoidians", {{"Neimoidian01_Cine", "neimoidian01_d.tex"}}},
+    {"NeimoidianRedCostume", "Neimoidian (Red)", "A Neimoidian who never misses a fight in the arena.",
+     "neimoidian_02_cine", "art\\char\\Neimoidians", {{"Neimoidian02_Cine", "neimoidian02_d.tex"}}},
+    {"NeimoidianGreyCostume", "Neimoidian (Grey)", "A modestly dressed citizen of Cato Neimoidia.",
+     "neimoidian_03_cine", "art\\char\\Neimoidians", {{"Neimoidian03_Cine", "neimoidian03_d.tex"}}},
+    {"FeeorinCostume", "Feeorin", "A fighter from the arena on Cato Neimoidia.",
+     "barbaric_alien01", "art\\char\\BarbaricAlien", {{"barbaric_alien01_low", "barbaric_alien01_d.tex"}}}};
+static size_t opt_xml(char *t, char *out, size_t room);
 static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t room)   /* 0: leave it */
 {
     char *t = malloc(n + 1);
     if (!t) return 0;
     memcpy(t, in, n); t[n] = 0;
+    if (kind == 4) { const size_t k = opt_xml(t, out, room); free(t); return k; }
     size_t len = 0;
     #define XML_PUT(p, k) do { if (len + (size_t)(k) > room) { free(t); return 0; } memcpy(out + len, (p), (size_t)(k)); len += (size_t)(k); } while (0)
     if (kind == 1) {
@@ -17168,19 +17652,1289 @@ static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t r
         XML_PUT(g1, eye - g1);
         XML_PUT(cos_button, strlen(cos_button));
         XML_PUT(eye, strlen(eye));
+    } else if (kind == 3) {
+        /* the main menu: "LevelButton", the developers' own (unseen in the finished game), becomes CHALLENGE, between Multiplayer and
+           Credits; the five closer together (rt_chal_button makes it one to choose) */
+        static const struct { const char *name, *y; } at[5] = {{"ContinueButton", "100"}, {"StoryButton", "156"}, {"MultiplayerButton", "212"}, {"LevelButton", "268"}, {"CreditsButton", "324"}};
+        char *g0 = strstr(t, "<ControlGrid"), *g1 = g0 ? strstr(g0, "</ControlGrid>") : NULL, *p = g1;
+        if (!g1) { free(t); return 0; }
+        XML_PUT(t, g0 - t);
+        static const char cg[] = "<ControlGrid Enabled=\"true\" StartControl=\"ContinueButton\">\n";
+        XML_PUT(cg, sizeof cg - 1);
+        for (int i = 0; i < 5; i++) {
+            char c[400];
+            const int k = snprintf(c, sizeof c, "<Control Name=\"%s\">\n<Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"%s\" SoundID=\"Scroll\"/>\n"
+                                   "<Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"%s\" SoundID=\"Scroll\"/>\n</Control>\n", at[i].name, at[(i + 4) % 5].name, at[(i + 1) % 5].name);
+            XML_PUT(c, k);
+        }
+        for (int done = 0;;) {                            /* from element to element: the five get their new places */
+            char *e = strstr(p, "<ScreenElement Name=\""), *stop = e ? strstr(e, "\" Type=") : NULL;
+            int i = 0;
+            if (!stop) { if (done != 5) { free(t); return 0; } XML_PUT(p, strlen(p)); break; }
+            for (e += 21; i < 5; i++) if (strlen(at[i].name) == (size_t)(stop - e) && !memcmp(e, at[i].name, stop - e)) break;
+            if (i == 5) { XML_PUT(p, stop - p); p = stop; continue; }
+            char *y = strstr(stop, "YPos=\""), *q = y ? strchr(y + 6, '"') : NULL;
+            if (!q || q - y > 10) { free(t); return 0; }
+            XML_PUT(p, y + 6 - p); XML_PUT(at[i].y, 3); p = q; done++;
+            if (i == 3) {
+                char *x = strstr(p, "\"DBG Level Select\""), *a = x ? strstr(x, "Horz=\"Top\" Vert=\"Left\"") : NULL, *z = x ? strstr(x, "</ScreenElement>") : NULL;
+                if (!x) { free(t); return 0; }
+                XML_PUT(p, x - p); XML_PUT("\"UI_CHALLENGE\"", 14); p = x + 18;
+                if (a && z && a < z) { XML_PUT(p, a - p); XML_PUT("Horz=\"Center\" Vert=\"Center\"", 27); p = a + 22; }
+            }
+        }
     } else {
-        char *sec = strstr(t, "<Section>FrontEnd</Section>");
-        if (!sec) { free(t); return 0; }
-        XML_PUT(t, sec - t);
-        char *rest = sec + strlen("<Section>FrontEnd</Section>");
-        XML_PUT(rest, strlen(rest));
+        /* the costume screen: one more in its row, a copy of the Kamino uniform's (Costume0) under other names */
+        static const char a0[] = "<ScreenElement Name=\"Costume0\"", a1[] = "<ScreenElement Name=\"Costume1\"";
+        char *b0 = strstr(t, a0), *b1 = b0 ? strstr(b0, a1) : NULL, *e8 = b1 ? strstr(b1, "<ScreenElement Name=\"Costume8\"") : NULL,
+             *desc = e8 ? strstr(e8, "<ScreenElement Name=\"DescBG\"") : NULL, *end = NULL;
+        if (!desc || strstr(t, "\"Costume9\"")) { free(t); return 0; }
+        for (char *p = e8; (p = strstr(p, "</ScreenElement>")) && p < desc; p++) end = p;   /* the row's own end */
+        char *ix = strstr(b0, "<CostumeIndex>0<"), *nm = strstr(b0, "\"KaminoCostume\"");
+        if (!end || !ix || !nm || ix > nm || nm > b1) { free(t); return 0; }
+        XML_PUT(t, end - t);
+        for (int c = 0; c < CUF_N; c++) {                 /* (all ours, one after the other) */
+            const size_t from = len;
+            char w[80];
+            const int k0 = snprintf(w, sizeof w, "<ScreenElement Name=\"Costume%d\"", 9 + c);
+            XML_PUT(w, k0);
+            XML_PUT(b0 + strlen(a0), ix - b0 - strlen(a0));
+            const int k1 = snprintf(w, sizeof w, "<CostumeIndex>%d", 9 + c);
+            XML_PUT(w, k1);
+            XML_PUT(ix + 15, nm - ix - 15);
+            const int k2 = snprintf(w, sizeof w, "\"%s\"", cuf_ours[c].name);
+            XML_PUT(w, k2);
+            XML_PUT(nm + 15, b1 - nm - 15);
+            for (size_t i = from; i + 10 <= len; i++) if (!memcmp(out + i, "costume_01", 10)) { out[i + 8] = (char)('0' + (9 + c) / 10); out[i + 9] = (char)('0' + (9 + c) % 10); }   /* its own picture */
+        }
+        XML_PUT(end, strlen(end));
     }
     #undef XML_PUT
     free(t);
     return len;
 }
+/* Shackled Starkiller, a tenth costume, open from the start. The game's files hold a pair of wrist cuffs nothing uses:
+   skeletal\\apprentice_shackles.bfm, with a material and a picture of its own. They were made on Starkiller as he stands in his
+   model file: put in there as they are, they sit on his wrists. The costume is the Kamino uniform with them:
+   - the costumes are a list in data\\gamedata.gxb (name, model, its two texts, the level that opens it, 1 = open from the start): one
+     more line is added while the game reads it. The texts are ours, so they stand there themselves (rt_cuf_text). Saves keep
+     costumes by name, so older saves work, and the game without this leaves the name out;
+   - the costume screen's XML gets one more picture in its row (xml_change), "costume_09". There is no such file: the Kamino
+     uniform's (costume_01) is found for it, and what is read is a picture drawn here from the model with the cuffs on (npc_start);
+   - with it chosen, when the Kamino uniform's model is read (or the one for cutscenes), it is read from a copy made here, with the cuffs as two more pieces of it, each on the bone that carries the forearm just
+   above the hand. Nothing is written anywhere, and neither file is in this program: both come from the player's own disc.
+   The file (.bfm, little end first): a list of names; 7 numbers (detail levels, parts, bones, materials, tags, bone lists,
+   morphs); parts, tags, materials' names (padded to 4); bones; bone lists; the pieces (50 bytes each here: material, part, size, vertices,
+   triangles ...); padding to 16; then each piece's vertices and triangles (big end first), 32-byte sizes. */
+static uint32_t cuf_st, cuf_len, cuf_pos;                 /* the file object answered from here, and where it is */
+static uint8_t *cuf_b;
+static int cuf_busy;
+static struct { unsigned made, kept; char why[80]; } cuf_n;
+typedef struct { uint32_t cnt, c[7], mats, mats_end, list, meta, geo; } CufFile;   /* places in the file */
+static uint32_t cuf_u(const uint8_t *p) { return (uint32_t)p[3] << 24 | (uint32_t)p[2] << 16 | (uint32_t)p[1] << 8 | p[0]; }
+static void cuf_put(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
+static int cuf_h(const uint8_t *p) { return (int16_t)(p[0] << 8 | p[1]); }
+static int cuf_look(const uint8_t *d, uint32_t n, CufFile *f)   /* finds its way through a model file: 1 as expected to the last byte */
+{
+    uint32_t p = 16;
+    if (n < 256 || cuf_u(d) != 0x14 || cuf_u(d + 4) != 0x1A || cuf_u(d + 8) != 8 || cuf_u(d + 12) != 6) return 0;
+    for (;;) {                                            /* 16 bytes and a name, until an empty one */
+        p += 16; const uint32_t s = p;
+        while (p < n && d[p]) p++;
+        if (p++ >= n) return 0;
+        if (p - 1 == s) break;
+    }
+    f->cnt = p = (p + 3) & ~3u;
+    if (p + 28 > n) return 0;
+    for (int i = 0; i < 7; i++) if ((f->c[i] = cuf_u(d + p + 4 * i)) > 1000) return 0;
+    if (f->c[0] != 1) return 0;
+    p += 28 + 8 + 128 + f->c[1] * 58 + f->c[4] * 92;
+    f->mats = p;
+    for (uint32_t i = 0; i < f->c[3]; i++) {
+        const uint32_t s = p;
+        while (p < n && d[p]) p++;
+        p = s + ((p - s + 1 + 3) & ~3u);
+        if (p >= n) return 0;
+    }
+    f->mats_end = p;
+    p += f->c[2] * 44;
+    for (uint32_t i = 0; i < f->c[5]; i++) { if (p + 4 > n || cuf_u(d + p) > 128) return 0; p += 4 + 4 * cuf_u(d + p); }
+    p += f->c[6] * 64;
+    if (p + 4 > n) return 0;
+    f->list = p;
+    const uint32_t k = cuf_u(d + p);
+    uint64_t all = 0;
+    if (!k || k > 200 || p + 4 + (uint64_t)k * 50 > n) return 0;
+    for (uint32_t i = 0; i < k; i++) {                    /* (each with one part, no morphs, one kind of vertex) */
+        const uint8_t *q = d + p + 4 + 50 * i;
+        if (cuf_u(q) != 6 || cuf_u(q + 4) >= f->c[3] || cuf_u(q + 8) >= f->c[5] || cuf_u(q + 12) != 1 || cuf_u(q + 18) || cuf_u(q + 22) != 8 || cuf_u(q + 30) != 4 || cuf_u(q + 46)) return 0;
+        all += cuf_u(q + 26);
+    }
+    f->meta = p + 4 + 50 * k;
+    f->geo = (f->meta + 15) & ~15u;
+    return f->geo + all == n;
+}
+/* the bone that carries most of the wrist on one side (x below or above 0), and the piece it is in */
+static int cuf_bone(const uint8_t *d, const CufFile *f, int side, uint32_t *piece)
+{
+    static uint32_t w[256]; uint32_t at = f->geo, best = 0; int bone = -1;
+    memset(w, 0, sizeof w);
+    for (uint32_t i = 0, k = cuf_u(d + f->list); i < k; i++) {
+        const uint8_t *q = d + f->list + 4 + 50 * i, *g = d + at; const uint32_t size = cuf_u(q + 26), nv = cuf_u(q + 34);
+        at += size;
+        if (size < 8) return -1;
+        const float s = 1.0f / (float)(1u << (g[3] & 31)); uint32_t o = 8;
+        for (uint32_t v = 0; v < nv; v++) {               /* how many bones; each: the place; each: how much; the normal; each: which; the picture's place */
+            const uint32_t b = o < size ? g[o] : 0;
+            if (!b || b > 8 || o + 11 + 9 * b > size) return -1;
+            const float x = (float)cuf_h(g + o + 1) * s, y = (float)cuf_h(g + o + 3) * s;
+            if ((side ? x : -x) > 2.05f && (side ? x : -x) < 2.3f && y > 4.3f && y < 4.65f)
+                for (uint32_t j = 0; j < b; j++) {
+                    const int id = g[o + 7 + 8 * b + j];
+                    if ((w[id] += (uint32_t)cuf_h(g + o + 1 + 6 * b + 2 * j)) > best) { best = w[id]; bone = id; *piece = i; }
+                }
+            o += 11 + 9 * b;
+        }
+    }
+    return bone;
+}
+static uint8_t *cuf_build(const uint8_t *k, uint32_t kn, const uint8_t *s, uint32_t sn, uint32_t *len)
+{
+    CufFile f, c;
+    const char *why = NULL;
+    uint8_t *out = NULL, *tri = NULL;
+    static const char mat[20] = "apprentice_shackles";
+    if (!cuf_look(k, kn, &f)) why = "his model isn't as expected";
+    else if (!cuf_look(s, sn, &c) || cuf_u(s + c.list) != 1 || strcmp((const char *)s + c.mats, mat)) why = "the cuffs' model isn't as expected";
+    if (why) goto done;
+    const uint8_t *g = s + c.geo; const uint32_t nv = cuf_u(s + c.list + 4 + 34), nt = cuf_u(s + c.list + 4 + 38), size = cuf_u(s + c.list + 4 + 26);
+    if (nv > 4000 || nt > 4000 || (g[4] << 24 | g[5] << 16 | g[6] << 8 | g[7]) != 8 + 20 * (int)nv || 8 + 20 * nv + 6 * nt > size) { why = "the cuffs' model isn't as expected"; goto done; }
+    for (uint32_t v = 0; v < nv; v++) if (g[8 + 20 * v] != 1) { why = "the cuffs' model isn't as expected"; goto done; }
+    out = calloc(1, kn + 2u * size + 512u); tri = malloc(2u * size + 64u);
+    if (!out || !tri) { why = "no memory"; goto done; }
+    const uint32_t pieces = cuf_u(k + f.list);
+    uint32_t n = f.mats_end;
+    memcpy(out, k, n);
+    cuf_put(out + f.cnt + 12, f.c[3] + 1);                /* one material more */
+    memcpy(out + n, mat, 20); n += 20;
+    memcpy(out + n, k + f.mats_end, f.meta - f.mats_end);
+    cuf_put(out + n + (f.list - f.mats_end), pieces + 2);
+    n += f.meta - f.mats_end;
+    uint32_t gn[2] = {0, 0}; uint8_t *gp = tri;
+    for (int side = 0; side < 2; side++) {
+        uint32_t like = 0, m = 0, t = 0, o = 8;
+        const int bone = cuf_bone(k, &f, side, &like);
+        static uint16_t map[4000];
+        if (bone < 0) { why = "no wrist found"; goto done; }
+        memcpy(gp, g, 8);
+        for (uint32_t v = 0; v < nv; v++) {               /* this wrist's vertices, on his bone instead of the cuffs' own */
+            const uint8_t *q = g + 8 + 20 * v;
+            map[v] = 0xFFFF;
+            if ((cuf_h(q + 1) > 0) != side) continue;
+            memcpy(gp + o, q, 20); gp[o + 15] = (uint8_t)bone;
+            map[v] = (uint16_t)m++; o += 20;
+        }
+        gp[4] = 0; gp[5] = (uint8_t)(o >> 16); gp[6] = (uint8_t)(o >> 8); gp[7] = (uint8_t)o;
+        for (uint32_t i = 0; i < nt; i++) {
+            const uint8_t *q = g + 8 + 20 * nv + 6 * i; uint16_t e[3];
+            for (int j = 0; j < 3; j++) { const uint32_t v = (uint32_t)q[2 * j] << 8 | q[2 * j + 1]; e[j] = v < nv ? map[v] : 0xFFFF; }
+            if (e[0] == 0xFFFF || e[1] == 0xFFFF || e[2] == 0xFFFF) continue;
+            for (int j = 0; j < 3; j++) { gp[o++] = (uint8_t)(e[j] >> 8); gp[o++] = (uint8_t)e[j]; }
+            t++;
+        }
+        while (o & 31) gp[o++] = 0;
+        if (!m || !t) { why = "a cuff is missing"; goto done; }
+        const uint8_t *old = k + f.list + 4 + 50 * like;  /* (its part, bone list and bone count like the piece it goes over) */
+        uint8_t *h = out + n;
+        memcpy(h, old, 50);
+        cuf_put(h + 4, f.c[3]); cuf_put(h + 26, o); cuf_put(h + 34, m); cuf_put(h + 38, t);
+        n += 50; gn[side] = o; gp += o;
+    }
+    while (n & 15) out[n++] = 0;
+    memcpy(out + n, k + f.geo, kn - f.geo); n += kn - f.geo;
+    memcpy(out + n, tri, gn[0] + gn[1]); n += gn[0] + gn[1];
+    *len = n;
+    if (!cuf_look(out, n, &c)) why = "the new model didn't come out right";
+done:
+    free(tri);
+    if (why) { free(out); snprintf(cuf_n.why, sizeof cuf_n.why, "%s", why); return NULL; }
+    return out;
+}
+/* ---- Other people as costumes (first: an aberrant clone) ----
+   Their body (skeletal\\*.bfm) is put on Starkiller's own skeleton, so every move, Force power and lightsaber stays his. That can be done
+   because the bones have the same names in every person's skeleton file (.skb, with their order): each of the body's vertices goes to the
+   bone of that name in his (npc_carry: and what he has no bone for). The hilts and blades are his own pieces. Like the cuffs, it is
+   made in memory from the player's own files while the game reads his model. */
+typedef struct { uint32_t n; const uint8_t *at; } NpcSkel;    /* a skeleton's bones, 76 bytes each: name (24), its number, parent (-1 none) ... */
+static int npc_skel(const uint8_t *d, uint32_t n, NpcSkel *s)
+{
+    static const uint8_t root[6] = {0, 'r', 'o', 'o', 't', 0};
+    for (uint32_t i = 4; i + 6 < n; i++) {
+        if (memcmp(d + i, root, 6)) continue;
+        s->n = cuf_u(d + i + 1 - 4); s->at = d + i + 1;
+        if (!s->n || s->n > 250 || i + 1 + 76u * s->n > n || cuf_u(s->at + 28) != 0xFFFFFFFFu) continue;
+        uint32_t k = 1;
+        for (; k < s->n; k++) if (!s->at[76 * k] || s->at[76 * k + 23] || cuf_u(s->at + 76 * k + 28) >= k) break;   /* (a parent comes first) */
+        if (k == s->n) return 1;
+    }
+    return 0;
+}
+static int npc_find(const NpcSkel *s, const char *name)
+{
+    for (uint32_t i = 0; i < s->n; i++) if (!_stricmp((const char *)s->at + 76 * i, name)) return (int)i;
+    return -1;
+}
+static uint32_t npc_vertex(const uint8_t *g, uint32_t o, uint32_t size)   /* a vertex's length: how many bones, then 9 bytes for each and 10 */
+{
+    const uint32_t b = o < size ? g[o] : 0;
+    return b && b <= 8 && o + 11 + 9 * b <= size ? 11 + 9 * b : 0;
+}
+static int npc_own(const uint8_t *part)                   /* his pieces that stay: hilts, blades */
+{
+    return !_strnicmp((const char *)part, "hilt", 4) || !_strnicmp((const char *)part, "saber", 5);
+}
+/* does piece i of a model go into the new one: his hilts and blades; of the other all but those, a weapon, and what only shows where a limb is cut off */
+static int npc_take(const uint8_t *d, const CufFile *f, uint32_t i, int who)
+{
+    const uint8_t *e = d + f->list + 4 + 50 * i; const uint32_t p = (uint32_t)(e[16] | e[17] << 8);
+    if (p >= f->c[1]) return 0;
+    const uint8_t *part = d + f->cnt + 28 + 8 + 128 + 58 * p;
+    if (!who) return npc_own(part);
+    uint32_t m = f->mats;
+    for (uint32_t j = cuf_u(e + 4); j--; ) m += ((uint32_t)strlen((const char *)d + m) + 4) & ~3u;
+    return !npc_own(part) && _stricmp((const char *)d + m, "dismember_char") && _strnicmp((const char *)part, "right_weapon", 12);
+}
+typedef struct { float r[9]; float at[3]; int up; } NpcBone;  /* a bone at rest: which way it points (rows), where, its parent */
+static float cuf_f(const uint8_t *p) { const uint32_t u = cuf_u(p); float f; memcpy(&f, &u, 4); return f; }
+static void cuf_putf(uint8_t *p, float f) { uint32_t u; memcpy(&u, &f, 4); cuf_put(p, u); }
+static int npc_rest(const NpcSkel *s, const uint8_t *pos, NpcBone *b)   /* pos: 3 numbers a bone in the model file, from its parent */
+{
+    for (uint32_t i = 0; i < s->n; i++) {
+        const uint8_t *q = s->at + 76 * i;
+        b[i].up = i ? (int)cuf_u(q + 28) : -1;
+        for (int j = 0; j < 9; j++) if (!(fabsf(b[i].r[j] = cuf_f(q + 36 + 4 * j)) < 1.01f)) return 0;
+        for (int j = 0; j < 3; j++) { const float v = cuf_f(pos + 12 * i + 4 * j); if (!(fabsf(v) < 100)) return 0; b[i].at[j] = v + (i ? b[b[i].up].at[j] : 0); }
+    }
+    return 1;
+}
+static void npc_turn(const float *m, const float *v, float *o) { for (int i = 0; i < 3; i++) o[i] = m[3 * i] * v[0] + m[3 * i + 1] * v[1] + m[3 * i + 2] * v[2]; }
+static float npc_far(const float *a, const float *b) { const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2]; return sqrtf(x * x + y * y + z * z); }
+static int npc_cloth(const char *n)                       /* a bone of a cape, a skirt, a jacket's tail ... */
+{
+    static const char *const w[6] = {"cape", "chap", "skirt", "jacket", "loin", "sash"};
+    char l[25]; int i = 0;
+    for (; i < 24 && n[i]; i++) l[i] = (char)(n[i] >= 'A' && n[i] <= 'Z' ? n[i] + 32 : n[i]);
+    l[i] = 0;
+    for (i = 0; i < 6; i++) if (strstr(l, w[i])) return 1;
+    return 0;
+}
+/* Which of his bones carry one of the other body's, and how much each. The same name: that one. Cloth he hasn't got: above the hips the
+   back; below, his own loincloth's bones at that height (front or back), towards the sides shared with the thigh. Anything else (a pad, a
+   sleeve, a ponytail): what it hangs from. */
+static void npc_carry(const NpcSkel *a, const NpcSkel *c, const int *same, uint32_t i, const float *at, int *to, float *w)
+{
+    static const char *const back[5] = {"loinCloth_B01", "loinCloth_B02", "loinCloth_B03", "loinCloth_B04", "loinCloth_B05"},
+        *const front[5] = {"loinCloth_FBase", "loinCloth_F01", "loinCloth_F02", "loinCloth_F03", "loinCloth_F04"};
+    static const float height[5] = {3.29f, 2.93f, 2.64f, 2.36f, 1.95f};
+    to[1] = -1; w[0] = 1; w[1] = 0;
+    if (same[i] >= 0) { to[0] = same[i]; return; }
+    uint32_t p = i;
+    while (p && same[p] < 0) p = cuf_u(c->at + 76 * p + 28);
+    to[0] = same[p] < 0 ? 0 : same[p];
+    if (to[0] >= (int)a->n) return;                       /* (the end of a real cape) */
+    if (!npc_cloth((const char *)c->at + 76 * i)) return;
+    if (at[1] > 3.45f) {
+        const int s = npc_find(a, at[1] > 4.7f ? "spineTop" : at[1] > 4.2f ? "spine02" : at[1] > 3.75f ? "spine01" : "root");
+        if (s >= 0) to[0] = s;
+        return;
+    }
+    const int thigh = npc_find(a, at[0] < 0 ? "Lthigh" : "Rthigh");
+    int k = 0;
+    for (int j = 1; j < 5; j++) if (fabsf(at[1] - height[j]) < fabsf(at[1] - height[k])) k = j;
+    const int cloth = npc_find(a, at[2] < 0 ? back[k] : front[k]);
+    if (cloth < 0 || thigh < 0) return;
+    const float side = fabsf(at[0]), t = fabsf(at[2]) <= .25f && side > .35f ? .7f : side > .35f ? .45f : 0;
+    to[0] = cloth; w[0] = 1 - t; to[1] = t > 0 ? thigh : -1; w[1] = t;
+}
+/* k his model and ks its skeleton, b the other body and bs its. Order of a file: see cuf_look. The two were made standing differently
+   (arms higher or lower) and in other sizes: the other body is first made as large as him from the feet to the hips and stood the way he
+   stands, bone by bone, so that his moves bend it where they bend him. */
+/* ---- Real capes ----
+   A cape hangs and swings because each of its bones is in the game's cloth file (.jug, text: a bone's name, then a line of numbers -
+   how stiff, how heavy, ... and where the next bone hangs from it). He has no such bones, so they are added to his skeleton (.skb), at the
+   end where nothing of his moves, with the cape's own lines in his cloth file. The game takes 140 bones at most: where all of the
+   other's cloth doesn't fit, the cape alone. */
+#define NPC_BONES 140
+typedef struct { int n; uint8_t *skb, *jug; uint32_t skbn, jugn; } NpcMore;   /* how many bones were added; the two files with them */
+typedef struct { const char *at; int l; } NpcLine;
+static int npc_lines(const uint8_t *d, uint32_t n, NpcLine *o, int max)
+{
+    int k = 0;
+    for (uint32_t i = 0; i < n && k < max; ) {
+        uint32_t e = i;
+        while (e < n && d[e] != '\n' && d[e]) e++;
+        int l = (int)(e - i);
+        while (l && (d[i + l - 1] == '\r' || d[i + l - 1] == ' ')) l--;
+        o[k].at = (const char *)d + i; o[k++].l = l;
+        i = e + 1;
+    }
+    return k;
+}
+static int npc_same(const NpcLine *a, const char *w) { return a->l == (int)strlen(w) && !_strnicmp(a->at, w, (size_t)a->l); }
+/* a cloth file: its bones start at line *b (two lines each), what they hit at *c (one each) */
+static int npc_jug(const NpcLine *q, int n, int *b, int *bn, int *c, int *cn)
+{
+    *b = *c = -1; *bn = *cn = 0;
+    if (n < 5 || !npc_same(q, "Version") || strtol(q[1].at, NULL, 10) != 16) return 0;
+    for (int i = 0; i + 1 < n; i++) {
+        if (npc_same(q + i, "boneCount") && *b < 0) *bn = (int)strtol(q[i + 1].at, NULL, 10);
+        else if (npc_same(q + i, "boneList") && *b < 0) *b = i + 1;
+        else if (npc_same(q + i, "collideBoneCount")) { *cn = (int)strtol(q[i + 1].at, NULL, 10); *c = i + 2; }
+    }
+    return *b > 0 && *c > *b && *bn >= 0 && *bn <= 200 && *cn >= 0 && *cn <= 20 && *b + 2 * *bn <= *c && *c + *cn <= n;
+}
+static int npc_line_bone(const NpcSkel *s, const NpcLine *q)
+{
+    char w[25];
+    if (q->l < 1 || q->l > 23) return -1;
+    memcpy(w, q->at, (size_t)q->l); w[q->l] = 0;
+    return npc_find(s, w);
+}
+static int npc_numbers(const NpcLine *q, int from, float *v, int max)   /* the numbers of a line, by commas */
+{
+    int k = 0; char w[40];
+    for (int i = from; i < q->l && k < max; ) {
+        int e = i, l;
+        while (e < q->l && q->at[e] != ',') e++;
+        l = e - i;
+        if (l > 38) return 0;
+        memcpy(w, q->at + i, (size_t)l); w[l] = 0;
+        v[k++] = (float)atof(w);
+        i = e + 1;
+    }
+    return k;
+}
+/* one bone's lines, with where the next one hangs now */
+static int npc_put_bone(char *o, int room, const NpcLine *q, const float *to)
+{
+    float v[24]; const int n = npc_numbers(q + 1, 0, v, 24);
+    if (n < 10) return -1;
+    int l = snprintf(o, (size_t)room, "%.*s\r\n", q->l, q->at);
+    for (int i = 0; i < n && l < room; i++) l += snprintf(o + l, (size_t)(room - l), "%s%.7g", i ? "," : "", i >= 5 && i < 8 ? to[i - 5] : v[i]);
+    if (l < room) l += snprintf(o + l, (size_t)(room - l), "\r\n");
+    return l < room ? l : -1;
+}
+static int npc_next(const NpcSkel *s, const NpcBone *b, int i, const float *at)   /* the bone hanging from i at `at` */
+{
+    int k = -1; float m = .02f;
+    for (uint32_t j = (uint32_t)i + 1; j < s->n; j++) if (b[j].up == i) {
+        const float d = fabsf(b[j].at[0] - b[i].at[0] - at[0]) + fabsf(b[j].at[1] - b[i].at[1] - at[1]) + fabsf(b[j].at[2] - b[i].at[2] - at[2]);
+        if (d < m) { m = d; k = (int)j; }
+    }
+    return k;
+}
+/* his cloth file and the other's in one. same: the other's bones in his skeleton, the added ones with it; now / his: where they all are */
+static uint8_t *npc_cloths(const uint8_t *kj, uint32_t kjn, const uint8_t *bj, uint32_t bjn, const NpcSkel *a, const NpcBone *A, const NpcSkel *c, const NpcBone *C, const int *same,
+                           const float now[][3], const float his[][3], const float turn[][9], float big, uint32_t *len)
+{
+    static NpcLine q[600], p[600];
+    const int qn = npc_lines(bj, bjn, q, 600), pn = npc_lines(kj, kjn, p, 600); int qb, qk, qc, qck, pb, pk, pc, pck, n = 0, k = 0, hits = 0;
+    if (!npc_jug(q, qn, &qb, &qk, &qc, &qck)) return NULL;
+    if (!npc_jug(p, pn, &pb, &pk, &pc, &pck)) pk = pck = 0;   /* (his in cutscenes: nothing in it) */
+    const int room = 65536; char *o = malloc((size_t)room), *w = malloc((size_t)room); uint8_t got[256] = {0};
+    if (!o || !w) { free(o); free(w); return NULL; }
+#define NPC_OUT(...) do { if (n < room) n += snprintf(o + n, (size_t)(room - n), __VA_ARGS__); } while (0)
+    for (int who = 1; who >= 0; who--) for (int i = 0; i < (who ? qk : pk); i++) {
+        const NpcLine *l = who ? q + qb + 2 * i : p + pb + 2 * i; const NpcSkel *s = who ? c : a; const NpcBone *b0 = who ? C : A;
+        const int j = npc_line_bone(s, l), t = j < 0 ? -1 : who ? same[j] : j; float v[24], to[3] = {0, 0, 0};
+        if (t < 0 || got[t] || npc_numbers(l + 1, 0, v, 24) < 10) continue;
+        if (who && t < (int)a->n) {                       /* (one he has too: only where it is cloth in his file as well) */
+            int y = 0;
+            for (int x = 0; x < pk; x++) if (npc_line_bone(a, p + pb + 2 * x) == t) y = 1;
+            if (!y) continue;
+        }
+        if (fabsf(v[5]) + fabsf(v[6]) + fabsf(v[7]) > 1e-5f) {
+            const int e = npc_next(s, b0, j, v + 5);
+            if (who) {
+                npc_turn(turn[j], v + 5, to);
+                for (int x = 0; x < 3; x++) to[x] = e < 0 ? to[x] * big : now[e][x] - now[j][x];
+            } else for (int x = 0; x < 3; x++) to[x] = e < 0 ? v[5 + x] : his[e][x] - his[j][x];
+        }
+        const int m = npc_put_bone(w + n, room - n, l, to);
+        if (m < 0) { free(o); free(w); return NULL; }
+        n += m; got[t] = 1; k++;
+    }
+    const int wn = n; w[wn < room ? wn : room - 1] = 0; n = 0;
+    NPC_OUT("Version\r\n16\r\nboneCount\r\n%d\r\nboneList\r\n%s", k, w);
+    /* what the cloth hits: the other's, as large as it is now; his for what isn't there */
+    int m = 0; memset(got, 0, sizeof got);
+    for (int who = 1; who >= 0; who--) for (int i = 0; i < (who ? qck : pck); i++) {
+        const NpcLine *l = who ? q + qc + i : p + pc + i; int e = 1; NpcLine nm; float v[12]; int x;
+        while (e < l->l && l->at[e] != '"') e++;
+        nm.at = l->at + 1; nm.l = e - 1;
+        if (l->l < 4 || l->at[0] != '"' || e + 2 >= l->l || (x = npc_line_bone(a, &nm)) < 0 || got[x] || npc_numbers(l, e + 2, v, 12) != 9) continue;
+        got[x] = 1;
+        const float z = who ? big : 1;
+        m += snprintf(w + m, (size_t)(room - m), "\"%.*s\",%.5g,%.5g, %.5g,%.5g,%.5g, %.6g,%.6g,%.6g, %.5g\r\n", nm.l, nm.at, v[0] * z, v[1] * z, v[2] * z, v[3] * z, v[4] * z, v[5], v[6], v[7], v[8] * z);
+        hits++;
+    }
+    w[m] = 0;
+    NPC_OUT("collideBoneCount\r\n%d\r\n%sboneLinkCount\r\n0\r\nhairSimFlag\r\n0\r\nlinkScale\r\n1.000000\r\n", hits, w);
+#undef NPC_OUT
+    free(w);
+    if (n >= room - 1 || !k) { free(o); return NULL; }
+    *len = (uint32_t)n;
+    return (uint8_t *)o;
+}
+/* which of the other's cloth bones to add: those in its cloth file that he hasn't got, and what they hang from. e: their numbers there */
+static int npc_added(const NpcSkel *a, const NpcSkel *c, const NpcBone *C, const int *same, const uint8_t *bj, uint32_t bjn, int *e)
+{
+    static NpcLine q[600]; int qb, qk, qc, qck;
+    if (!bj || !npc_jug(q, npc_lines(bj, bjn, q, 600), &qb, &qk, &qc, &qck)) return 0;
+    for (int only = 0; only < 2; only++) {
+        uint8_t in[256] = {0}; int n = 0;
+        for (int i = 0; i < qk; i++) {
+            int j = npc_line_bone(c, q + qb + 2 * i);
+            if (j < 1 || same[j] >= 0) continue;
+            if (only) { char l[25]; int x = 0; for (; x < 24; x++) l[x] = (char)(c->at[76 * j + x] | (c->at[76 * j + x] >= 'A' && c->at[76 * j + x] <= 'Z' ? 32 : 0)); l[24] = 0; if (!strstr(l, "cape")) continue; }
+            for (; j > 0 && same[j] < 0; j = C[j].up) in[j] = 1;
+        }
+        for (uint32_t i = 0; i < c->n; i++) if (in[i]) e[n++] = (int)i;
+        if (n + (int)a->n <= NPC_BONES) return n;
+    }
+    return 0;
+}
+static uint8_t *npc_build(const uint8_t *k, uint32_t kn, const uint8_t *ks, uint32_t ksn, const uint8_t *b, uint32_t bn, const uint8_t *bs, uint32_t bsn, uint32_t *len, const char **why, int still,
+                          const uint8_t *kj, uint32_t kjn, const uint8_t *bj, uint32_t bjn, NpcMore *more)
+{
+    CufFile f, g, h;
+    NpcSkel a, c;
+    uint8_t *out = NULL;
+    int same[256], to[256][2]; float w2[256][2], turn[256][9], fit[256][9], now[256][3], his[256][3];
+    NpcBone A[256], C[256];
+    *why = NULL;
+    if (!cuf_look(k, kn, &f) || f.c[4] || f.c[5] != 1) { *why = "his model isn't as expected"; return NULL; }
+    if (!cuf_look(b, bn, &g) || g.c[4]) { *why = "the other body isn't as expected"; return NULL; }
+    if (!npc_skel(ks, ksn, &a) || a.n != f.c[2] || !npc_skel(bs, bsn, &c) || c.n != g.c[2] || !npc_rest(&a, k + f.mats_end, A) || !npc_rest(&c, b + g.mats_end, C)) { *why = "a skeleton isn't as expected"; return NULL; }
+    for (uint32_t i = 0; i < c.n; i++) same[i] = npc_find(&a, (const char *)c.at + 76 * i);
+    same[0] = 0;
+    static const char *const leg[3] = {"Lthigh", "Lknee", "Lankle"};
+    int la[3], lc[3];
+    for (int i = 0; i < 3; i++) if ((la[i] = npc_find(&a, leg[i])) < 0 || (lc[i] = npc_find(&c, leg[i])) < 0) { *why = "a skeleton isn't as expected"; return NULL; }
+    const float ha = npc_far(A[la[0]].at, A[la[1]].at) + npc_far(A[la[1]].at, A[la[2]].at) + A[la[2]].at[1], hc = npc_far(C[lc[0]].at, C[lc[1]].at) + npc_far(C[lc[1]].at, C[lc[2]].at) + C[lc[2]].at[1], big = ha / hc;
+    if (!(big > .5f && big < 2)) { *why = "the other body is too large or too small"; return NULL; }
+    /* each bone's turn from its rest to his, and where it is then */
+    for (uint32_t i = 0; i < c.n; i++) {
+        if (i && same[i] < 0) memcpy(turn[i], turn[C[i].up], sizeof turn[i]);
+        else {
+            const float *p = A[same[i]].r, *q = C[i].r;
+            for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) turn[i][3 * x + y] = p[3 * x] * q[3 * y] + p[3 * x + 1] * q[3 * y + 1] + p[3 * x + 2] * q[3 * y + 2];
+        }
+        if (!i) { for (int j = 0; j < 3; j++) now[0][j] = C[0].at[j] * big; continue; }
+        float d[3], e[3]; const int up = C[i].up;
+        for (int j = 0; j < 3; j++) d[j] = (C[i].at[j] - C[up].at[j]) * big;
+        npc_turn(turn[up], d, e);
+        for (int j = 0; j < 3; j++) now[i][j] = now[up][j] + e[j];
+    }
+    /* The hands. His fingers' moves and the place of a hilt in his hand are made for his hand, so theirs is fitted to it: the palm turned
+       and stretched so that its knuckles come where his are, and each piece of a finger laid from his joint to his next one. A hand
+       smaller than his keeps its size (small: how much of his): it gets his hand's shape in small, and the hilt comes closer instead. */
+    float small[2] = {1, 1};                              /* (still: for a picture, with nothing to hold: the hands as they were made) */
+    for (uint32_t i = 0; i < c.n; i++) for (int j = 0; j < 9; j++) fit[i][j] = turn[i][j] * big;
+    for (int s = 0; s < 2; s++) {
+        static const char *const name[2][4] = {{"Lwrist", "Lindex01", "Lpinky01", "Lring01"}, {"Rwrist", "Rindex01", "Rpinky01", "Rring01"}};
+        int t[3], h[3];
+        if (still) {
+            const int w = npc_find(&c, name[s][0]); float same_way = 0;
+            for (int j = 0; w > 0 && j < 9; j++) same_way += turn[w][j] * turn[C[w].up][j];
+            if (same_way > 2.5f) continue;                /* (1 + 2 cos of the angle: its wrist turns like his; each finger as it is) */
+            for (uint32_t i = w > 0 ? (uint32_t)w : c.n; i < c.n; i++) {
+                const int up = C[i].up; uint32_t p = i; float d[3], e[3];
+                while (p > (uint32_t)w) p = (uint32_t)C[p].up;
+                if (p != (uint32_t)w || up < 0) continue;
+                memcpy(turn[i], turn[up], sizeof turn[i]); memcpy(fit[i], fit[up], sizeof fit[i]);   /* (straight on from the forearm) */
+                for (int j = 0; j < 3; j++) d[j] = C[i].at[j] - C[up].at[j];
+                npc_turn(fit[up], d, e);
+                for (int j = 0; j < 3; j++) now[i][j] = now[up][j] + e[j];
+            }
+            continue;
+        }
+        for (int j = 0; j < 3; j++) { t[j] = npc_find(&c, name[s][j]); h[j] = npc_find(&a, name[s][j]); }
+        if (t[2] < 0 || h[2] < 0) { t[2] = npc_find(&c, name[s][3]); h[2] = npc_find(&a, name[s][3]); }
+        if (t[0] < 1 || h[0] < 1 || t[1] <= t[0] || h[1] < 1 || t[2] <= t[0] || h[2] < 1) continue;
+        float F[2][9], ln[2][2], palm[9], pt[9];          /* each hand's own axes: from thumb to little finger, across the palm, along it */
+        int bad = 0;
+        for (int e = 0; e < 2; e++) {
+            const NpcBone *b0 = e ? A : C; const int *q = e ? h : t; float x[3], y[3], z[3], d = 0, lx, ly = 0;
+            for (int j = 0; j < 3; j++) { z[j] = (b0[q[1]].at[j] + b0[q[2]].at[j]) / 2 - b0[q[0]].at[j]; x[j] = b0[q[2]].at[j] - b0[q[1]].at[j]; }
+            const float lz = sqrtf(z[0] * z[0] + z[1] * z[1] + z[2] * z[2]) + 1e-6f;
+            for (int j = 0; j < 3; j++) { z[j] /= lz; d += x[j] * z[j]; }
+            for (int j = 0; j < 3; j++) x[j] -= d * z[j];
+            lx = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) + 1e-6f;
+            for (int j = 0; j < 3; j++) x[j] /= lx;
+            for (int j = 0; j < 3; j++) { y[j] = z[(j + 1) % 3] * x[(j + 2) % 3] - z[(j + 2) % 3] * x[(j + 1) % 3]; ly += y[j] * y[j]; }
+            if (!(lz > .02f && lx > .02f && ly > .5f)) bad = 1;
+            for (int j = 0; j < 3; j++) { F[e][j] = x[j]; F[e][3 + j] = y[j]; F[e][6 + j] = z[j]; }
+            ln[e][0] = lx; ln[e][1] = lz;
+        }
+        const float wide = ln[1][0] / ln[0][0], far = ln[1][1] / ln[0][1], own = big / sqrtf(wide * far), k0 = own < .97f ? own : 1, st[3] = {wide * k0, sqrtf(wide * far) * k0, far * k0};
+        if (bad || !(wide > .3f && wide < 3 && far > .3f && far < 3) || !(k0 > .4f)) continue;
+        small[s] = k0;
+        for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) {
+            palm[3 * x + y] = pt[3 * x + y] = 0;
+            for (int e = 0; e < 3; e++) { const float v = F[1][3 * e + x] * F[0][3 * e + y]; pt[3 * x + y] += v; palm[3 * x + y] += v * st[e]; }
+        }
+        for (uint32_t i = (uint32_t)t[0]; i < c.n; i++) {
+            const int up = C[i].up; uint32_t p = i;
+            while (p > (uint32_t)t[0]) p = (uint32_t)C[p].up;
+            if (p != (uint32_t)t[0]) continue;
+            if (i == p) { memcpy(turn[i], pt, sizeof pt); memcpy(fit[i], palm, sizeof palm); continue; }
+            memcpy(turn[i], turn[up], sizeof turn[i]); memcpy(fit[i], fit[up], sizeof fit[i]);
+            float d[3], e[3];
+            for (int j = 0; j < 3; j++) d[j] = C[i].at[j] - C[up].at[j];
+            npc_turn(fit[up], d, e);
+            const int mine = same[i] > 0 && _strnicmp((const char *)c.at + 76 * i + 1, "saber", 5);
+            for (int j = 0; j < 3; j++) now[i][j] = mine ? now[p][j] + (A[same[i]].at[j] - A[h[0]].at[j]) * k0 : now[up][j] + e[j];
+            if (!mine) continue;
+            uint32_t k = i + 1;                           /* the next joint */
+            while (k < c.n && (C[k].up != (int)i || same[k] < 1)) k++;
+            if (k >= c.n || A[same[k]].up != same[i]) continue;   /* (the tip: goes on like the piece before it) */
+            float g[3], l0 = 0, l1 = 0, q[3], w = 0;
+            for (int j = 0; j < 3; j++) d[j] = C[k].at[j] - C[i].at[j];
+            npc_turn(turn[up], d, g);
+            for (int j = 0; j < 3; j++) { e[j] = (A[same[k]].at[j] - A[same[i]].at[j]) * k0; l0 += g[j] * g[j]; l1 += e[j] * e[j]; }
+            l0 = sqrtf(l0) + 1e-6f; l1 = sqrtf(l1) + 1e-6f;
+            for (int j = 0; j < 3; j++) { g[j] /= l0; e[j] /= l1; w += g[j] * e[j]; }
+            if (w < -.5f || l1 / l0 > 4 || l1 / l0 < .25f) continue;
+            for (int j = 0; j < 3; j++) q[j] = g[(j + 1) % 3] * e[(j + 2) % 3] - g[(j + 2) % 3] * e[(j + 1) % 3];
+            float R[9], m[9]; const float o = 1 / (1 + w), thick = st[1], more = l1 / l0 - thick;
+            for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) R[3 * x + y] = q[x] * q[y] * o + (x == y ? w : 0) + (y == (x + 1) % 3 ? -q[(x + 2) % 3] : y == (x + 2) % 3 ? q[(x + 1) % 3] : 0);
+            for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) { m[3 * x + y] = 0; for (int z = 0; z < 3; z++) m[3 * x + y] += R[3 * x + z] * turn[up][3 * z + y]; }
+            memcpy(turn[i], m, sizeof m);
+            for (int j = 0; j < 3; j++) d[j] = (C[k].at[j] - C[i].at[j]) / l0;
+            for (int x = 0; x < 3; x++) for (int y = 0; y < 3; y++) fit[i][3 * x + y] = m[3 * x + y] * thick + e[x] * d[y] * more;
+        }
+    }
+    const float lift = A[la[0]].at[1] - now[lc[0]][1];
+    for (uint32_t i = 0; i < c.n; i++) now[i][1] += lift;
+    int add[256], adds = more ? npc_added(&a, &c, C, same, bj, bjn, add) : 0;
+    if (more) memset(more, 0, sizeof *more);
+    /* his bones where the other body has them (the sabers and what only he has: as far from their parents as before) */
+    for (uint32_t i = 0; i < a.n; i++) {
+        const char *nm = (const char *)a.at + 76 * i; const int x = i ? npc_find(&c, nm) : -1;
+        for (int j = 0; j < 3; j++) his[i][j] = !i ? A[0].at[j] : x > 0 && _strnicmp(nm + 1, "saber", 5) ? now[x][j] : his[A[i].up][j] + A[i].at[j] - A[A[i].up].at[j];
+    }
+    if (adds) {
+        int all[256];
+        memcpy(all, same, sizeof all);
+        for (int i = 0; i < adds; i++) all[add[i]] = (int)a.n + i;
+        more->jug = npc_cloths(kj, kjn, bj, bjn, &a, A, &c, C, all, now, his, turn, big, &more->jugn);
+        const uint32_t end = (uint32_t)(a.at - ks) + 76 * a.n;
+        more->skb = more->jug ? malloc(ksn + 76u * (uint32_t)adds) : NULL;
+        if (more->skb) {                                  /* his skeleton, theirs after his last bone */
+            uint8_t *o = more->skb;
+            memcpy(o, ks, end); memcpy(o + end + 76 * adds, ks + end, ksn - end);
+            cuf_put(o + (a.at - ks) - 4, a.n + (uint32_t)adds);
+            for (int i = 0; i < adds; i++) {
+                const int x = add[i]; uint8_t *q = o + end + 76 * i; const float *r = C[x].r; int last = i;
+                memcpy(q, c.at + 76 * x, 76);
+                cuf_put(q + 28, (uint32_t)all[C[x].up]); cuf_put(q + 32, 0xFFFFFFFFu);   /* what it hangs from; no other side */
+                for (int u = 0; u < 3; u++) for (int v = 0; v < 3; v++) cuf_putf(q + 36 + 4 * (3 * u + v), turn[x][3 * u] * r[v] + turn[x][3 * u + 1] * r[3 + v] + turn[x][3 * u + 2] * r[6 + v]);
+                for (int z = i + 1; z < adds; z++) { int p = add[z]; while (p > x) p = C[p].up; if (p != x) break; last = z; }
+                cuf_put(q + 72, a.n + (uint32_t)last);    /* the last one that hangs from it */
+            }
+            more->skbn = ksn + 76u * (uint32_t)adds; more->n = adds;
+            memcpy(same, all, sizeof all);
+        } else { free(more->jug); more->jug = NULL; adds = 0; }
+    }
+    uint8_t kind[256]; memset(kind, 0, sizeof kind);      /* 1: a cape from the shoulders (spread out at rest, so brought in), 2: a gun or staff in the hand (left out) */
+    for (uint32_t i = 1; i < c.n; i++) {
+        const char *nm = (const char *)c.at + 76 * i; uint32_t p = i;
+        while (C[p].up > 0 && npc_cloth((const char *)c.at + 76 * C[p].up)) p = (uint32_t)C[p].up;
+        kind[i] = same[i] >= 0 ? 0 : !_strnicmp(nm, "wep_", 4) ? 2 : npc_cloth(nm) && now[p][1] > 4.7f ? 1 : 0;
+    }
+    for (uint32_t i = 0; i < c.n; i++) npc_carry(&a, &c, same, i, now[i], to[i], w2[i]);
+    for (int s = 0; s < 2; s++) {                         /* (a smaller hand: where his moves put the hilt, seen from the wrist, is the bone's place at rest and this) */
+        static const float held[2][3] = {{.0555f, .7469f, -.5213f}, {-.0540f, .7591f, -.5300f}};
+        const int q = npc_find(&a, s ? "Rsaber" : "Lsaber"), w = npc_find(&a, s ? "Rwrist" : "Lwrist");
+        float by[3];
+        if (small[s] == 1 || q < 1 || w < 1 || A[q].up != w) continue;
+        for (int j = 0; j < 3; j++) by[j] = (small[s] - 1) * (A[q].at[j] - A[w].at[j] + held[s][j]);
+        for (uint32_t i = (uint32_t)q; i < a.n; i++) {
+            uint32_t p = i;
+            while (p > (uint32_t)q) p = (uint32_t)A[p].up;
+            if (p == (uint32_t)q) for (int j = 0; j < 3; j++) his[i][j] += by[j];
+        }
+    }
+    int grip[2]; float axis[2][3];                        /* the hilts' bones, and which way each one's blade points */
+    for (int s = 0; s < 2; s++) {
+        const int q = grip[s] = npc_find(&a, s ? "Rsaber" : "Lsaber"), e = npc_find(&a, s ? "Rsaber_end" : "Lsaber_end");
+        const float l = q > 0 && e > 0 ? npc_far(A[q].at, A[e].at) : 0;
+        if (l < .01f) { grip[s] = -1; continue; }
+        for (int j = 0; j < 3; j++) axis[s][j] = (A[e].at[j] - A[q].at[j]) / l;
+    }
+    /* his one list of bones: each number in a vertex is a place in it; where in it each bone is */
+    const uint32_t kl = f.mats_end + f.c[2] * 44, kb = cuf_u(k + kl); uint8_t in_list[256], his_list[256] = {0};
+    memset(in_list, 0, sizeof in_list);
+    if (kb > 255) { *why = "his model isn't as expected"; goto out; }
+    for (uint32_t i = 0; i < kb; i++) if (cuf_u(k + kl + 4 + 4 * i) < 255) in_list[cuf_u(k + kl + 4 + 4 * i)] = (uint8_t)i;
+    const uint32_t kparts = f.cnt + 28 + 8 + 128, kp = cuf_u(k + f.list), bp = cuf_u(b + g.list);
+    /* with bones added, the other's pieces have a list of their own, of what they use: one list holds 128 at most */
+    int ids1[256]; uint32_t ids1n = 0;
+    if (adds) {
+        memset(in_list, 0, sizeof in_list);
+        for (uint32_t i = 0; i < c.n; i++) for (int e = 0; e < 2; e++) {
+            const int t = to[i][e]; uint32_t x = 0;
+            if (t < 0) continue;
+            while (x < ids1n && ids1[x] != t) x++;
+            if (x == ids1n) { in_list[t] = (uint8_t)ids1n; ids1[ids1n++] = t; }
+        }
+        if (ids1n > 128) { *why = "too many bones"; goto out; }
+        for (uint32_t i = 0; i < kb; i++) if (cuf_u(k + kl + 4 + 4 * i) < 255) his_list[cuf_u(k + kl + 4 + 4 * i)] = (uint8_t)i;
+    }
+    uint32_t in = 0;                                      /* the part of his that shows the body: "body", or "chest" where he has many */
+    for (uint32_t i = 0; i < f.c[1]; i++) if (!strcmp((const char *)k + kparts + 58 * i, "body") || !strcmp((const char *)k + kparts + 58 * i, "chest")) in = i;
+    out = calloc(1, kn + (size_t)bn + (bn >> 1) + 8192u);
+    float *place = malloc(sizeof(float) * 6 * 65536);
+    if (!out || !place) { free(place); *why = "no memory"; goto out; }
+    /* his names and parts, both ones' materials, his bones */
+    uint32_t n = f.mats_end;
+    memcpy(out, k, n);
+    cuf_put(out + f.cnt + 12, f.c[3] + g.c[3]);
+    /* (what nobody uses any more would still be loaded with its textures: it gets the name of one that is used) */
+    uint8_t used[2][1000]; const char *one = NULL;
+    memset(used, 0, sizeof used);
+    for (int who = 0; who < 2; who++) {
+        const uint8_t *d = who ? b : k; const CufFile *q = who ? &g : &f; uint32_t m = q->mats;
+        for (uint32_t j = 0; j < q->c[3]; j++) {
+            for (uint32_t i = 0; i < (who ? bp : kp); i++) if (cuf_u(d + q->list + 4 + 50 * i + 4) == j && npc_take(d, q, i, who)) used[who][j] = 1;
+            if (who && used[1][j] && !one) one = (const char *)d + m;
+            m += ((uint32_t)strlen((const char *)d + m) + 4) & ~3u;
+        }
+    }
+    if (!one || strlen(one) > 60 || (g.c[3] + f.c[3]) > 100) { free(place); *why = "the other body isn't as expected"; goto out; }
+    n = f.mats;
+    for (int who = 0; who < 2; who++) {
+        const uint8_t *d = who ? b : k; uint32_t m = who ? g.mats : f.mats;
+        for (uint32_t j = 0; j < (who ? g.c[3] : f.c[3]); j++) {
+            const char *nm = (const char *)d + m, *w = used[who][j] ? nm : one; const uint32_t l = ((uint32_t)strlen(w) + 4) & ~3u;
+            memset(out + n, 0, l); memcpy(out + n, w, strlen(w)); n += l;
+            m += ((uint32_t)strlen(nm) + 4) & ~3u;
+        }
+    }
+    if (!adds) {
+        memcpy(out + n, k + f.mats_end, f.list - f.mats_end);
+        for (uint32_t i = 0; i < a.n; i++) for (int j = 0; j < 3; j++) cuf_putf(out + n + 12 * i + 4 * j, his[i][j] - (i ? his[A[i].up][j] : 0));
+        n += f.list - f.mats_end;
+    } else {                                              /* each bone's place, the box round what it carries, two numbers; then the list */
+        const uint32_t t = a.n + (uint32_t)adds; const uint8_t *p = k + f.mats_end + 12 * a.n, *r = b + g.mats_end + 12 * c.n;
+        cuf_put(out + f.cnt + 8, t);
+        for (uint32_t i = 0; i < a.n; i++) for (int j = 0; j < 3; j++) cuf_putf(out + n + 12 * i + 4 * j, his[i][j] - (i ? his[A[i].up][j] : 0));
+        memcpy(out + n + 12 * t, p, 24 * a.n); memcpy(out + n + 36 * t, p + 24 * a.n, 4 * a.n); memcpy(out + n + 40 * t, p + 28 * a.n, 4 * a.n);
+        for (int i = 0; i < adds; i++) {
+            const int x = add[i], up = C[x].up, z = (int)cuf_u(r + 28 * c.n + 4 * x); const uint32_t q = a.n + (uint32_t)i;
+            for (int j = 0; j < 3; j++) cuf_putf(out + n + 12 * q + 4 * j, now[x][j] - (same[up] >= (int)a.n ? now[up][j] : his[same[up]][j]));
+            for (int j = 0; j < 6; j++) cuf_putf(out + n + 12 * t + 24 * q + 4 * j, cuf_f(r + 24 * x + 4 * j) * big);
+            memcpy(out + n + 36 * t + 4 * q, r + 24 * c.n + 4 * x, 4);
+            cuf_put(out + n + 40 * t + 4 * q, z > 0 && z < (int)c.n && same[z] >= (int)a.n ? (uint32_t)same[z] : 0xFFFFFFFFu);
+        }
+        n += 44 * t;
+        cuf_put(out + f.cnt + 20, 2);
+        memcpy(out + n, k + kl, 4 + 4 * kb); n += 4 + 4 * kb;
+        cuf_put(out + n, ids1n);
+        for (uint32_t i = 0; i < ids1n; i++) cuf_put(out + n + 4 + 4 * i, (uint32_t)ids1[i]);
+        n += 4 + 4 * ids1n;
+    }
+    const uint32_t list = n; uint32_t pieces = 0, geo[64]; const uint8_t *from[64]; int theirs[64]; uint32_t head[64];
+    n += 4;
+    for (int who = 0; who < 2; who++) {
+        const uint8_t *d = who ? b : k; const CufFile *q = who ? &g : &f;
+        uint32_t at = q->geo;
+        for (uint32_t i = 0; i < (who ? bp : kp); i++) {
+            const uint8_t *e = d + q->list + 4 + 50 * i;
+            const uint32_t sz = cuf_u(e + 26);
+            const int take = npc_take(d, q, i, who);
+            if (take && pieces < 64) {
+                memcpy(out + n, e, 50);
+                if (who) {
+                    cuf_put(out + n + 4, cuf_u(e + 4) + f.c[3]);
+                    cuf_put(out + n + 8, adds ? 1 : 0);
+                    out[n + 16] = (uint8_t)in; out[n + 17] = 0;
+                    cuf_put(out + n + 42, adds ? ids1n : kb);
+                }
+                head[pieces] = n; n += 50; geo[pieces] = at; from[pieces] = e; theirs[pieces++] = who;
+            }
+            at += sz;
+        }
+    }
+    cuf_put(out + list, pieces);
+    while (n & 15) out[n++] = 0;
+    float wide[3] = {1, 1, 1};
+    for (uint32_t i = 0; i < pieces && !*why; i++) {
+        const uint8_t *d = (theirs[i] ? b : k) + geo[i]; uint8_t *q = out + n;
+        const uint32_t size = cuf_u(from[i] + 26), nv = cuf_u(from[i] + 34), nt = cuf_u(from[i] + 38);
+        const uint8_t *ids = k + kl; uint32_t o = 8, z = 8;
+        if (theirs[i]) { uint32_t l = g.mats_end + g.c[2] * 44, s = cuf_u(from[i] + 8); while (s--) l += 4 + 4 * cuf_u(b + l); ids = b + l; }
+        const char *pn = (const char *)k + kparts + 58 * (from[i][16] | from[i][17] << 8); const int hilt = !theirs[i] && !_strnicmp(pn, "hilt", 4);
+        const uint32_t idn = cuf_u(ids); const float unit = 1.0f / (float)(1u << (d[3] & 31)); float most = 0;
+        if (nv > 65535) { *why = "a piece isn't as expected"; break; }
+        for (uint32_t v = 0; v < nv; v++) {               /* where each vertex is now, and which way it looks */
+            const uint32_t l = npc_vertex(d, o, size), m = l ? d[o] : 0; float p[3], u[3], x[3] = {0, 0, 0}, y[3] = {0, 0, 0}, all = 0, cape = 0; int held = -1;
+            if (!l) { *why = "a piece isn't as expected"; break; }
+            for (int j = 0; j < 3; j++) { p[j] = cuf_h(d + o + 1 + 2 * j) * unit; u[j] = cuf_h(d + o + 1 + 8 * m + 2 * j); }
+            for (uint32_t j = 0; j < m; j++) {
+                const uint32_t q0 = d[o + 7 + 8 * m + j], bone = q0 < idn ? cuf_u(ids + 4 + 4 * q0) : 0; const float w = fabsf((float)cuf_h(d + o + 1 + 6 * m + 2 * j)); float r[3], t[3], s[3];
+                if (bone >= (theirs[i] ? c.n : a.n)) { *why = "a piece isn't as expected"; break; }
+                if (theirs[i]) {
+                    if (kind[bone] == 1) cape += w;
+                    if (kind[bone] == 2) held = C[bone].up;
+                    for (int e = 0; e < 3; e++) r[e] = p[e] - C[bone].at[e];
+                    npc_turn(fit[bone], r, t); npc_turn(turn[bone], u, s);
+                    for (int e = 0; e < 3; e++) { x[e] += w * (now[bone][e] + t[e]); y[e] += w * s[e]; }
+                } else {
+                    const int s = hilt && (int)bone == grip[0] ? 0 : hilt && (int)bone == grip[1] ? 1 : -1;
+                    if (s >= 0 && small[s] < 1) {         /* (a small hand: the hilt a little thinner, as long as before) */
+                        const float *q0 = A[bone].at, th = sqrtf(small[s]); float al = 0;
+                        for (int e = 0; e < 3; e++) al += (p[e] - q0[e]) * axis[s][e];
+                        for (int e = 0; e < 3; e++) p[e] = q0[e] + axis[s][e] * al + (p[e] - q0[e] - axis[s][e] * al) * th;
+                    }
+                    for (int e = 0; e < 3; e++) { x[e] += w * (p[e] + his[bone][e] - A[bone].at[e]); y[e] += w * u[e]; }   /* (his hilts: into the new hands) */
+                }
+                all += w;
+            }
+            if (*why || !(all > 0)) { *why = "a piece isn't as expected"; break; }
+            if (held >= 0) for (int j = 0; j < 3; j++) x[j] = now[held][j] * all;   /* (all in one point: nothing to see) */
+            const float side = x[0] / all;
+            if (cape > 0 && fabsf(side) > .4f) x[0] -= (side < 0 ? -1.f : 1.f) * (fabsf(side) - .4f) * .6f * cape * fmaxf(0, fminf(1, (4.9f - x[1] / all) / .7f));
+            const float ln = 32767.f / (sqrtf(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]) + 1e-3f);
+            for (int j = 0; j < 3; j++) {
+                place[6 * v + j] = x[j] / all; place[6 * v + 3 + j] = y[j] * ln;
+                if (fabsf(x[j] / all) > most) most = fabsf(x[j] / all);
+                if (theirs[i] && fabsf(x[j] / all - his[0][j]) > wide[j]) wide[j] = fabsf(x[j] / all - his[0][j]);
+            }
+            o += l;
+        }
+        if (*why) break;
+        int bits = (d[3] & 31) > 14 ? 14 : d[3] & 31;     /* (the unit of the places and of the weights alike: a whole weight is 1 << bits) */
+        while (bits > 0 && most * (float)(1u << bits) > 32700.f) bits--;
+        if (!(most < 1000) || o + 6 * nt > size) { *why = "a piece isn't as expected"; break; }
+        memcpy(q, d, 8); q[3] = (uint8_t)bits;
+        o = 8;
+        for (uint32_t v = 0; v < nv; v++) {
+            const uint32_t l = npc_vertex(d, o, size), m = d[o]; int id[17], used = 0; float w[17];
+            for (uint32_t j = 0; j < m; j++) {            /* its bones, now his: the same one twice is one, and four at most */
+                const uint32_t q0 = d[o + 7 + 8 * m + j]; const float x = fabsf((float)cuf_h(d + o + 1 + 6 * m + 2 * j));
+                for (int e = 0; e < 2; e++) {
+                    const uint32_t bone = q0 < idn ? cuf_u(ids + 4 + 4 * q0) : 0; const int t = theirs[i] ? to[bone][e] : e ? -1 : (int)bone; const float y = x * (theirs[i] ? w2[bone][e] : 1);
+                    if (t < 0 || y <= 0) continue;
+                    int s = 0;
+                    while (s < used && id[s] != t) s++;
+                    if (s == used) { id[used] = t; w[used++] = 0; }
+                    w[s] += y;
+                }
+            }
+            if (!used) { id[0] = 0; w[0] = 1; used = 1; }
+            for (int x = 0; x < used; x++) for (int y = x + 1; y < used; y++) if (w[y] > w[x]) { const float t = w[x]; const int u = id[x]; w[x] = w[y]; id[x] = id[y]; w[y] = t; id[y] = u; }
+            if (used > 4) used = 4;
+            float all = 0; int left = 1 << bits;
+            for (int j = 0; j < used; j++) all += w[j];
+            uint8_t *r = q + z;
+            r[0] = (uint8_t)used;
+            for (int j = 0; j < used; j++) {
+                for (int e = 0; e < 3; e++) { const int x = (int)lrintf(place[6 * v + e] * (float)(1u << bits)); r[1 + 6 * j + 2 * e] = (uint8_t)(x >> 8); r[2 + 6 * j + 2 * e] = (uint8_t)x; }
+                r[7 + 8 * used + j] = adds && !theirs[i] ? his_list[id[j]] : in_list[id[j]];
+            }
+            for (int j = used - 1; j >= 0; j--) { const int x = j ? (int)lrintf((float)(1 << bits) * w[j] / all) : left; left -= x; r[1 + 6 * used + 2 * j] = (uint8_t)(x >> 8); r[2 + 6 * used + 2 * j] = (uint8_t)x; }
+            for (int e = 0; e < 3; e++) { const int x = (int)lrintf(place[6 * v + 3 + e]); r[1 + 8 * used + 2 * e] = (uint8_t)(x >> 8); r[2 + 8 * used + 2 * e] = (uint8_t)x; }
+            memcpy(r + 7 + 9 * used, d + o + 7 + 9 * m, 4);
+            z += 11 + 9 * (uint32_t)used; o += l;
+        }
+        q[4] = 0; q[5] = (uint8_t)(z >> 16); q[6] = (uint8_t)(z >> 8); q[7] = (uint8_t)z;
+        memcpy(q + z, d + o, 6 * nt); z += 6 * nt;
+        while (z & 31) q[z++] = 0;
+        cuf_put(out + head[i] + 26, z);
+        n += z;
+        if (n > kn + bn + (bn >> 1)) { *why = "the new model is too large"; break; }
+    }
+    free(place);
+    uint8_t *pt = out + kparts + 58 * in;                 /* the part's size, for what is out of sight: seen from the root, whose axes are x, z, y */
+    cuf_put(pt + 30, 0);
+    for (int j = 0; j < 3; j++) { const float v = wide[j == 0 ? 0 : 3 - j] * 1.05f; cuf_putf(pt + 34 + 4 * j, -v); cuf_putf(pt + 46 + 4 * j, v); }
+    *len = n;
+    if (!*why && (!cuf_look(out, n, &h) || pieces < 2)) *why = "the new model didn't come out right";
+out:
+    if (*why) { if (more) { free(more->skb); free(more->jug); memset(more, 0, sizeof *more); } free(out); return NULL; }
+    return out;
+}
+/* A picture of it for the costume screen, there is none on the disc: the finished model drawn from the front, arms let down, in the
+   colours of its own texture, over 128 x 256 pixels (4 bytes each in the graphics chip's tiles), placed like the game's other nine. */
+static void npc_tex(const uint8_t *t, int w, int x, int y, float *rgb)   /* one point of a texture (CMPR: blocks of 8 x 8, four 4 x 4 in each) */
+{
+    x &= w - 1; y &= w - 1;
+    const uint8_t *q = t + ((y >> 3) * (w >> 3) + (x >> 3)) * 32 + ((y >> 2 & 1) * 2 + (x >> 2 & 1)) * 8;
+    const int a = q[0] << 8 | q[1], b = q[2] << 8 | q[3], s = q[4 + (y & 3)] >> (6 - 2 * (x & 3)) & 3;
+    const float A[3] = {(a >> 11) / 31.f, (a >> 5 & 63) / 63.f, (a & 31) / 31.f}, B[3] = {(b >> 11) / 31.f, (b >> 5 & 63) / 63.f, (b & 31) / 31.f};
+    const float m = s == 0 ? 1 : s == 1 ? 0 : a > b ? (s == 2 ? 2 / 3.f : 1 / 3.f) : .5f;
+    for (int i = 0; i < 3; i++) rgb[i] = A[i] * m + B[i] * (1 - m);
+}
+#ifndef NPC_ARM
+#define NPC_ARM 1.14f                                    /* how far the arms are let down, radians */
+#define NPC_LARGE 53.f                                   /* pixels for one of the game's units of length */
+#define NPC_FADE 172                                     /* where it starts to fade out below */
+#endif
+static int npc_draw(const uint8_t *d, uint32_t n, const uint8_t *ks, uint32_t ksn, const char *const *mat, const uint8_t *const *tex, const int *tw, int texs, uint8_t *px)
+{
+    CufFile f; NpcSkel a;
+    enum {W = 128, H = 256, S = 3};                       /* (drawn three times as large, then made small) */
+    if (!cuf_look(d, n, &f) || !npc_skel(ks, ksn, &a)) return 0;
+    float *z = malloc(sizeof(float) * W * S * H * S), *c = calloc(3 * W * S * H * S, sizeof(float));
+    uint8_t arm[256]; double piv[2][3] = {{0}};
+    int drawn = 0; float top = 0;
+    if (!z || !c) { free(z); free(c); return 0; }
+    for (int i = 0; i < W * S * H * S; i++) z[i] = -1e9f;
+    memset(arm, 0, sizeof arm);
+    for (uint32_t i = 0; i < a.n; i++) {                  /* the bones of each arm */
+        const char *nm = (const char *)a.at + 76 * i; const uint32_t up = cuf_u(a.at + 76 * i + 28);
+        arm[i] = !_stricmp(nm, "Larm") ? 1 : !_stricmp(nm, "Rarm") ? 2 : i ? arm[up] : 0;
+    }
+    const uint32_t parts = f.cnt + 28 + 8 + 128;
+    for (int pass = 0; pass < 2; pass++) {
+        uint32_t at = f.geo;
+        for (uint32_t i = 0, k = cuf_u(d + f.list); i < k; i++) {
+            const uint8_t *q = d + f.list + 4 + 50 * i, *g = d + at; const uint32_t size = cuf_u(q + 26), nv = cuf_u(q + 34), nt = cuf_u(q + 38);
+            at += size;
+            if (npc_own(d + parts + 58 * (q[16] | q[17] << 8)) || nv > 20000) continue;
+            uint32_t m = f.mats; int ti = -1;
+            for (uint32_t j = cuf_u(q + 4); j--; ) m += ((uint32_t)strlen((const char *)d + m) + 4) & ~3u;
+            for (int j = 0; j < texs; j++) if (!_stricmp((const char *)d + m, mat[j])) ti = j;
+            if (ti < 0) continue;
+            float *v = malloc(sizeof(float) * 8 * (nv + 1)); uint32_t o = 8, r = 0;
+            if (!v) continue;
+            const float s = 1.0f / (float)(1u << (g[3] & 31));
+            for (; r < nv; r++) {
+                const uint32_t l = npc_vertex(g, o, size), b = g[o]; float *p = v + 8 * r, w[3] = {0, 0, 0};
+                if (!l) break;
+                for (int j = 0; j < 3; j++) { p[j] = cuf_h(g + o + 1 + 2 * j) * s; p[3 + j] = cuf_h(g + o + 1 + 8 * b + 2 * j) / 32768.f; }
+                p[6] = cuf_h(g + o + 7 + 9 * b) / 1024.f; p[7] = cuf_h(g + o + 9 + 9 * b) / 1024.f;
+                for (uint32_t j = 0; j < b; j++) w[arm[g[o + 7 + 8 * b + j]]] += fabsf((float)cuf_h(g + o + 1 + 6 * b + 2 * j)) * s;
+                for (int e = 0; e < 2; e++) {
+                    if (w[1 + e] <= 0) continue;
+                    if (!pass) { const double y = w[1 + e] * w[0]; piv[e][0] += p[0] * y; piv[e][1] += p[1] * y; piv[e][2] += y; continue; }   /* the shoulder: where arm and body share */
+                    const float t = (e ? 1.f : -1.f) * -NPC_ARM * (w[1 + e] > 1 ? 1 : w[1 + e]), cs = cosf(t), sn = sinf(t);
+                    const float X = p[0] - (float)piv[e][0], Y = p[1] - (float)piv[e][1], nx = p[3];
+                    p[0] = (float)piv[e][0] + X * cs - Y * sn; p[1] = (float)piv[e][1] + X * sn + Y * cs;
+                    p[3] = nx * cs - p[4] * sn; p[4] = nx * sn + p[4] * cs;
+                }
+                if (p[1] > top) top = p[1];
+                o += l;
+            }
+            if (pass && r == nv && o + 6 * nt <= size)
+                for (uint32_t t = 0; t < nt; t++) {
+                    const uint8_t *e = g + o + 6 * t; const float *p[3]; float x[3], y[3]; int bad = 0;
+                    for (int j = 0; j < 3; j++) {
+                        const uint32_t w = (uint32_t)e[2 * j] << 8 | e[2 * j + 1];
+                        if (w >= nv) { bad = 1; break; }
+                        p[j] = v + 8 * w;
+                        x[j] = (64.f - p[j][0] * NPC_LARGE) * S; y[j] = (8.f + (top - p[j][1]) * NPC_LARGE) * S;
+                    }
+                    if (bad) continue;
+                    const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+                    if (fabsf(area) < 1e-4f) continue;
+                    int ax = (int)floorf(fminf(x[0], fminf(x[1], x[2]))), bx = (int)ceilf(fmaxf(x[0], fmaxf(x[1], x[2]))), ay = (int)floorf(fminf(y[0], fminf(y[1], y[2]))), by = (int)ceilf(fmaxf(y[0], fmaxf(y[1], y[2])));
+                    if (ax < 0) ax = 0; if (ay < 0) ay = 0; if (bx > W * S - 1) bx = W * S - 1; if (by > H * S - 1) by = H * S - 1;
+                    for (int Y = ay; Y <= by; Y++) for (int X = ax; X <= bx; X++) {
+                        const float px_ = X + .5f, py = Y + .5f, u = ((x[1] - px_) * (y[2] - py) - (x[2] - px_) * (y[1] - py)) / area, w = ((x[2] - px_) * (y[0] - py) - (x[0] - px_) * (y[2] - py)) / area, l = 1 - u - w;
+                        if (u < 0 || w < 0 || l < 0) continue;
+                        const float depth = u * p[0][2] + w * p[1][2] + l * p[2][2]; const int i2 = Y * W * S + X;
+                        if (depth <= z[i2]) continue;
+                        float nn[3], rgb[3];
+                        for (int j = 0; j < 3; j++) nn[j] = u * p[0][3 + j] + w * p[1][3 + j] + l * p[2][3 + j];
+                        const float ln = 1.f / (sqrtf(nn[0] * nn[0] + nn[1] * nn[1] + nn[2] * nn[2]) + 1e-6f);
+                        for (int j = 0; j < 3; j++) nn[j] *= ln;
+                        npc_tex(tex[ti], tw[ti], (int)floorf((u * p[0][6] + w * p[1][6] + l * p[2][6]) * tw[ti]), (int)floorf((u * p[0][7] + w * p[1][7] + l * p[2][7]) * tw[ti]), rgb);
+                        const float key = fmaxf(0, nn[0] * .35f + nn[1] * .45f + nn[2] * .82f), rim = powf(fmaxf(0, 1 - fabsf(nn[2])), 3) * .18f, lit = .22f + 1.0f * key;
+                        z[i2] = depth; drawn++;
+                        for (int j = 0; j < 3; j++) c[3 * i2 + j] = rgb[j] * lit + rim;
+                    }
+                }
+            free(v);
+        }
+        if (!pass) for (int e = 0; e < 2; e++) { 
+            if (piv[e][2] > 0) { piv[e][0] /= piv[e][2]; piv[e][1] /= piv[e][2]; continue; }
+            piv[e][0] = piv[e][1] = 0;                    /* (nothing shared, as on a droid: the arm's own bone) */
+            const int at = npc_find(&a, e ? "Rarm" : "Larm");
+            for (int i = at, k = 0; i > 0 && k < 64; i = (int)cuf_u(a.at + 76 * i + 28), k++) for (int j = 0; j < 2; j++) piv[e][j] += cuf_f(d + f.mats_end + 12 * i + 4 * j);
+            for (int j = 0; j < 2; j++) piv[e][j] += cuf_f(d + f.mats_end + 4 * j);
+        }
+    }
+    if (drawn > 3000)
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
+            float s[3] = {0, 0, 0}; int k = 0;
+            for (int j = 0; j < S * S; j++) { const int i = (y * S + j / S) * W * S + x * S + j % S; if (z[i] > -1e8f) { k++; for (int q = 0; q < 3; q++) s[q] += c[3 * i + q]; } }
+            const float fade = y < NPC_FADE ? 1 : y > NPC_FADE + 28 ? 0 : (NPC_FADE + 28 - y) / 28.f, al = (float)k / (S * S) * fade;
+            uint8_t *q = px + ((y >> 2) * (W >> 2) + (x >> 2)) * 64 + ((y & 3) * 4 + (x & 3)) * 2;
+            uint8_t v[3] = {0, 0, 0};
+            if (k) for (int j = 0; j < 3; j++) { const float g = s[j] / k; v[j] = (uint8_t)(255 * (g < 0 ? 0 : g > 1 ? 1 : g)); }
+            q[0] = (uint8_t)(255 * al); q[1] = v[0]; q[32] = v[1]; q[33] = v[2];
+        }
+    free(z); free(c);
+    return drawn > 3000;
+}
+static uint32_t cuf_call(CPUContext *ctx, uint32_t sp, uint32_t fn, uint32_t a, uint32_t b, uint32_t c, uint32_t d)
+{
+    const CPUContext keep = *ctx;
+    ctx->r[1] = sp;
+    ctx->r[3] = a; ctx->r[4] = b; ctx->r[5] = c; ctx->r[6] = d; ctx->lr = 0x8021FD10u;
+    call_indirect(ctx, fn);
+    const uint32_t r = ctx->r[3];
+    *ctx = keep;
+    return r;
+}
+static uint8_t *cuf_all(CPUContext *ctx, uint32_t sp, uint32_t file, uint32_t buf, uint32_t *n)   /* the whole file, by the game's own reading */
+{
+    uint32_t room = 1u << 18; uint8_t *b = malloc(room);
+    *n = 0;
+    while (b) {
+        const int32_t got = (int32_t)cuf_call(ctx, sp, 0x8017B320u, file, buf, 1024, 0);
+        const uint8_t *m = nat_str(buf);
+        if (got <= 0 || got > 1024 || !m) break;
+        if (*n + 1024 > room) {
+            uint8_t *x = room < (8u << 20) ? realloc(b, room * 2) : NULL;
+            if (!x) { free(b); return NULL; }
+            b = x; room *= 2;
+        }
+        memcpy(b + *n, m, (size_t)got); *n += (uint32_t)got;
+        if (got < 1024) break;
+    }
+    return b;
+}
+static struct { unsigned made, kept, drawn; int cloth; char why[80]; } npc_n[CUF_N];
+static const char *npc_why;
+/* room below the game's stack: 24 bytes for a file, a name, 1024 to read into, and a frame for the calls */
+static uint32_t cuf_room(CPUContext *ctx) { const uint32_t base = (ctx->r[1] - 0x600u) & ~31u; MEM_WRITE32(base + 0x40u, ctx->r[1]); return base; }
+static int cuf_plain(uint32_t file) { return MEM_READ32(file) == 0x8059A3B8u; }   /* the game's plain file object */
+static void cuf_serve(uint32_t file, uint8_t *b, uint32_t n) { free(cuf_b); cuf_b = b; cuf_len = n; cuf_pos = 0; cuf_st = b && n ? file : 0; }
+static uint8_t *cuf_disc(CPUContext *ctx, uint32_t base, const char *folder, const char *name, uint32_t *n)   /* a file of the game, its folder given apart */
+{
+    const uint32_t sp = base + 0x40u, fo = base + 0x80u, path = base + 0xA0u, buf = base + 0x100u;
+    uint8_t *b = NULL;
+    const size_t fl = strlen(folder) + 1, nl = strlen(name) + 1;
+    if (fl + nl > 0x60) return NULL;
+    for (size_t i = 0; i < fl; i++) MEM_WRITE8(path + (uint32_t)i, (uint8_t)folder[i]);
+    for (size_t i = 0; i < nl; i++) MEM_WRITE8(path + (uint32_t)(fl + i), (uint8_t)name[i]);
+    cuf_call(ctx, sp, 0x8017AE60u, fo, 0, 0, 0);
+    if (cuf_call(ctx, sp, 0x8017B600u, fo, path, path + (uint32_t)fl, 1)) {
+        b = cuf_all(ctx, sp, fo, buf, n);
+        cuf_call(ctx, sp, 0x8017B500u, fo, 0, 0, 0);
+    }
+    cuf_call(ctx, sp, 0x8017AF70u, fo, 0xFFFFFFFFu, 0, 0);
+    return b;
+}
+/* the model `k` with the body of costume `w` instead of his own. a: his skeleton where it is at hand (NULL: read, from `his`) */
+static NpcMore npc_more[2];                               /* the skeleton and the cloth file that go with the model read last: his own, his in cutscenes */
+static uint8_t *npc_make(CPUContext *ctx, uint32_t base, int w, const char *his, const uint8_t *k, uint32_t kn, uint32_t *len, uint8_t *a, uint32_t an)
+{
+    char f[80]; uint32_t bn = 0, cn = 0, jn = 0, hn = 0; uint8_t *own = NULL, *b, *c, *o = NULL, *j = NULL, *h = NULL; NpcMore more = {0};
+    npc_why = "a file isn't on this disc";
+    if (!a) { snprintf(f, sizeof f, "%s.skb", his); a = own = cuf_disc(ctx, base, "skeletal", f, &an); }
+    snprintf(f, sizeof f, "%s.bfm", cuf_ours[w].model); b = cuf_disc(ctx, base, "skeletal", f, &bn);
+    snprintf(f, sizeof f, "%s.skb", cuf_ours[w].model); c = cuf_disc(ctx, base, "skeletal", f, &cn);
+    if (own && b && c) {                                  /* (not for a picture) */
+        snprintf(f, sizeof f, "%s.jug", cuf_ours[w].model); j = cuf_disc(ctx, base, "skeletal", f, &jn);
+        snprintf(f, sizeof f, "%s.jug", his); h = cuf_disc(ctx, base, "skeletal", f, &hn);
+        if (j && h) o = npc_build(k, kn, a, an, b, bn, c, cn, len, &npc_why, 0, h, hn, j, jn, &more);
+        npc_more[_stricmp(his, "apprentice_kamino") != 0] = more;   /* (the ones before were let go when the model was asked for) */
+        npc_n[w].cloth = more.n;
+        free(j); free(h);
+    }
+    if (a && b && c && !o) o = npc_build(k, kn, a, an, b, bn, c, cn, len, &npc_why, !own, NULL, 0, NULL, 0, NULL);   /* (as it was before: on his own bones) */
+    if (!o) snprintf(npc_n[w].why, sizeof npc_n[w].why, "%s", npc_why);
+    free(own); free(b); free(c);
+    return o;
+}
+static int his_model(uint32_t at, char *name, size_t room)   /* a file's name without folder and ending: 0 his model, 1 his in cutscenes, -1 another */
+{
+    const char *nm = (const char *)nat_str(at); int i = 0;
+    if (!nm) return -1;
+    for (const char *p = nm; *p && p - nm < 120; p++) if (*p == '\\' || *p == '/') i = (int)(p - nm) + 1;
+    snprintf(name, room, "%.60s", nm + i);
+    if (strchr(name, '.')) *strchr(name, '.') = 0;
+    return !_stricmp(name, "apprentice_kamino") ? 0 : !_stricmp(name, "apprentice_kamino_cine") ? 1 : -1;
+}
+/* 8021A300 (r4 the file, r5 its name): a skeleton is read, right after the model that asked for it. With a cape's bones in his model,
+   his skeleton with the same bones (npc_build made both) - the two always go together. */
+static unsigned cape_sk_n, cape_jug_n, cape_no_n;
+void rt_cape_skel(CPUContext *ctx)
+{
+    char name[64];
+    if (cuf_busy || (!npc_more[0].n && !npc_more[1].n)) return;
+    const int k = his_model(ctx->r[5], name, sizeof name);
+    if (k < 0 || !npc_more[k].n) return;
+    uint8_t *b = cuf_plain(ctx->r[4]) ? malloc(npc_more[k].skbn) : NULL;
+    if (!b) { cape_no_n++; return; }
+    memcpy(b, npc_more[k].skb, npc_more[k].skbn);
+    cuf_serve(ctx->r[4], b, npc_more[k].skbn);
+    cape_sk_n++;
+}
+/* 801B53A0 (r3 the file's name): a cloth file is asked for. The game keeps those it has read until the level goes (how many: r13 - 20628;
+   at 805FEC08: each one's memory +1584, name +1784, 64 long, size +4984): ours is put there under the name asked for, so it is found. One
+   left from another costume loses its name. */
+void rt_cape_cloth(CPUContext *ctx)
+{
+    static uint32_t ours[2]; char name[64];
+    if (cuf_busy) return;
+    const int k = his_model(ctx->r[3], name, sizeof name);
+    if (k < 0) return;
+    const uint32_t t = 0x805FEC08u, cnt = 0x8070AEE0u - 20628u; uint32_t n = MEM_READ32(cnt);
+    const NpcMore *m = &npc_more[k]; const char *path = (const char *)nat_str(ctx->r[3]);
+    if (n > 50 || !path || strlen(path) > 62 || (!m->n && !ours[k])) return;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint32_t at = MEM_READ32(t + 1584u + 4u * i); const char *w = (const char *)nat_str(t + 1784u + 64u * i);
+        if (!w || _stricmp(w, path)) continue;
+        if (m->n && at == ours[k] && MEM_READ32(t + 4984u + 4u * i) == m->jugn && !memcmp(nat_str(at), m->jug, m->jugn)) return;   /* (it is there) */
+        if (m->n || at == ours[k]) MEM_WRITE8(t + 1784u + 64u * i, 0);
+    }
+    ours[k] = 0;
+    if (!m->n) return;
+    const uint32_t base = cuf_room(ctx), at = n < 50 ? cuf_call(ctx, base + 0x40u, 0x80179CA0u, m->jugn + 1, 0, 0, 0) : 0; uint8_t *to = at ? (uint8_t *)nat_str(at) : NULL;
+    if (!to) { cape_no_n++; return; }                     /* (then the game's own: the cape hangs still) */
+    memcpy(to, m->jug, m->jugn); to[m->jugn] = 0;
+    MEM_WRITE32(t + 1584u + 4u * n, at); MEM_WRITE32(t + 4984u + 4u * n, m->jugn);
+    for (uint32_t i = 0; i <= strlen(path); i++) MEM_WRITE8(t + 1784u + 64u * n + i, (uint8_t)path[i]);
+    MEM_WRITE32(cnt, n + 1);
+    ours[k] = at; cape_jug_n++;
+}
+void rt_cuf_model(CPUContext *ctx)
+{
+    char name[64];
+    if (cuf_busy || !cuf_plain(ctx->r[4])) return;
+    const int which = his_model(ctx->r[5], name, sizeof name);
+    if (which < 0) return;
+    free(npc_more[which].skb); free(npc_more[which].jug); memset(&npc_more[which], 0, sizeof npc_more[which]);
+    if (!cuf_wear) return;
+    cuf_busy = 1; cuf_st = 0; cuf_n.why[0] = 0;
+    const uint32_t base = cuf_room(ctx), sp = base + 0x40u, fo = base + 0x80u, path = base + 0xA0u, buf = base + 0x100u;
+    static const char cuffs[] = "apprentice_shackles.bfm";   /* (its folder, "skeletal", is given apart: 8054EC10) */
+    uint8_t *k, *s = NULL, *out = NULL; uint32_t kn = 0, sn = 0, on = 0;
+    k = cuf_all(ctx, sp, ctx->r[4], buf, &kn);
+    if (cuf_wear > 1) {                                   /* somebody else's body */
+        out = k ? npc_make(ctx, base, cuf_wear - 1, name, k, kn, &on, NULL, 0) : NULL;
+        if (out) { free(k); npc_n[cuf_wear - 1].made++; } else { out = k; on = kn; npc_n[cuf_wear - 1].kept++; }
+        cuf_serve(ctx->r[4], out, on);
+        printf("%s: %s %s%s%s\n", cuf_ours[cuf_wear - 1].title, name, on != kn || out != k ? "has the other body" : "left as it is (", out == k ? npc_n[cuf_wear - 1].why : "", out == k ? ")" : "");
+        fflush(stdout);
+        cuf_busy = 0;
+        return;
+    }
+    for (uint32_t j = 0; j < sizeof cuffs; j++) MEM_WRITE8(path + j, (uint8_t)cuffs[j]);
+    cuf_call(ctx, sp, 0x8017AE60u, fo, 0, 0, 0);
+    if (cuf_call(ctx, sp, 0x8017B600u, fo, 0x8054EC10u, path, 1)) {   /* (8021F340 opens a model the same way) */
+        s = cuf_all(ctx, sp, fo, buf, &sn);
+        cuf_call(ctx, sp, 0x8017B500u, fo, 0, 0, 0);
+    } else snprintf(cuf_n.why, sizeof cuf_n.why, "the cuffs' model isn't on this disc");
+    cuf_call(ctx, sp, 0x8017AF70u, fo, 0xFFFFFFFFu, 0, 0);
+    if (k && s) out = cuf_build(k, kn, s, sn, &on);
+    free(s);
+    if (out) { free(k); cuf_n.made++; } else { out = k; on = kn; cuf_n.kept++; }   /* (his own file as it was: it has been read already) */
+    cuf_serve(ctx->r[4], out, on);
+    printf("Shackled Starkiller: %s %s%s%s\n", name, cuf_n.why[0] ? "left as it is (" : "has the cuffs", cuf_n.why, cuf_n.why[0] ? ")" : "");
+    fflush(stdout);
+    cuf_busy = 0;
+}
+static uint8_t *cuf_costume(const uint8_t *d, uint32_t n, uint32_t *len)   /* gamedata.gxb with the costume added after the last one */
+{
+    static const char first[] = "KaminoCostume";
+    uint32_t at = 0, p;
+    for (p = 4; p + sizeof first < n; p++) if (!memcmp(d + p, first, sizeof first)) { if (at) return NULL; at = p; }
+    if (!at) return NULL;
+    const uint32_t k = cuf_u(d + at - 4);
+    if (k != 9) return NULL;
+    p = at;
+    for (uint32_t i = 0; i < k; i++) {
+        for (int j = 0; j < 7; j++) {                     /* name, model, the PSP's, title, text, unused, level */
+            const uint32_t s = p;
+            while (p < n && d[p] >= 32 && d[p] < 127) p++;
+            if (p >= n || d[p] || p - s > 100) return NULL;
+            if (j == 1 && (p - s < 5 || _stricmp((const char *)d + p - 4, ".dfm"))) return NULL;
+            p++;
+        }
+        if (p + 4 > n || cuf_u(d + p) > 1) return NULL;
+        p += 4;
+    }
+    uint8_t *o = malloc(n + 400u * CUF_N);
+    if (!o) return NULL;
+    memcpy(o, d, p); cuf_put(o + at - 4, k + CUF_N);
+    uint32_t q = p;
+    for (int i = 0; i < CUF_N; i++) {
+        const char *w[7] = {cuf_ours[i].name, "Apprentice_Kamino.dfm", "Apprentice_Kamino_psp.dfm", cuf_ours[i].title, cuf_ours[i].text, "TBD", ""};
+        for (int j = 0; j < 7; j++) { const uint32_t l = (uint32_t)strlen(w[j]) + 1; memcpy(o + q, w[j], l); q += l; }
+        cuf_put(o + q, 1); q += 4;
+    }
+    memcpy(o + q, d + p, n - p); q += n - p;
+    *len = q;
+    return o;
+}
+void rt_cuf_data(CPUContext *ctx)                         /* (its first number was read already) */
+{
+    if (cuf_busy || !cuf_plain(ctx->r[4])) return;
+    cuf_busy = 1; cuf_st = 0;
+    const uint32_t base = cuf_room(ctx); uint32_t n = 0, on = 0;
+    uint8_t *d = cuf_all(ctx, base + 0x40u, ctx->r[4], base + 0x100u, &n), *o = d ? cuf_costume(d, n, &on) : NULL;
+    if (o) free(d); else { o = d; on = n; }
+    cuf_list = o != d ? 1 : -1;
+    cuf_serve(ctx->r[4], o, on);
+    printf("Shackled Starkiller: %s\n", cuf_list > 0 ? "in the list of costumes" : "left out (the game's list of costumes isn't as expected)");
+    fflush(stdout);
+    cuf_busy = 0;
+}
+static uint32_t cuf_entry(uint32_t list, int which)                  /* its place in the profile's list (+8 the entries, 36 bytes each, +12 how many) */
+{
+    if (cuf_list <= 0 || !nat_str(list)) return 0;
+    const uint32_t e = MEM_READ32(list + 8u), n = MEM_READ32(list + 12u);
+    for (uint32_t i = 0; i < n && i < 64; i++) {
+        if (!nat_str(e + 36 * i)) return 0;
+        const char *s = (const char *)nat_str(MEM_READ32(e + 36 * i));
+        if (s && !strcmp(s, cuf_ours[which].name)) return e + 36 * i;
+    }
+    return 0;
+}
+void rt_cuf_chosen(CPUContext *ctx) 
+{
+    cuf_wear = 0;
+    for (int i = 0; i < CUF_N; i++) { const uint32_t e = cuf_entry(ctx->r[3], i); if (e && MEM_READ32(e + 32u) == 3) cuf_wear = i + 1; }   /* (3: in use) */
+}
+static void cuf_unlock(CPUContext *ctx)                   /* the costume screen looks at what is locked: a save from before doesn't know it (0) */
+{
+    const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u);
+    if (cuf_list <= 0 || !nat_str(g)) return;
+    const uint32_t l = cuf_call(ctx, cuf_room(ctx) + 0x40u, 0x802DFAC0u, MEM_READ32(g + 0x10000u - 21596u), 0, 0, 0);
+    for (int i = 0; i < CUF_N; i++) { const uint32_t e = cuf_entry(l, i); if (e && !MEM_READ32(e + 32u)) MEM_WRITE32(e + 32u, 2); }
+}
+int rt_cuf_text(CPUContext *ctx)
+{
+    if (cuf_list <= 0) return 0;
+    const char *s = (const char *)nat_str(ctx->r[4]);
+    int ours = 0;
+    for (int i = 0; s && i < CUF_N; i++) if (*s == *cuf_ours[i].title || *s == *cuf_ours[i].text) ours |= !strcmp(s, cuf_ours[i].title) || !strcmp(s, cuf_ours[i].text);
+    if (!ours) return 0;
+    call_indirect(ctx, 0x8012FD60u);                      /* the same for a text as it stands */
+    return 1;
+}
+static int cuf_mine(CPUContext *ctx) { return cuf_st && ctx->r[3] == cuf_st; }
+static int cuf_read(CPUContext *ctx)
+{
+    uint32_t n = ctx->r[5], a = ctx->r[4];
+    if (n > cuf_len - cuf_pos) n = cuf_len - cuf_pos;
+    uint8_t *m = n && nat_room(a) >= n ? (uint8_t *)nat_str(a) : NULL;
+    if (m) memcpy(m, cuf_b + cuf_pos, n); else for (uint32_t i = 0; i < n; i++) MEM_WRITE8(a + i, cuf_b[cuf_pos + i]);
+    cuf_pos += n;
+    if (cuf_pos >= cuf_len) cuf_st = 0;                   /* all of it given: the file is the game's own again */
+    ctx->r[3] = n;
+    return 1;
+}
+int rt_cuf_seek(CPUContext *ctx)                          /* r4 how far, r5 from: 0 the start, 1 here, 2 the end */
+{
+    if (!cuf_mine(ctx)) return 0;
+    int64_t p = (int32_t)ctx->r[4] + (int64_t)(ctx->r[5] == 1 ? cuf_pos : ctx->r[5] == 2 ? cuf_len : 0);
+    cuf_pos = p < 0 ? 0 : p > cuf_len ? cuf_len : (uint32_t)p;
+    ctx->r[3] = 0;
+    return 1;
+}
+int rt_cuf_tell(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf_pos; return 1; }
+int rt_cuf_peek(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf_pos < cuf_len ? cuf_b[cuf_pos] : 0xFFFFFFFFu; return 1; }
+int rt_cuf_getc(CPUContext *ctx) { if (!cuf_mine(ctx)) return 0; ctx->r[3] = cuf_pos < cuf_len ? cuf_b[cuf_pos++] : 0xFFFFFFFFu; return 1; }
+void rt_cuf_open(CPUContext *ctx) { if (cuf_mine(ctx)) cuf_st = 0; }   /* the same place in memory, another file */
+/* our costumes' pictures: the game is given this one of its own to find, and then other contents (npc_file) */
+#define CUF_PIC_OF "art\\UI\\costume_01.tex"
+static int cuf_pic;
+static uint32_t cuf_number(int mine)
+{
+    static uint32_t h[CUF_N + 1];                         /* the Kamino uniform's, then ours */
+    if (!h[0]) {
+        for (int i = 1; i <= CUF_N; i++) { char f[40]; snprintf(f, sizeof f, "art\\UI\\costume_%02d.tex", 8 + i); h[i] = xml_hash(f); }
+        h[0] = xml_hash(CUF_PIC_OF);
+    }
+    return h[mine];
+}
+static int cuf_which(uint32_t h) { for (int i = 1; cuf_list > 0 && i <= CUF_N; i++) if (h == cuf_number(i)) return i; return 0; }
+void rt_cuf_find(CPUContext *ctx) { if (cuf_which(MEM_READ32(ctx->r[3] + 512u))) MEM_WRITE32(ctx->r[3] + 512u, cuf_number(0)); }
+void rt_cuf_pic(CPUContext *ctx) { if (!cuf_busy) cuf_pic = cuf_which(MEM_READ32(ctx->r[4] + 8u)); }
+/* The pictures of the others. All of them in the game's memory would be 3 MB it hasn't got while a level is loaded, so what the game reads
+   is a file of ours with a small empty picture (16 KB) that starts with a sign and the costume's number; whoever draws it finds the sign
+   (gx_pack_find) and uses the real one, like a picture of a texture pack. Each is drawn once, on a thread of its own, from the files read here. */
+typedef struct { int w, n; uint8_t *o, *t[3]; uint32_t on; const uint8_t *px[3]; int wide[3]; const char *mat[3]; } NpcJob;
+static uint32_t *npc_had[CUF_N]; static void *npc_at[CUF_N]; static volatile long npc_shown;
+static uint8_t *npc_kam, *npc_kamsk; static uint32_t npc_kamn, npc_kamskn;   /* his cutscene model and its skeleton, kept */
+static unsigned long __stdcall npc_paint(void *p)
+{
+    NpcJob *j = p; uint8_t *px = calloc(1, 128u * 256u * 4u); uint32_t *q = malloc(128u * 256u * 4u);
+    if (px && q && npc_draw(j->o, j->on, npc_kamsk, npc_kamskn, j->mat, j->px, j->wide, j->n, px)) {
+        for (int y = 0; y < 256; y++) for (int x = 0; x < 128; x++) {
+            const uint8_t *s = px + ((y >> 2) * 32 + (x >> 2)) * 64 + ((y & 3) * 4 + (x & 3)) * 2;
+            q[y * 128 + x] = (uint32_t)s[0] << 24 | (uint32_t)s[1] << 16 | (uint32_t)s[32] << 8 | s[33];
+        }
+        npc_had[j->w] = q; q = NULL;
+        __atomic_add_fetch(&npc_shown, 1, __ATOMIC_RELAXED);
+    } else snprintf(npc_n[j->w].why, sizeof npc_n[j->w].why, "its picture couldn't be drawn");
+    free(px); free(q); free(j->o);
+    for (int i = 0; i < 3; i++) free(j->t[i]);
+    free(j);
+    return 0;
+}
+static const uint32_t *npc_pic(int w)                     /* (any thread; still being drawn: waits for it) */
+{
+    if (w < 0 || w >= CUF_N || !npc_at[w]) return NULL;
+    WaitForSingleObject(npc_at[w], 0xFFFFFFFFul);
+    return npc_had[w];
+}
+static void npc_start(CPUContext *ctx, int w)             /* reads what picture w needs and has it drawn */
+{
+    const uint32_t base = cuf_room(ctx);
+    NpcJob *j = calloc(1, sizeof *j);
+    if (!j) return;
+    cuf_busy = 1;
+    j->w = w;
+    if (!npc_kam) npc_kam = cuf_disc(ctx, base, "skeletal", "apprentice_kamino_cine.bfm", &npc_kamn);
+    if (!npc_kamsk) npc_kamsk = cuf_disc(ctx, base, "skeletal", "apprentice_kamino_cine.skb", &npc_kamskn);
+    if (npc_kam && npc_kamsk && !w) {                     /* himself, with the cuffs */
+        uint32_t n = 0; uint8_t *s = cuf_disc(ctx, base, "skeletal", "apprentice_shackles.bfm", &n);
+        if (s) j->o = cuf_build(npc_kam, npc_kamn, s, n, &j->on);
+        free(s);
+    } else if (npc_kam && npc_kamsk) j->o = npc_make(ctx, base, w, "", npc_kam, npc_kamn, &j->on, npc_kamsk, npc_kamskn);
+    for (int i = 0; j->o && i < 3 && cuf_ours[w].of[i].mat; i++) {
+        uint32_t n = 0; int same = 0;
+        while (same < i && strcmp(cuf_ours[w].of[same].tex, cuf_ours[w].of[i].tex)) same++;
+        const uint8_t *t = same < i && same < j->n ? j->px[same] : NULL; int wide = t ? j->wide[same] : 0;
+        if (!t) {
+            uint8_t *d = j->t[i] = cuf_disc(ctx, base, cuf_ours[w].folder, cuf_ours[w].of[i].tex, &n);
+            const uint32_t s = d && n > 52 ? cuf_u(d + 28) : 0;
+            if (s < 8 || s > 1024 || s & (s - 1) || cuf_u(d + 24) != 11 || cuf_u(d + 32) != s || n < 52 + s * s / 2) { snprintf(npc_n[w].why, sizeof npc_n[w].why, "a texture of its picture isn't as expected"); break; }
+            t = d + 52; wide = (int)s;
+        }
+        j->px[i] = t; j->wide[i] = wide; j->mat[i] = cuf_ours[w].of[i].mat; j->n = i + 1;
+    }
+    cuf_busy = 0;
+    if (j->o && j->n && (npc_at[w] = CreateThread(NULL, 0, npc_paint, j, 0, NULL))) return;
+    free(j->o);
+    for (int i = 0; i < 3; i++) free(j->t[i]);
+    free(j);
+}
+static void npc_file(CPUContext *ctx, int w)              /* the file the game gets: a picture's 52 bytes (its kind, 11, packed), then one with nothing to see */
+{
+    static uint8_t tried[CUF_N];
+    if (!tried[w]) { tried[w] = 1; npc_start(ctx, w); }
+    const uint32_t n = 52 + 128 * 256 / 2; uint8_t *d = calloc(1, n);
+    if (!d) return;
+    cuf_put(d, 7); cuf_put(d + 24, 11); cuf_put(d + 28, 128); cuf_put(d + 32, 256); cuf_put(d + 48, 0x14509CD8u);
+    for (uint32_t i = 52; i < n; i += 8) memset(d + i + 4, 0xFF, 4);
+    memset(d + 52, 0, 32); memcpy(d + 52, NPC_SIGN, 24); d[52 + 24] = (uint8_t)w;
+    cuf_serve(ctx->r[3], d, n);
+}
+void rt_cuf_pic_done(CPUContext *ctx) { (void)ctx; cuf_pic = 0; }
 int rt_xml_read(CPUContext *ctx)
 {
+    if (cuf_mine(ctx)) return cuf_read(ctx);
+    if (cuf_pic && ctx->lr == 0x80256E44u && ctx->r[5] == 4 && !cuf_busy) { npc_file(ctx, cuf_pic - 1); return cuf_read(ctx); }   /* the start of a picture's file */
     if (!xml_kind || ctx->lr != 0x802D3FC4u) return 0;
     const int kind = xml_kind;
     xml_kind = 0;
@@ -17201,7 +18955,7 @@ int rt_xml_read(CPUContext *ctx)
     if (len) { memcpy(m, o, len); memset(m + len, 0, want - len); }
     else memset(m + got, 0, want - got);                  /* (unchanged: the rest of the room empty) */
     free(o);
-    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : "can open in a level") : "left as it is (not as expected)");
+    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : kind == 3 ? "main menu" : kind == 4 ? "options" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : kind == 3 ? "has CHALLENGE" : kind == 4 ? "in pages" : "has our costumes too") : "left as it is (not as expected)");
     fflush(stdout);
     ctx->r[3] = want;                                     /* all of it, as LoadXml expects */
     return 1;
@@ -18825,6 +20579,11 @@ static void dbg_keys(int now)
     for (int i = 0; i < 6; i++) MEM_WRITE8(DBG_KEYS + code[i], now >> i & 1);
     MEM_WRITE8(DBG_KEYS + 524u, 0);
 }
+static void dbg_quit(CPUContext *ctx)                     /* to the main menu, as the pause menu's own Quit does it: the story's keeper (game +1124) forgets
+                                                             the level to go on with (or the same one just loads again) and ends this one */
+{
+    dbg_method(ctx, MEM_READ32(MEM_READ32(0x8070AEE0u - 18404u) + 1124u), 80, 0);
+}
 static void dbg_close(CPUContext *ctx, uint32_t m)
 {
     for (int d = (int)MEM_READ32(m + 184u); d >= 0; d--) if (d < 20) dbg_method(ctx, MEM_READ32(m + 104u + 4u * (uint32_t)d), 24, 0);   /* each screen left */
@@ -18860,7 +20619,7 @@ void rt_dbg_menu(CPUContext *ctx)
             dbg_close(ctx, m);
             const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u) + 0x10000u;
             if (a == 5) { MEM_WRITE8(0x8070AEE0u - 21804u, 1); MEM_WRITE8(g - 20730u, 1); }   /* (as 800FB360, the pause menu's own restart) */
-            if (a == 6) { MEM_WRITE8(g - 20732u, 1); MEM_WRITE8(0x80600000u + 14072u, 0); MEM_WRITE32(0x8070AEE0u - 21704u, 0xFFFFFFFFu); }   /* (800FB330) */
+            if (a == 6) dbg_quit(ctx);
         }
         in = 0;
         return;
@@ -18888,6 +20647,475 @@ void rt_dbg_menu(CPUContext *ctx)
 }
 /* its message boxes run a loop of their own until they are answered: left out (they only say that something is done) */
 int rt_dbg_ask(CPUContext *ctx) { ctx->r[3] = 0; return 1; }
+/* ---- Challenges (chal_draw has what is on the picture) ----
+   What the disc has: the names and texts, a "LevelButton" in the main menu nobody ever sees, and the places. What it hasn't: the
+   screens' code, the rules, the levels' own challenge scripts. So:
+   - LevelButton is made CHALLENGE (xml_change, rt_chal_button); choosing it opens the list here (rt_chal_press);
+   - a challenge starts its level at a checkpoint near its place, the way the developers' level list does (800FD7C0). Meanwhile no
+     profile is chosen and saving is off (the save object, game +64K -21600: +8 which, +1377 "don't save"), so neither the story's
+     progress nor its checkpoint changes; back from the level (rt_chal_back) the player's profile is read again;
+   - the level's own scripts go on; a few of their functions do nothing or something else while a challenge is on (chal_script:
+     changed in memory as the script is loaded, every time). Rules, counts and waves are below, with the game's own functions for them
+     (those its scripts call: r3 = the place of result and arguments). */
+enum {CH_PUSH, CH_PANIC, CH_BOWL, CH_MIND, CH_LIFT};
+static const struct { const char *name, *body, *level; int at; } chal_def[CHAL_N] = {
+    {"UI_CHALLENGE_KAM1_1PUSHBRO", "UI_CHALLENGE_KAM1_1PUSHBRO_BODY", "Kamino1_1", 140},
+    {"UI_CHALLENGES_KAM1_1PLATPANIC", "UI_CHALLENGE_KAM1_1PLATPANIC_BODY", "Kamino1_1", 140},
+    {"UI_CHALLENGE_CATO1_1BOWLING", "UI_CHALLENGE_CATO1_1BOWLING_BODY", "Cato1_1", 40},
+    {"UI_CHALLENGE_DAG1_1MENTALBREAK", "UI_CHALLENGE_DAG1_1MENTALBREAK_BODY", "Dagobah1_1", 60},
+    {"UI_CHALLENGE_REB1_3ENGELEV", "UI_CHALLENGE_REB1_3ENGELEV_BODY", "Rebel1_3", 50}};
+#define CHAL_NONE 0xFFFFFFFFu
+typedef struct { uint32_t who; int alive, out; } ChalFoe;
+static struct {
+    int state;                                            /* 0 not ready, 1 it runs, 2 won, 3 lost */
+    int kept, slot, lock;                                 /* the player's profile, put aside */
+    int again, press, was, start;                         /* open the list in the menu; the choice made; the buttons; what to start */
+    uint32_t menu, hero;
+    double wait, t, end, next, life, clear;
+    uint64_t tick;
+    int patched, group, foes, kills, falls, pins;
+    ChalFoe foe[24];
+    uint32_t stat[6]; double stat_t[6];
+    uint32_t ball[5]; float home[5][3], ball_p[5][3]; double ball_t[5];
+    float base_y, in_p[3]; int in_hall;
+    float mouse[2];
+} chal;
+static struct { unsigned opened, started, ready, won, lost, kills, falls, statues, pins, spawned, balls, fouls, leaves, held; float low; char note[160]; } chal_c;
+static uint32_t chal_game(void) { return MEM_READ32(0x8070AEE0u - 18404u); }
+static uint32_t chal_put(CPUContext *ctx, const char *s)  /* a text for the game, below its stack */
+{
+    const uint32_t a = cuf_room(ctx) + 0x100u;
+    uint32_t i = 0;
+    for (; s[i] && i < 0x200u; i++) MEM_WRITE8(a + i, (uint8_t)s[i]);
+    MEM_WRITE8(a + i, 0);
+    return a;
+}
+static uint32_t chal_call(CPUContext *ctx, uint32_t fn, uint32_t a, uint32_t b, uint32_t c) { return cuf_call(ctx, cuf_room(ctx) + 0x40u, fn, a, b, c, 0); }
+static uint32_t chal_nat(CPUContext *ctx, uint32_t fn, int n, uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e, uint32_t f, uint32_t g)   /* one of the scripts' functions */
+{
+    const uint32_t v[7] = {a, b, c, d, e, f, g}, at = cuf_room(ctx) + 0x400u;
+    for (int i = 0; i < 12; i++) MEM_WRITE32(at + 4u * (uint32_t)i, i < n ? v[i] : 0);
+    cuf_call(ctx, cuf_room(ctx) + 0x40u, fn, at, 0, 0, 0);
+    return MEM_READ32(at);
+}
+static uint32_t chal_f(float f) { uint32_t v; memcpy(&v, &f, 4); return v; }
+static uint32_t chal_sym(CPUContext *ctx, char kind, const char *name)   /* the scripts' names: C a function (where in the code), D a thing or value (its address), I a number */
+{
+    const uint32_t e = chal_call(ctx, 0x801EB940u, chal_put(ctx, name), 0, 0);
+    if (!qte_addr_ok(e) || MEM_READ8(e) != (uint8_t)kind) { snprintf(chal_c.note, sizeof chal_c.note, "not found: %.120s", name); return CHAL_NONE; }
+    return MEM_READ32(e + 12u);
+}
+static uint32_t chal_obj(CPUContext *ctx, const char *name) { const uint32_t a = chal_sym(ctx, 'D', name); return qte_addr_ok(a) ? a : 0; }
+static void chal_look(CPUContext *ctx, const char *tag, char *to, size_t room)   /* a text in the player's language */
+{
+    const uint32_t e = chal_call(ctx, 0x801EBBD0u, chal_put(ctx, tag), 0, 0);
+    const char *s = qte_addr_ok(e) ? (const char *)nat_str(MEM_READ32(e + 4u)) : NULL;
+    size_t n = 0;
+    if (!s && to[0]) return;                              /* (what was found before stays) */
+    if (!s) s = tag;
+    while (*s && n + 4 < room) {
+        if (s[0] == '@' && s[1] == '@') {                 /* @@doubleNewLine@@ and the like */
+            const char *z = strstr(s + 2, "@@");
+            if (z && z - s < 40) { if (strstr(s, "ewLine") && strstr(s, "ewLine") < z) to[n++] = '\n'; s = z + 2; continue; }
+        }
+        to[n++] = *s++;
+    }
+    while (n && ((uint8_t)to[n - 1] & 0xC0) == 0x80 && n + 4 >= room) n--;   /* (never half a letter) */
+    to[n] = 0;
+}
+static void chal_texts(CPUContext *ctx)
+{
+    chal_look(ctx, "UI_CHALLENGE", chal_n.title, sizeof chal_n.title);
+    for (int i = 0; i < CHAL_N; i++) {
+        chal_look(ctx, chal_def[i].name, chal_n.name[i], sizeof chal_n.name[i]);
+        chal_look(ctx, chal_def[i].body, chal_n.body[i], sizeof chal_n.body[i]);
+    }
+    chal_look(ctx, "UI_CHALRES_SUCCESS_PREFIX", chal_n.good, sizeof chal_n.good);
+    chal_look(ctx, "UI_CHALLENGE_RESULT_FAILED", chal_n.bad, sizeof chal_n.bad);
+    if (strchr(chal_n.bad, '\n')) *strchr(chal_n.bad, '\n') = 0;   /* (its second line asks "Try again?": that is a line to choose here) */
+    chal_look(ctx, "UI_RETRYCHALLENGE", chal_n.again, sizeof chal_n.again);
+    chal_look(ctx, "UI_NEWCHALLENGE", chal_n.other, sizeof chal_n.other);
+}
+static void chal_sound(CPUContext *ctx, const char *name) /* the menu's own sounds */
+{
+    if (chal_n.on >= 0 || !qte_addr_ok(chal.menu)) return;   /* (none in a level: the menu is gone there) */
+    const uint32_t s = chal_call(ctx, 0x802D68A0u, chal.menu, chal_put(ctx, name), 0);
+    if (s) chal_call(ctx, 0x802D6910u, chal.menu, s, 0);
+}
+static int chal_held(void)                                /* as dbg_held, and the mouse: the line it points at, its button */
+{
+    int h = dbg_held(), pt[2];
+    if (in_front() && gx_pic_w > 0 && gx_pic_h > 0 && w_GetCursorPos && w_GetCursorPos(pt) && w_ScreenToClient(gx_hwnd, pt)) {
+        const float x = (float)(pt[0] - gx_pic_x) / (float)gx_pic_w, y = (float)(pt[1] - gx_pic_y) / (float)gx_pic_h;
+        const int n = chal_n.show == 1 ? CHAL_N : 2, i = chal_n.row_h > 0 && y >= chal_n.row_y0 ? (int)((y - chal_n.row_y0) / chal_n.row_h) : -1;
+        const int on = x >= chal_n.x0 && x <= chal_n.x1 && i >= 0 && i < n;
+        if (on && (fabsf(x - chal.mouse[0]) + fabsf(y - chal.mouse[1]) > 0.002f)) chal_n.sel = i;
+        chal.mouse[0] = x; chal.mouse[1] = y;
+        if (key_raw(1)) h |= on ? 16 : 128;
+        if (key_raw(2)) h |= 32;
+    }
+    return h;
+}
+static void chal_open(CPUContext *ctx, int show)
+{
+    chal_texts(ctx);
+    chal_n.sel = show == 1 ? (chal_n.on >= 0 ? chal_n.on : chal_n.sel >= 0 && chal_n.sel < CHAL_N ? chal_n.sel : 0) : chal.state == 2 ? 1 : 0;
+    chal.press = 0; chal.was = 255;                       /* (what is held now doesn't count) */
+    chal.mouse[0] = chal.mouse[1] = 9;
+    chal_n.row_h = 0;
+    chal_n.show = show; chal_n.open = 1;
+    chal_c.opened++;
+}
+static void chal_begin(CPUContext *ctx, int i)            /* from the main menu: as its own "Continue" does it */
+{
+    const uint32_t g = chal_game(), m = MEM_READ32(g + 0x10000u - 21600u), id = cuf_room(ctx) + 0x400u;
+    if (qte_addr_ok(m) && !chal.kept) {
+        chal.kept = 1; chal.slot = (int)MEM_READ32(m + 8u); chal.lock = MEM_READ8(m + 1377u);
+        MEM_WRITE32(m + 8u, 0xFFFFFFFFu); MEM_WRITE8(m + 1377u, 1);
+    }
+    chal_n.on = i; chal.state = 0; chal.wait = 0; chal.patched = 0; chal.menu = 0;
+    chal_n.show = 0; chal_n.open = 0;
+    MEM_WRITE32(id, MEM_READ32(0x8070AEE0u - 18056u));
+    chal_call(ctx, 0x8012AE90u, id, 0, 0);                /* the menu closes, its music ends */
+    chal_call(ctx, 0x802EBEF0u, MEM_READ32(0x8070AEE0u - 28184u), 0, 0);
+    MEM_WRITE32(0x8070AEE0u - 28184u, 0xFFFFFFFFu);
+    chal_call(ctx, 0x800FD7C0u, g, chal_put(ctx, chal_def[i].level), (uint32_t)chal_def[i].at);
+    chal_c.started++;
+}
+void rt_chal_before(CPUContext *ctx) { (void)ctx; }
+void rt_chal_button(CPUContext *ctx)                      /* the main menu is made: it switches LevelButton off; on again */
+{
+    if (!qte_addr_ok(ctx->r[3])) return;
+    const uint32_t b = MEM_READ32(ctx->r[3] + 304u);
+    if (!qte_addr_ok(b)) return;
+    chal.menu = ctx->r[3];
+    dbg_method(ctx, b, 60, 1);                            /* seen */
+    dbg_method(ctx, b, 64, 0);                            /* to be chosen */
+}
+/* "Is a screen up that stops the game?" (the pause screen is one: ShouldPause in its file). The main loop asks it every frame and then
+   leaves out characters, physics, scripts and effects; the scripts' own turn asks it too. The result counts as such a screen. */
+int rt_chal_stops(CPUContext *ctx)
+{
+    if (!chal_n.open || chal_n.show != 2) return 0;
+    chal_c.held++;
+    ctx->r[3] = 1;
+    return 1;
+}
+void rt_chal_lit(CPUContext *ctx)                         /* another button is pointed at: it darkens its own four and lights the new one */
+{
+    if (!qte_addr_ok(ctx->r[3])) return;
+    const uint32_t b = MEM_READ32(ctx->r[3] + 304u);
+    chal.menu = ctx->r[3];
+    if (qte_addr_ok(b) && MEM_READ32(b + 4u) != 2) dbg_method(ctx, b, 64, 0);
+}
+int rt_chal_press(CPUContext *ctx)
+{
+    const uint32_t s = ctx->r[3];
+    if (chal_n.open) { ctx->r[3] = 1; return 1; }
+    if (ctx->r[4] || ctx->r[6] != 1 || ctx->r[5] != 17 || !MEM_READ8(0x806A0000u - 32640u + 24u) || MEM_READ32(s + 296u) != MEM_READ32(s + 304u)) return 0;
+    chal.menu = s;
+    chal_sound(ctx, "Confirm");
+    chal_open(ctx, 1);
+    ctx->r[3] = 1;
+    return 1;
+}
+static uint32_t chal_code(CPUContext *ctx, const char *name) { const uint32_t c = chal_sym(ctx, 'C', name); return c == CHAL_NONE ? 0 : MEM_READ32(0x8070AEE0u - 20520u) + 2u * c; }
+static int chal_empty(CPUContext *ctx, const char *name)  /* this script function does nothing now: enter (101 n), return (0) */
+{
+    const uint32_t a = chal_code(ctx, name);
+    if (!a || MEM_READ16(a) != 0x101u) return 0;
+    MEM_WRITE16(a + 4u, 0);
+    return 1;
+}
+void rt_chal_script(CPUContext *ctx)                      /* a level's script is loaded */
+{
+    if (chal_n.on < 0 || !ctx->r[3]) return;
+    int ok = 0;
+    switch (chal_n.on) {
+    case CH_PUSH: case CH_PANIC: ok = chal_empty(ctx, "void _LP_Encounter3_openExitElevator()"); break;   /* (the story's fight there) */
+    case CH_BOWL: ok = chal_obj(ctx, "CPhysicsObject PhysicsSculptSphere08") != 0; break;
+    case CH_MIND: {
+        ok = chal_empty(ctx, "void trg_BreakStatues0_onActorEnter(@CTrigger,@CActor)") &   /* (the story breaks them as you pass) */
+             chal_empty(ctx, "void trg_BreakStatues1_onActorEnter(@CTrigger,@CActor)") & chal_empty(ctx, "void trg_BreakStatues2_onActorEnter(@CTrigger,@CActor)");
+        const uint32_t a = ok ? chal_code(ctx, "void setupLevel()") + 0xBu * 2u : 0;   /* enablePlayerSkills(false) there: true */
+        if (a && MEM_READ16(a) == 0x186u && MEM_READ16(a + 2u) == 8u) MEM_WRITE16(a, 0x586u);
+        break; }
+    case CH_LIFT: ok = chal_sym(ctx, 'D', "bool g_bFalElv_WallScroll_Over") != CHAL_NONE; break;
+    }
+    if (ok) { chal.patched = 1; chal.state = 0; chal.wait = 0; chal_c.note[0] = 0; }
+}
+static uint32_t chal_hero(CPUContext *ctx)
+{
+    const uint32_t a = chal_obj(ctx, "@CRFCharacter gHero"), h = a ? MEM_READ32(a) : 0;
+    return qte_addr_ok(h) && qte_addr_ok(MEM_READ32(h)) ? h : 0;
+}
+static int chal_dead(CPUContext *ctx, uint32_t who) { return dbg_method(ctx, who, 348, 0) != 0; }
+static void chal_move(CPUContext *ctx, uint32_t who, float x, float y, float z, float yaw)
+{
+    chal_nat(ctx, 0x80130AF0u, 7, who, chal_f(x), chal_f(y), chal_f(z), chal_f(yaw), 0, 0);
+}
+static void chal_skill(CPUContext *ctx, const char *name, int on)
+{
+    char s[80];
+    snprintf(s, sizeof s, "SKILL_UPGRADE %s", name);
+    const uint32_t v = chal_sym(ctx, 'I', s);
+    if (v != CHAL_NONE) chal_nat(ctx, 0x802A1900u, 2, v, (uint32_t)on, 0, 0, 0, 0, 0);
+}
+static const char *const chal_stat[6] = {"CBreaker TwistedPassage_MudBreaker_1", "CBreaker TwistedPassage_MudBreaker_2", "CBreaker TwistedPassage_MudBreaker_3",
+    "CBreaker TwistedPassage_MudBreaker_01", "CBreaker TwistedPassage_MudBreaker_02", "CBreaker TwistedPassage_MudBreaker_03"};
+static const char *const chal_ball[5] = {"CPhysicsObject PhysicsSculptSphere08", "CPhysicsObject PhysicsSculptSphere09", "CPhysicsObject PhysicsSculptSphere11",
+    "CPhysicsObject PhysicsSculptSphere10", "CPhysicsObject PhysicsSculptSphere12"};
+static const float chal_pin[6][2] = {{-720, -13}, {-713, -18}, {-713, -8}, {-706, -23}, {-706, -13}, {-706, -3}};   /* (the closed gate is at -694) */
+#define CHAL_FOUL (-748.f)
+static int chal_ready(CPUContext *ctx)                    /* the level runs: put its things in place. 0: something isn't there */
+{
+    memset(chal.foe, 0, sizeof chal.foe);
+    chal.foes = chal.kills = chal.falls = chal.pins = chal.in_hall = 0;
+    chal.t = chal.end = chal.next = chal.clear = 0; chal.life = 1; chal.group = -1;
+    chal.base_y = (float)mem_read_f32(chal.hero + 64u);
+    if (chal_n.on == CH_PUSH || chal_n.on == CH_PANIC) {
+        const uint32_t kind = chal_sym(ctx, 'I', "eSpawnType eSpawnType_Distributed"), pool = chal_obj(ctx, "CActorGroup SharedStormtroopers"), lead = chal_obj(ctx, "CActorGroup SharedStormLeaders"),
+                       from = chal_obj(ctx, "CActorGroup LPFinal1Spawns"), top = chal_obj(ctx, "CPlatform LP_elevatorDoor2Top"), low = chal_obj(ctx, "CPlatform LP_elevatorDoor2Bottom"),
+                       go = chal_sym(ctx, 'C', "void LPFinal1_Spawn(int,@CRFCharacter)");
+        if (kind == CHAL_NONE || go == CHAL_NONE || !pool || !from || !top || !low) return 0;
+        const uint32_t g = chal_nat(ctx, 0x8030C050u, 3, 0, kind, 0, 0, 0, 0, 0);
+        chal_nat(ctx, 0x8030C1E0u, 6, 0, g, pool, 5, 1, 0xFFFFFFFFu, 0);          /* up to five at a time, without end */
+        if (lead && chal_n.on == CH_PANIC) chal_nat(ctx, 0x8030C1E0u, 6, 0, g, lead, 1, 1, 0xFFFFFFFFu, 0);
+        chal_nat(ctx, 0x8030C280u, 3, 0, g, from, 0, 0, 0, 0);
+        chal_nat(ctx, 0x8030C0A0u, 3, 0, g, go, 0, 0, 0, 0);                      /* each walks out onto the platform, as in the story */
+        chal_nat(ctx, 0x80158970u, 1, top, 0, 0, 0, 0, 0, 0);
+        chal_nat(ctx, 0x80158970u, 1, low, 0, 0, 0, 0, 0, 0);
+        chal.group = (int)g;
+    } else if (chal_n.on == CH_BOWL) {
+        for (int i = 0; i < 5; i++) {
+            const uint32_t b = chal.ball[i] = chal_obj(ctx, chal_ball[i]);
+            if (!b) return 0;
+            for (int k = 0; k < 3; k++) chal.home[i][k] = (float)mem_read_f32(b + 60u + 4u * (uint32_t)k);
+            chal.ball_t[i] = 0;
+        }
+        for (int i = 3; i < 5; i++) {                     /* the two by the gate: back to the others */
+            chal.home[i][0] = -800; chal.home[i][1] = chal.home[2][1]; chal.home[i][2] = i == 3 ? 4.f : -30.f;
+            chal_move(ctx, chal.ball[i], chal.home[i][0], chal.home[i][1], chal.home[i][2], 90);
+        }
+        static const char *const not[] = {"eSkill_ForcePush", "eSkill_ForceRepulse", "eSkill_ForceLightning", "eSkill_SaberThrow", "eSkill_MindTrick", "eSkill_ForceRage"};
+        for (unsigned i = 0; i < sizeof not / sizeof not[0]; i++) chal_skill(ctx, not[i], 0);
+        chal_skill(ctx, "eSkill_ForceGrip", 1);
+        chal_nat(ctx, 0x801EE840u, 1, 0, 0, 0, 0, 0, 0, 0);   /* the pins don't shoot */
+        chal_n.life = -1;
+    } else if (chal_n.on == CH_MIND) {
+        for (int i = 0; i < 6; i++) { if (!(chal.stat[i] = chal_obj(ctx, chal_stat[i]))) return 0; chal.stat_t[i] = 0; if (MEM_READ8(chal.stat[i] + 192u)) chal_call(ctx, 0x8020DA40u, chal.stat[i], 0, 0); }
+    }
+    chal_n.goal = chal_goal[chal_n.on]; chal_n.count = 0; chal_n.secs = chal_secs[chal_n.on]; chal_n.life = chal_n.on == CH_MIND ? 100 : -1;
+    chal_texts(ctx);
+    chal_n.show = 3;
+    chal.state = 1;
+    chal_c.ready++;
+    return 1;
+}
+static ChalFoe *chal_foe(uint32_t who)
+{
+    for (int i = 0; i < chal.foes; i++) if (chal.foe[i].who == who) return &chal.foe[i];
+    if (chal.foes >= 24) return NULL;
+    chal.foe[chal.foes] = (ChalFoe){who, 1, (float)mem_read_f32(who + 64u) < chal.base_y - 14.f};   /* (one still lying down there from before) */
+    return &chal.foe[chal.foes++];
+}
+static void chal_troops(CPUContext *ctx, double dt)       /* the platform's fights: who is down, who fell */
+{
+    const uint32_t mgr = MEM_READ32(chal_game() + 0x10000u - 21660u), id = cuf_room(ctx) + 0x400u;
+    MEM_WRITE32(id, (uint32_t)chal.group);
+    const uint32_t node = chal_call(ctx, 0x8030F9F0u, mgr, id, 0), grp = qte_addr_ok(node) ? MEM_READ32(node + 16u) : 0;
+    int living = 0;
+    if (qte_addr_ok(grp)) {
+        const uint32_t list = MEM_READ32(grp + 8u), n = MEM_READ32(grp + 12u);
+        for (uint32_t i = 0; i < n && i < 64 && qte_addr_ok(list); i++) { const uint32_t w = MEM_READ32(list + 4u * i); if (qte_addr_ok(w)) chal_foe(w); }
+    }
+    for (int i = 0; i < chal.foes; i++) {
+        ChalFoe *f = &chal.foe[i];
+        const int dead = chal_dead(ctx, f->who);
+        const float y = (float)mem_read_f32(f->who + 64u);
+        if (f->alive && dead) { f->alive = 0; chal.kills++; chal_c.kills++; }
+        else if (!f->alive && !dead) f->alive = 1;
+        if (y < chal_c.low && y > -9999.f) chal_c.low = y;
+        if (!f->out && y < chal.base_y - 14.f && y > chal.base_y - 2000.f) { f->out = 1; chal.falls++; chal_c.falls++; }   /* over the side, dead or alive */
+        else if (f->out && f->alive && y > chal.base_y - 5.f) f->out = 0;   /* (the game uses them again) */
+        living += f->alive;
+    }
+    chal.next -= dt;
+    if (chal.next <= 0 && living < 5) {
+        const uint32_t c = chal_sym(ctx, 'D', "int LPFinal1SpawnCount");
+        if (c != CHAL_NONE) MEM_WRITE32(c, 0);            /* (which of six places the next one walks to) */
+        chal_c.spawned += chal_nat(ctx, 0x8030C370u, 3, 0, (uint32_t)chal.group, 0, 0, 0, 0, 0);
+        chal.next = 1.5;
+    }
+    chal_n.count = chal_n.on == CH_PUSH ? chal.falls : chal.kills;
+}
+static void chal_bowl(CPUContext *ctx, double dt)
+{
+    int up = 0;
+    const float hx = (float)mem_read_f32(chal.hero + 60u);
+    if (hx > CHAL_FOUL) {                                 /* past the line: back to the start */
+        const uint32_t w = chal_obj(ctx, "CWayPoint wp_chk40_heroSpawnPnt");
+        if (w) chal_nat(ctx, 0x80130B70u, 2, chal.hero, w, 0, 0, 0, 0, 0);
+        chal_c.fouls++;
+    }
+    for (int i = 0; i < chal.foes; i++) {
+        ChalFoe *f = &chal.foe[i];
+        if (f->alive && (chal_dead(ctx, f->who) || (float)mem_read_f32(f->who + 64u) < chal.base_y - 20.f)) { f->alive = 0; chal.kills++; chal_c.pins++; }
+        up += f->alive;
+    }
+    if (up) chal.clear = 0; else chal.clear += dt;
+    if (!up && (chal.clear > 2.0 || !chal.pins)) {        /* six new ones */
+        const uint32_t pool = chal_obj(ctx, "CActorGroup StormTroopers"), w = chal_obj(ctx, "CWayPoint wp_chk40_heroSpawnPnt");
+        chal.foes = 0;
+        for (int i = 0; i < 6 && pool && w; i++) {
+            const uint32_t p = chal_nat(ctx, 0x8030C6C0u, 3, 0, pool, w, 0, 0, 0, 0);
+            if (!qte_addr_ok(p)) break;
+            chal_move(ctx, p, chal_pin[i][0], chal.base_y, chal_pin[i][1], -90);
+            chal_nat(ctx, 0x800CD300u, 2, p, 0, 0, 0, 0, 0, 0);   /* it stays where it is */
+            chal_foe(p);
+            chal_c.spawned++;
+        }
+        chal.pins++; chal.clear = 0;
+    }
+    for (int i = 0; i < 5; i++) {                         /* a ball thrown and at rest: it comes back */
+        const uint32_t b = chal.ball[i];
+        float p[3], far2 = 0, still = 0, hero2 = 0;
+        for (int k = 0; k < 3; k++) {
+            p[k] = (float)mem_read_f32(b + 60u + 4u * (uint32_t)k);
+            far2 += (p[k] - chal.home[i][k]) * (p[k] - chal.home[i][k]);
+            still += fabsf(p[k] - chal.ball_p[i][k]);
+            const float d = p[k] - (float)mem_read_f32(chal.hero + 60u + 4u * (uint32_t)k); hero2 += d * d;
+            chal.ball_p[i][k] = p[k];
+        }
+        if (far2 > 64.f && ((still < 0.02f + 0.5f * (float)dt && hero2 > 400.f) || p[1] < chal.base_y - 15.f)) chal.ball_t[i] += dt; else chal.ball_t[i] = 0;
+        if (chal.ball_t[i] > 1.2) {
+            chal_move(ctx, b, chal.home[i][0], chal.home[i][1] + 0.5f, chal.home[i][2], 90);
+            chal.ball_t[i] = 0; chal_c.balls++;
+        }
+    }
+    chal_n.count = chal.kills;
+}
+static void chal_mind(CPUContext *ctx, double dt)
+{
+    const float x = (float)mem_read_f32(chal.hero + 60u), y = (float)mem_read_f32(chal.hero + 64u), z = (float)mem_read_f32(chal.hero + 68u);
+    const float ox = x < 40 ? 40 - x : x > 150 ? x - 150 : 0, oz = z < -485 ? -485 - z : z > -375 ? z + 375 : 0;
+    if (ox == 0 && oz == 0) { chal.in_hall = 1; chal.in_p[0] = x; chal.in_p[1] = y; chal.in_p[2] = z; }
+    else if (chal.in_hall && (ox > 18 || oz > 18)) { chal_move(ctx, chal.hero, chal.in_p[0], chal.in_p[1] + 0.5f, chal.in_p[2], 0); chal_c.leaves++; }   /* (the story goes on out there) */
+    for (int i = 0; i < 6; i++) {
+        const uint32_t b = chal.stat[i];
+        if (!MEM_READ8(b + 192u)) { chal.stat_t[i] = 0; continue; }
+        if (chal.stat_t[i] == 0) { chal.kills++; chal_c.statues++; chal.life += 1.0 / 60; if (chal.life > 1) chal.life = 1; }
+        chal.stat_t[i] += dt + 1e-6;
+        if (chal.stat_t[i] > 3) {                         /* whole again, once nobody stands there (its middle: +148) */
+            const float dx = (float)mem_read_f32(b + 148u) + (float)mem_read_f32(b + 160u) - 2 * x, dz = (float)mem_read_f32(b + 156u) + (float)mem_read_f32(b + 168u) - 2 * z;
+            if (dx * dx + dz * dz > 4 * 144.f) { chal_call(ctx, 0x8020DA40u, b, 0, 0); chal.stat_t[i] = 0; }
+        }
+    }
+    if (chal.in_hall) chal.life -= dt / 70;               /* it runs out in 70 seconds; each statue gives a little over one back */
+    if (chal.life < 0) chal.life = 0;
+    const uint32_t most = chal_nat(ctx, 0x800D9EF0u, 2, 0, chal.hero, 0, 0, 0, 0, 0);
+    float m; memcpy(&m, &most, 4);
+    if (m > 0 && m < 1e6f) chal_nat(ctx, 0x800D9F30u, 2, chal.hero, chal_f(m * (float)(chal.life < 0.02 ? 0.02 : chal.life)), 0, 0, 0, 0, 0);
+    chal_n.life = (int)(chal.life * 100 + 0.999);
+    chal_n.count = chal.kills;
+}
+static void chal_stop(CPUContext *ctx, int won)
+{
+    chal.state = won ? 2 : 3; chal.end = 0;
+    chal_n.won = won;
+    if (won) chal_c.won++; else chal_c.lost++;
+}
+static void chal_hold(CPUContext *ctx, int on)            /* the sound; the game itself: rt_chal_stops */
+{
+    const uint32_t snd = MEM_READ32(0x8070AEE0u - 17936u);
+    if (snd) dbg_method(ctx, snd, 72, (uint32_t)on);
+}
+static void chal_panel(CPUContext *ctx)
+{
+    static uint64_t since, again;
+    const int h = chal_held(), n = chal_n.show == 1 ? CHAL_N : 2;
+    const uint64_t now = tb_now(), T = 60750000u;
+    int press = h & ~chal.was;
+    if ((h & 3) != (chal.was & 3)) { since = now; again = now + T * 2 / 5; }
+    else if ((h & 3) && now >= again) { press |= h & 3; again = now + T / 8; }
+    (void)since;
+    chal.was = h;
+    if (chal.press) {                                     /* chosen: once the button is up */
+        if (h & (16 | 32 | 64 | 128)) return;
+        const int what = chal.press, list = chal_n.show == 1;
+        chal.press = 0;
+        if (list && what == 2) { chal_n.show = 0; chal_n.open = 0; return; }
+        if (list) { chal_begin(ctx, chal_n.sel); return; }
+        const uint32_t g = chal_game() + 0x10000u;
+        chal_hold(ctx, 0);
+        chal_n.show = 0; chal_n.open = 0; chal.state = 0; chal.wait = 0;
+        if (what == 1 && chal_n.sel == 0) { MEM_WRITE8(0x8070AEE0u - 21804u, 1); MEM_WRITE8(g - 20730u, 1); }   /* from the checkpoint again (rt_dbg_menu: 5) */
+        else { chal.again = 1; chal.state = -1; dbg_quit(ctx); }
+        return;
+    }
+    if (press & 1) { chal_n.sel = (chal_n.sel + n - 1) % n; chal_sound(ctx, "Scroll"); }
+    if (press & 2) { chal_n.sel = (chal_n.sel + 1) % n; chal_sound(ctx, "Scroll"); }
+    if (press & 16) { chal.press = 1; chal_sound(ctx, "Confirm"); }
+    else if (press & 32) chal.press = 2;                  /* (at the result: back to the list) */
+}
+static void opt_tick(CPUContext *ctx);
+void rt_chal(CPUContext *ctx)                             /* once a frame, in the menus and in the game */
+{
+    static int in;
+    opt_tick(ctx);
+    if (in) return;
+    const uint64_t now = tb_now();
+    double dt = chal.tick ? (double)(now - chal.tick) / 60750000.0 : 0;
+    chal.tick = now;
+    if (dt > 0.1) dt = 0.1;
+    in = 1;
+    if (chal_n.open) chal_panel(ctx);
+    else if (chal.again && chal_n.on < 0 && qte_addr_ok(chal.menu) && MEM_READ8(0x806A0000u - 32640u + 24u)) { if ((chal.wait += dt) > 0.4) { chal.again = 0; chal_n.on = -1; chal_open(ctx, 1); } }
+    else if (chal_n.on >= 0 && chal.patched && chal.state >= 0 && !game_paused && !dbg_open) {
+        chal.hero = chal_hero(ctx);
+        if (!chal.hero) chal_n.show = 0;
+        else if (chal.state == 0) {
+            if ((chal.wait += dt) > 1.0 && !chal_dead(ctx, chal.hero) && !chal_ready(ctx)) { chal.patched = 0; chal_n.show = 0; }
+        } else if (chal.state == 1) {
+            chal.t += dt;
+            const int secs = chal_secs[chal_n.on];
+            if (chal_dead(ctx, chal.hero)) chal_stop(ctx, 0);
+            else {
+                switch (chal_n.on) {
+                case CH_PUSH: case CH_PANIC: chal_troops(ctx, dt); break;
+                case CH_BOWL: chal_bowl(ctx, dt); break;
+                case CH_MIND: chal_mind(ctx, dt); if (chal.life <= 0) chal_stop(ctx, 0); break;
+                case CH_LIFT: { const uint32_t o = chal_sym(ctx, 'D', "bool g_bFalElv_WallScroll_Over"); if (o != CHAL_NONE && MEM_READ32(o)) chal_stop(ctx, 1); break; }
+                }
+                if (chal.state == 1 && chal_n.goal && chal_n.count >= chal_n.goal) { chal_n.count = chal_n.goal; chal_stop(ctx, 1); }
+                else if (chal.state == 1 && secs && chal.t >= secs) chal_stop(ctx, 0);
+                const int left = secs ? (int)(secs - chal.t + 0.999) : (int)chal.t;
+                chal_n.secs = left < 0 ? 0 : left;
+            }
+        } else if ((chal.end += dt) > (chal.state == 2 ? 1.0 : 0.4)) { chal_open(ctx, 2); chal_hold(ctx, 1); }
+    }
+    in = 0;
+}
+void rt_chal_back(CPUContext *ctx)                        /* the levels are over, the main menu comes: the player's profile back */
+{
+    const uint32_t m = MEM_READ32(chal_game() + 0x10000u - 21600u);
+    if (!chal.kept) return;
+    chal.kept = 0;
+    chal_n.show = 0; chal_n.open = 0; chal.state = 0; chal.patched = 0; chal.wait = 0;
+    if (chal.again) chal_n.sel = chal_n.on;
+    chal_n.on = -1;
+    if (!qte_addr_ok(m)) return;
+    MEM_WRITE8(m + 1377u, chal.lock);
+    if (chal.slot >= 0 && chal.slot < 3) chal_call(ctx, 0x800EC870u, m, (uint32_t)chal.slot, 0);
+    MEM_WRITE8(0x8070AEE0u - 17952u, 0);                  /* (the main menu itself, not the choice of a profile before it) */
+}
+static void chal_report(void)
+{
+    if (!chal_c.opened && !chal_c.started) return;
+    out("Challenges: list or result opened %u time(s), started %u, ready %u, won %u, lost %u; enemies %u, down %u, over the side %u (lowest %.0f, floor %.0f), statues %u, pins %u, balls back %u, past the line %u, out of the hall %u, stopped at the result %u time(s) asked%s%s\n",
+        chal_c.opened, chal_c.started, chal_c.ready, chal_c.won, chal_c.lost, chal_c.spawned, chal_c.kills, chal_c.falls, chal_c.low, chal.base_y, chal_c.statues, chal_c.pins, chal_c.balls, chal_c.fouls, chal_c.leaves, chal_c.held,
+        chal_c.note[0] ? "; " : "", chal_c.note);
+}
 static uint16_t input_read(void)
 {
     pause_look();
@@ -18897,12 +21125,413 @@ static uint16_t input_read(void)
                (ply_dev[0] < 0 || ply_dev[0] == 5);
     const uint16_t b = input_read_();
     kb_duel = 0; kb_story = 0;
-    return dbg_open ? 0 : b;                              /* (the developer menu: rt_dbg_menu has the buttons) */
+    return dbg_open || chal_n.open ? 0 : b;                              /* (the developer menu: rt_dbg_menu has the buttons) */
 }
 /* Start (a controller) and Esc: while playing they open the pause menu (the Wii's 2, for a moment; + would turn the camera), and
    in it they go back out (B). What a press means is settled as it starts, so the one that opened the menu doesn't close it again
    while it is still held. k: player 1's controller 0, players 2-4 1-3, player 1's Esc 4.
    1: the Wii's 2; 2: back; 3: + (any other menu); -1: still held from opening the menu; 0: nothing. */
+/* Frame Rate: the game's own frame limiter (801F2710) is asked for 30 pictures a second (the float at 807086A8, chosen at 80100068
+   while the "lock" byte is set). At the start, or from the game's options. (See main for what 120 and 240 need.) */
+static int fps_set(int n)                                 /* what it is now; 0: this isn't the game's limiter as known */
+{
+    static int known;
+    if (!known) known = MEM_READ32(0x807086A8u) != 0x41F00000u ? -1 : MEM_READ32(0x80709644u) == 0x3C888889u ? 2 : 1;
+    if (known < 0) return 0;
+    if (n != 60 && n != 120 && n != 240) n = 30;
+    if (n > 60 && known < 2) n = 60;
+    cam_w(0x807086A8u, (float)n);
+    if (known == 2) cam_w(0x80709644u, n > 60 ? 1.f / 300.f : 1.f / 60.f);
+    vi_hz = n > 60 ? (unsigned)n : 60;
+    return n;
+}
+/* ---- The options, in pages ----
+   The game's Options screen (UI\OptionsScreen.xml; its code: 802E1E70 on) is one list. Here its file, as it is read, gets three more
+   rows (AUDIO, DISPLAY, CONTROLS) for a first page, and the settings of the launcher's Graphics page as rows of their own; each row
+   belongs to a page, and only one page's rows are seen (a row's +60). The game's own rows stay the game's: it reads and keeps what
+   they say. Ours write the launcher's files (native_menu.txt, native_graphics.txt, native_gpu.txt), so the launcher shows the same.
+   All of it changes while the game runs (opt_apply), half a second after the last press. Only Direct3D 11 to Vulkan or back, and FSR 3
+   the first time (the launcher makes its files), need a new start: a last row then offers that. */
+enum { OP_FIRST, OP_AUDIO, OP_DISPLAY, OP_CONTROLS };
+enum { SE_RES, SE_FPS, SE_ANISO, SE_AA, SE_UP, SE_API, SE_KBCAM, SE_PADCAM, SE_SHAPE, SE_N };
+static const struct { const char *name, *label; signed char page, line, kind, set; } opt_row[] = {   /* kind: 0 a button, 1 the game's slider, 2 its tick box, 3 one of ours */
+    {"AudioPageButton", "AUDIO", 0, 0, 0, -1}, {"DisplayPageButton", "DISPLAY", 0, 1, 0, -1}, {"ControlsPageButton", "CONTROLS", 0, 2, 0, -1},
+    {"MasterVolumeButton", NULL, 1, 0, 1, -1}, {"DialogVolumeButton", NULL, 1, 1, 1, -1}, {"EffectsVolumeButton", NULL, 1, 2, 1, -1},
+    {"MusicVolumeButton", NULL, 1, 3, 1, -1}, {"SubtitlesButton", NULL, 1, 4, 2, -1},
+    {"BrightnessButton", NULL, 2, 0, 1, -1}, {"AspectButton", "ASPECT RATIO", 2, 1, 3, SE_SHAPE}, {"ResolutionButton", "RESOLUTION", 2, 2, 3, SE_RES}, {"FrameRateButton", "FRAME RATE", 2, 3, 3, SE_FPS},
+    {"AnisoButton", "ANISOTROPIC FILTERING", 2, 4, 3, SE_ANISO}, {"AntiAliasButton", "ANTI-ALIASING", 2, 5, 3, SE_AA}, {"UpscalerButton", "UPSCALER", 2, 6, 3, SE_UP},
+    {"RendererButton", "RENDERER", 2, 7, 3, SE_API}, {"RestartButton", "RESTART TO APPLY", 2, 8, 0, -1},
+    {"RumbleButton", NULL, 3, 0, 2, -1}, {"MouseCameraButton", "KEYBOARD AND MOUSE CAMERA", 3, 1, 3, SE_KBCAM}, {"PadCameraButton", "GAMEPAD CAMERA", 3, 2, 3, SE_PADCAM},
+    {"AlternateControlsButton", NULL, 3, 3, 2, -1}};
+#define OPT_N ((int)(sizeof opt_row / sizeof opt_row[0]))
+#define OPT_RESTART 16
+#define OPT_SWAP 20
+static const char *const opt_title[4] = {"", "AUDIO", "DISPLAY", "CONTROLS"};
+static const struct { short w, h; } opt_res[] = {         /* (the launcher's list: 16:9, then 4:3) */
+    {854, 480}, {1024, 576}, {1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3200, 1800}, {3840, 2160},
+    {640, 480}, {800, 600}, {1024, 768}, {1152, 864}, {1280, 960}, {1400, 1050}, {1600, 1200}, {1920, 1440}, {2048, 1536}, {2560, 1920}, {2880, 2160}};
+#define OPT_RES_N ((int)(sizeof opt_res / sizeof opt_res[0]))
+#define OPT_RES_W 9                                       /* (so many are 16:9) */
+static const int opt_count[SE_N] = {OPT_RES_N, 4, 3, 7, 7, 3, 2, 2, 2}, opt_fps[4] = {30, 60, 120, 240}, opt_aniso[3] = {4, 8, 16};
+static const char *const opt_aa[7] = {"NONE", "FXAA", "SMAA", "MSAA 2X", "MSAA 4X", "MSAA 8X", "TAA"},
+                  *const opt_aaw[7] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8", "taa"},
+                  *const opt_up[7] = {"NONE", "FSR3 NATIVE", "FSR3 ULTRA QUALITY", "FSR3 QUALITY", "FSR3 BALANCED", "FSR3 PERFORMANCE", "FSR3 ULTRA PERF."},
+                  *const opt_upw[7] = {"native", "native", "ultraquality", "quality", "balanced", "performance", "ultraperformance"},
+                  *const opt_api[3] = {"DIRECT3D 11", "VULKAN", "SOFTWARE (CPU)"};
+static struct { uint32_t s, e[21], v[21], title; int ok, page, sure, row_on, now[SE_N], card; uint32_t past; uint64_t at, go; int code; } opt;   /* s the screen, e its rows, v our values' texts */
+static struct { unsigned opened, changed, restarts; } opt_n;
+static size_t opt_xml(char *t, char *out, size_t room)    /* the screen's file; 0: leave it */
+{
+    size_t len = 0;
+#define OPT_PUT(p, k) do { const size_t k_ = (size_t)(k); if (len + k_ > room) return 0; memcpy(out + len, (p), k_); len += k_; } while (0)
+#define OPT_ADD(...) do { char w_[1400]; const int n_ = snprintf(w_, sizeof w_, __VA_ARGS__); if (n_ < 0 || n_ >= (int)sizeof w_) return 0; OPT_PUT(w_, n_); } while (0)
+    char *g0 = strstr(t, "<ControlGrid"), *g1 = g0 ? strstr(g0, "</ControlGrid>") : NULL, *p = g1, *end = g1 ? strstr(g1, "</Screen>") : NULL;
+    if (!end || strstr(t, "AudioPageButton")) return 0;
+    OPT_PUT(t, g0 - t);
+    OPT_ADD("<ControlGrid Enabled=\"true\" StartControl=\"AudioPageButton\">\n");
+    for (int i = 0; i < OPT_N; i++) {                     /* up and down: round the rows of its own page */
+        int a = i, b = i;
+        do a = (a + OPT_N - 1) % OPT_N; while (opt_row[a].page != opt_row[i].page);
+        do b = (b + 1) % OPT_N; while (opt_row[b].page != opt_row[i].page);
+        OPT_ADD("<Control Name=\"%s\">\n<Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"%s\" SoundID=\"Scroll\"/>\n"
+                "<Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"%s\" SoundID=\"Scroll\"/>\n", opt_row[i].name, opt_row[a].name, opt_row[b].name);
+        if (opt_row[i].kind == 1) OPT_ADD("<Event Direction=\"Left\" Type=\"SliderStep\" IDName=\"StepLeft\" SoundID=\"Tick\"/>\n"
+                                         "<Event Direction=\"Right\" Type=\"SliderStep\" IDName=\"StepRight\" SoundID=\"Tick\"/>\n");
+        OPT_ADD("</Control>\n");
+    }
+    int own = 0, done = 0;
+    for (int i = 0; i < OPT_N; i++) own += !opt_row[i].label;
+    while (done < own) {                                  /* the game's rows: to their page's lines, in the order they stand in */
+        char *best = NULL; int at = -1;
+        for (int i = 0; i < OPT_N; i++) if (!opt_row[i].label) {
+            char w[80]; snprintf(w, sizeof w, "<ScreenElement Name=\"%s\"", opt_row[i].name);
+            char *q = strstr(p, w);
+            if (q && (!best || q < best)) { best = q; at = i; }
+        }
+        char *y = best ? strstr(best, "YPos=\"") : NULL, *z = y ? strchr(y + 6, '"') : NULL, *in = best ? strstr(best + 1, "<ScreenElement") : NULL;
+        if (!z || !in || z > in || z > end) return 0;     /* (its own place comes before what is in it) */
+        OPT_PUT(p, y + 6 - p); OPT_ADD("%d", 99 + 27 * opt_row[at].line);
+        p = z; done++;
+    }
+    OPT_PUT(p, end - p);
+    for (int i = 0; i < OPT_N; i++) if (opt_row[i].label) {
+        const int y = 99 + 27 * opt_row[i].line, mid = opt_row[i].kind == 0;
+        OPT_ADD("<ScreenElement Name=\"%s\" Type=\"OptionCheckbox\" Active=\"true\">\n<Position XPos=\"26\" YPos=\"%d\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Size XSize=\"586\" YSize=\"51\"/>\n", opt_row[i].name, y);
+        for (int k = 0; k < 2; k++)
+            OPT_ADD("<ScreenElement Name=\"%s\" Type=\"Box\" Active=\"true\"><TileSet SetID=\"%d\"/><CornerSize XSize=\"8\" YSize=\"8\"/><ScalingType Type=\"CenterXY\"/>"
+                    "<StartSize XSize=\"586\" YSize=\"25\"/><Position XPos=\"0\" YPos=\"12\"/><Alignment Horz=\"Left\" Vert=\"Top\"/></ScreenElement>\n", k ? "highlight" : "normal", 8 + k);
+        OPT_ADD("<ScreenElement Name=\"text\" Type=\"Text\" Active=\"true\"><InitialText Text=\"%s\"/><Font FontName=\"RFBodyMediumFont\"/><Position XPos=\"%d\" YPos=\"25\"/>"
+                "<TextJustification X=\"Center\" Y=\"Center\"/><TextColor A=\"255\" R=\"158\" G=\"180\" B=\"182\"/><ShadowColor A=\"0\" R=\"0\" G=\"0\" B=\"0\"/></ScreenElement>\n", opt_row[i].label, mid ? 293 : 200);
+        OPT_ADD("<ScreenElement Name=\"checkbox\" Type=\"Checkbox\"><Texture CheckedName=\"checkbox_check\" UncheckedName=\"checkbox_uncheck\"/>"   /* (a row must have one: out of sight) */
+                "<Position XPos=\"2000\" YPos=\"9\"/><Size XSize=\"32\" YSize=\"32\"/></ScreenElement>\n</ScreenElement>\n");
+    }
+    for (int i = 0; i <= OPT_N; i++) if (i == OPT_N || opt_row[i].kind == 3)   /* the values, and the page's name */
+        OPT_ADD("<ScreenElement Name=\"%s%s\" Type=\"Text\" Active=\"true\"><InitialText Text=\"-\"/><Font FontName=\"%s\"/><Position XPos=\"%d\" YPos=\"%d\"/>"
+                "<TextJustification X=\"Center\" Y=\"Center\"/><TextColor A=\"255\" R=\"158\" G=\"180\" B=\"182\"/><ShadowColor A=\"0\" R=\"0\" G=\"0\" B=\"0\"/></ScreenElement>\n",
+                i == OPT_N ? "Page" : opt_row[i].name, i == OPT_N ? "Title" : "Value", i == OPT_N ? "RFTitleMediumFont" : "RFBodyMediumFont", i == OPT_N ? 320 : 451, i == OPT_N ? 84 : 124 + 27 * opt_row[i].line);
+    OPT_PUT(end, strlen(end));
+#undef OPT_ADD
+#undef OPT_PUT
+    return len;
+}
+#define OPT_LEFT 1
+#define OPT_RIGHT 3
+/* ---- the launcher's files ---- */
+static size_t opt_file(const char *name, char *b, size_t n, char *path, size_t pn)
+{
+    cfg_path(path, pn, name);
+    FILE *f = fopen(path, "rb");
+    const size_t k = f ? fread(b, 1, n - 1, f) : 0;
+    if (f) fclose(f);
+    b[k] = 0;
+    return k;
+}
+static char *opt_find(char *b, const char *key)           /* "key=" at the start of a line */
+{
+    const size_t k = strlen(key);
+    for (char *p = b; (p = strstr(p, key)); p++) if (p[k] == '=' && (p == b || p[-1] == '\n')) return p + k + 1;
+    return NULL;
+}
+static void opt_put(char *b, size_t n, const char *key, const char *val)   /* its value changed, or a line more */
+{
+    char *p = opt_find(b, key), *z; const size_t have = strlen(b), v = strlen(val);
+    if (p) {
+        z = p + strcspn(p, "\r\n");
+        if (have - (size_t)(z - p) + v + 1 > n) return;
+        memmove(p + v, z, strlen(z) + 1); memcpy(p, val, v);
+    } else {                                              /* (at the top: what follows an empty line is only an explanation) */
+        char w[80]; const int k = snprintf(w, sizeof w, "%s=%s\n", key, val);
+        if (have + (size_t)k + 1 > n) return;
+        memmove(b + k, b, have + 1); memcpy(b, w, (size_t)k);
+    }
+}
+static int opt_store(const char *path, const char *b)     /* whole or not at all */
+{
+    char tmp[1200]; snprintf(tmp, sizeof tmp, "%s.new", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return 0;
+    const int ok = fwrite(b, 1, strlen(b), f) == strlen(b);
+    if (fclose(f) || !ok || !MoveFileExA(tmp, path, 1 | 8)) { remove(tmp); return 0; }
+    return 1;
+}
+static int opt_fps_now(void) { const float f = cam_f(0x807086A8u); for (int i = 3; i > 0; i--) if (f > (float)opt_fps[i] - 1.f) return i; return 0; }
+static void opt_read(void)                                /* what is chosen (the files) */
+{
+    char b[4096], path[1100]; const char *p; int w = 0, h = 0;
+    int *v = opt.now;
+    v[SE_RES] = -1;                                       /* (no file, or nothing in it: what this run does) */
+    for (int i = 0; i < OPT_RES_N; i++) if (opt_res[i].w == res_w && opt_res[i].h == res_h) v[SE_RES] = i;
+    v[SE_ANISO] = gpu_ran.aniso == 4 ? 0 : gpu_ran.aniso == 8 ? 1 : 2; v[SE_AA] = gpu_ran.aa; v[SE_UP] = gpu_ran.up ? 1 + gpu_ran.quality : 0;
+    opt.card = !gpu_want || gpu_left_out ? 0 : gpu_after;
+    v[SE_API] = !opt.card ? 2 : gpu_vk;
+    if (cam_kb_off < 0) cam_cfg_load();
+    v[SE_KBCAM] = cam_kb_off == 1; v[SE_PADCAM] = cam_pad_off;
+    v[SE_FPS] = opt_fps_now();
+    if (opt_file("native_menu.txt", b, sizeof b, path, sizeof path) && (p = opt_find(b, "res")) && sscanf(p, "%dx%d", &w, &h) == 2)
+        for (int i = 0; i < OPT_RES_N; i++) if (opt_res[i].w == w && opt_res[i].h == h) v[SE_RES] = i;
+    v[SE_SHAPE] = v[SE_RES] >= 0 ? v[SE_RES] >= OPT_RES_W : !(shape_mode ? shape_mode == 2 : shape_wide);
+    if (opt_file("native_graphics.txt", b, sizeof b, path, sizeof path)) {
+        if ((p = opt_find(b, "aniso"))) v[SE_ANISO] = atoi(p) == 4 ? 0 : atoi(p) == 8 ? 1 : 2;
+        if ((p = opt_find(b, "aa"))) for (int i = 0; i < 7; i++) if (!strncmp(p, opt_aaw[i], strlen(opt_aaw[i]))) v[SE_AA] = i;
+        p = opt_find(b, "upscale");
+        v[SE_UP] = p && !strncmp(p, "fsr3", 4);
+        if (v[SE_UP] && (p = opt_find(b, "quality"))) for (int i = 1; i < 7; i++) if (!strncmp(p, opt_upw[i], strlen(opt_upw[i]))) v[SE_UP] = i;
+        if (opt.card) v[SE_API] = (p = opt_find(b, "api")) && !strncmp(p, "vulkan", 6);
+    }
+    if (!opt.card) v[SE_API] = 2;
+}
+static void opt_write(int set)
+{
+    char b[4096], path[1100], w[40];
+    const int *v = opt.now;
+    if (set == SE_RES || set == SE_FPS) {
+        opt_file("native_menu.txt", b, sizeof b, path, sizeof path);
+        if (set == SE_FPS) { snprintf(w, sizeof w, "%d", opt_fps[v[SE_FPS]]); opt_put(b, sizeof b, "fps", w); }
+        else {
+            snprintf(w, sizeof w, "%dx%d", opt_res[v[SE_RES]].w, opt_res[v[SE_RES]].h); opt_put(b, sizeof b, "res", w);
+            opt_put(b, sizeof b, "shape", opt_res[v[SE_RES]].w * 3 > opt_res[v[SE_RES]].h * 4 + opt_res[v[SE_RES]].h / 3 ? "2" : "1");
+        }
+        opt_put(b, sizeof b, "ingame", "1");              /* (changed here: the file counts when the game starts again, not what the launcher said when it started it) */
+        opt_store(path, b);
+        return;
+    }
+    if (set == SE_KBCAM || set == SE_PADCAM) {            /* (at once: see cam_cfg_load) */
+        if (!opt_file("native_camera.txt", b, sizeof b, path, sizeof path)) strcpy(b, "\nThis file belongs to TFU2 PC: the story camera. kbcam / padcam: on = the port's own camera with the\nkeyboard and mouse / a controller; off = the game's original camera.\n");
+        opt_put(b, sizeof b, set == SE_KBCAM ? "kbcam" : "padcam", v[set] ? "off" : "on");
+        opt_store(path, b);
+        cam_kb_off = v[SE_KBCAM]; cam_pad_off = v[SE_PADCAM];
+        return;
+    }
+    if (set == SE_API) {
+        const int was = opt.card;
+        if (v[SE_API] == 2) opt.card = 0;
+        else if (!opt.card) {                             /* a card draws again: the one the launcher last had */
+            const char *p;
+            opt_file("native_menu.txt", b, sizeof b, path, sizeof path);
+            opt.card = (p = opt_find(b, "card")) && *p == '1' ? 2 : 1;
+        }
+        if (opt.card != was) {
+            char got[64];
+            gpu_switch_file(0, NULL, got, sizeof got);
+            if (!strncmp(got, "drawing", 7)) gpu_after = opt.card;   /* (the card draws now: the file says so until the game ends) */
+            else gpu_switch_file(1, opt.card == 2 ? "intel" : opt.card ? "on" : "off", NULL, 0);
+        }
+        if (v[SE_API] == 2) return;
+    }
+    if (!opt_file("native_graphics.txt", b, sizeof b, path, sizeof path)) strcpy(b, "\nThis file belongs to TFU2 PC (only with the graphics card drawing, not the CPU).\n");
+    if (set == SE_AA) opt_put(b, sizeof b, "aa", opt_aaw[v[SE_AA]]);
+    if (set == SE_ANISO) { snprintf(w, sizeof w, "%d", opt_aniso[v[SE_ANISO]]); opt_put(b, sizeof b, "aniso", w); }
+    if (set == SE_API) opt_put(b, sizeof b, "api", v[SE_API] ? "vulkan" : "d3d11");
+    if (set == SE_UP) { opt_put(b, sizeof b, "quality", opt_upw[v[SE_UP]]); opt_put(b, sizeof b, "upscale", v[SE_UP] ? "fsr3" : "none"); }
+    opt_store(path, b);
+}
+static int opt_locked(int set) { return set >= SE_ANISO && set <= SE_UP && opt.now[SE_API] == 2 ? 1 : set == SE_AA && opt.now[SE_UP] ? 2 : 0; }   /* no say: 1 the processor draws, 2 the upscaler smooths */
+static int gpu_runs(void) { return gpu_want && __atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE) ? gpu_vk : 2; }   /* what draws now, as SE_API counts */
+static int opt_waits(void)                                /* something chosen that takes a new start */
+{
+    if (opt.at || gpu_starting) return 0;                 /* (not yet known) */
+    return (opt.now[SE_API] != 2 && gpu_runs() != opt.now[SE_API]) || (opt.now[SE_UP] && opt.now[SE_API] != 2 && gpu_fsr_no);
+}
+static void opt_apply(void)                               /* what is chosen, to what draws */
+{
+    const int *v = opt.now, api = v[SE_API];
+    if (v[SE_RES] >= 0 && (opt_res[v[SE_RES]].w != res_w || opt_res[v[SE_RES]].h != res_h)) {
+        res_w = opt_res[v[SE_RES]].w; res_h = opt_res[v[SE_RES]].h;
+        shape_mode = res_w * 3 >= res_h * 4 + res_h / 2 ? 2 : 1; gx_dirty = 1;   /* (as at the start) */
+    }
+    if (__atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE)) {
+        const int up = v[SE_UP] > 0;
+        gpu_want = api != 2;                              /* (Direct3D 11 for Vulkan or back: what draws now goes on until the new start) */
+        gpu_ask(gpu_fine_for(res_h), v[SE_AA], opt_aniso[v[SE_ANISO]], up, up ? v[SE_UP] - 1 : gpu_ran.quality);
+    } else if (api != 2 && gpu_left_out) gpu_key();       /* (the processor drew from the start: the card starts now, from the files) */
+}
+/* ---- the screen ---- */
+static void opt_say(CPUContext *ctx, uint32_t text, const char *s) { if (qte_addr_ok(text)) chal_call(ctx, 0x8012FD60u, text, chal_put(ctx, s), 0); }
+static void opt_sound(CPUContext *ctx, const char *name)
+{
+    const uint32_t s = chal_call(ctx, 0x802D68A0u, opt.s, chal_put(ctx, name), 0);
+    if (s) chal_call(ctx, 0x802D6910u, opt.s, s, 0);
+}
+static void opt_values(CPUContext *ctx)                   /* our rows' values, and the last row */
+{
+    for (int i = 0; i < OPT_N; i++) if (opt_row[i].kind == 3) {
+        const int k = opt_row[i].set, v = opt.now[k]; char w[60], o[70];
+        if (opt_locked(k)) snprintf(o, sizeof o, "%s", opt_locked(k) == 2 ? "BY THE UPSCALER" : "NOT WITH THE CPU");
+        else {
+            if (k == SE_RES) { if (v < 0 && !res_h) snprintf(w, sizeof w, "AUTOMATIC"); else if (v < 0) snprintf(w, sizeof w, "%d X %d", res_w, res_h); else snprintf(w, sizeof w, "%d X %d", opt_res[v].w, opt_res[v].h); }
+            else if (k == SE_FPS) snprintf(w, sizeof w, "%d FPS", opt_fps[v]);
+            else if (k == SE_ANISO) snprintf(w, sizeof w, "%dX", opt_aniso[v]);
+            else if (k == SE_SHAPE) snprintf(w, sizeof w, "%s", v ? "4:3" : "16:9");
+            else if (k >= SE_KBCAM) snprintf(w, sizeof w, "%s", v ? "ORIGINAL" : "NEW");
+            else snprintf(w, sizeof w, "%s", (k == SE_AA ? opt_aa : k == SE_UP ? opt_up : opt_api)[v]);
+            snprintf(o, sizeof o, "<  %s  >", w);
+        }
+        opt_say(ctx, opt.v[i], o);
+    }
+    const uint32_t e = opt.e[OPT_RESTART]; const int on = opt.page == OP_DISPLAY && opt_waits();
+    opt.row_on = on;
+    dbg_method(ctx, e, 60, (uint32_t)on);
+    if (!on) MEM_WRITE32(e + 4u, 2);                      /* (up and down pass it) */
+    else {
+        opt_say(ctx, MEM_READ32(e + 84u), opt.sure ? "UNSAVED PROGRESS IS LOST - PRESS AGAIN" : g_fresh_round >= 0 ? "RESTART THE GAME TO APPLY" : "APPLIES WHEN THE GAME IS STARTED AGAIN");
+        dbg_method(ctx, e, 64, MEM_READ32(opt.s + 296u) == e);
+    }
+}
+static void opt_choose(CPUContext *ctx, int row) { chal_call(ctx, 0x802D5DE0u, opt.s, opt.e[row] + 16u, 0); }   /* (by its name's number, at +16) */
+static void opt_page(CPUContext *ctx, int page, int row)
+{
+    const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u); const int mp = qte_addr_ok(g) && MEM_READ8(g + 0x10000u - 1492u);
+    opt.page = page; opt.sure = 0;
+    for (int i = 0; i < OPT_N; i++) if (i != OPT_RESTART) {
+        const int on = opt_row[i].page == page && !(i == OPT_SWAP && mp);   /* (in a match the game leaves "swap" out) */
+        dbg_method(ctx, opt.e[i], 60, (uint32_t)on);
+        MEM_WRITE32(opt.e[i] + 4u, on ? 0 : 2);
+        if (on) dbg_method(ctx, opt.e[i], 64, 0);
+        if (opt.v[i]) dbg_method(ctx, opt.v[i], 60, (uint32_t)on);
+    }
+    dbg_method(ctx, opt.title, 60, page != OP_FIRST);
+    opt_say(ctx, opt.title, opt_title[page]);
+    opt_values(ctx);
+    opt_choose(ctx, row);
+}
+void rt_opt_make(CPUContext *ctx) { opt.s = ctx->r[3]; opt.ok = 0; }
+void rt_opt_made(CPUContext *ctx)                         /* 802E1F60 has found the game's rows (when the screen is made, or its file read again) */
+{
+    if (!qte_addr_ok(opt.s)) return;
+    memset(opt.v, 0, sizeof opt.v);
+    for (int i = 0; i < OPT_N; i++) {
+        char w[60];
+        opt.e[i] = chal_call(ctx, 0x802D8B00u, opt.s, chal_put(ctx, opt_row[i].name), 0);
+        if (!qte_addr_ok(opt.e[i])) return;               /* (the file is as it was: the game's one list) */
+        if (opt_row[i].kind != 3) continue;
+        snprintf(w, sizeof w, "%sValue", opt_row[i].name);
+        opt.v[i] = chal_call(ctx, 0x802D8B00u, opt.s, chal_put(ctx, w), 0);
+        if (!qte_addr_ok(opt.v[i])) return;
+    }
+    opt.title = chal_call(ctx, 0x802D8B00u, opt.s, chal_put(ctx, "PageTitle"), 0);
+    if (!qte_addr_ok(opt.title)) return;
+    for (int i = 0; i < OPT_N; i++) if (opt_row[i].label) opt_say(ctx, MEM_READ32(opt.e[i] + 84u), opt_row[i].label);
+    opt.ok = 1;
+    opt_read();
+    opt_page(ctx, OP_FIRST, 0);
+}
+void rt_opt_none(CPUContext *ctx) { (void)ctx; }
+void rt_opt_open(CPUContext *ctx)                         /* 802E28D0 is done: Options is opened */
+{
+    if (!opt.ok) return;
+    opt_read();
+    opt_n.opened++;
+    opt.at = tb_now();                                    /* (the launcher may have changed something meanwhile) */
+    opt_page(ctx, OP_FIRST, 0);
+}
+void rt_opt_lit(CPUContext *ctx)                          /* 802E26F0: the game darkens its own eight rows and lights the chosen one */
+{
+    if (!opt.ok || ctx->r[3] != opt.s) return;
+    const uint32_t c = MEM_READ32(opt.s + 296u);
+    opt.past = qte_addr_ok(c) && MEM_READ32(c + 4u) == 2 ? c : 0;   /* (a row to pass: lighting it would take that mark away) */
+    for (int i = 0; i < OPT_N; i++) {
+        if (opt_row[i].label && opt_row[i].page == opt.page && MEM_READ32(opt.e[i] + 4u) != 2) dbg_method(ctx, opt.e[i], 64, 0);
+        if (opt.v[i]) MEM_WRITE32(opt.v[i] + 180u, opt.e[i] == c && !opt_locked(opt_row[i].set) ? 0xFFFFFFFFu : 0xFF96AAAFu);
+    }
+    if (opt.sure && c != opt.e[OPT_RESTART]) { opt.sure = 0; opt_values(ctx); }
+}
+void rt_opt_lit_done(CPUContext *ctx)                     /* ... and so also those of the other pages: passed again */
+{
+    if (!opt.ok) return;
+    for (int i = 0; i < OPT_N; i++) if (opt_row[i].page != opt.page || opt.e[i] == opt.past) MEM_WRITE32(opt.e[i] + 4u, 2);
+    (void)ctx;
+}
+static void opt_step(CPUContext *ctx, int row, int by)
+{
+    const int k = opt_row[row].set, n = opt_count[k];
+    if (opt_locked(k)) return;
+    int v = opt.now[k];
+    if (k == SE_RES) {                                    /* (only the sizes of the chosen shape) */
+        const int lo = opt.now[SE_SHAPE] ? OPT_RES_W : 0, m = opt.now[SE_SHAPE] ? OPT_RES_N - OPT_RES_W : OPT_RES_W;
+        v = v < lo || v >= lo + m ? (by > 0 ? lo : lo + m - 1) : lo + (v - lo + by + m) % m;
+    } else v = v < 0 ? (by > 0 ? 0 : n - 1) : (v + by + n) % n;
+    opt.now[k] = v; opt.sure = 0; opt_n.changed++;
+    if (k == SE_SHAPE) {                                  /* the size of that shape nearest in height */
+        const int h = opt.now[SE_RES] >= 0 ? opt_res[opt.now[SE_RES]].h : res_h ? res_h : 1080; int best = v ? OPT_RES_W : 0;
+        for (int i = v ? OPT_RES_W : 0; i < (v ? OPT_RES_N : OPT_RES_W); i++) if (abs(opt_res[i].h - h) < abs(opt_res[best].h - h)) best = i;
+        opt.now[SE_RES] = best;
+    }
+    opt_write(k == SE_SHAPE ? SE_RES : k);
+    if (k == SE_FPS) fps_set(opt_fps[v]);
+    else if (k < SE_KBCAM || k == SE_SHAPE) opt.at = tb_now();
+    opt_sound(ctx, "Tick");
+    opt_values(ctx);
+}
+int rt_opt_press(CPUContext *ctx)                         /* 802E2540, a button (r3 the screen, r4 whose, r5 what: 1 to 4 the directions, 17 A, 18 B; r6 1: down) */
+{
+    const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u), what = ctx->r[5];
+    if (!opt.ok || ctx->r[3] != opt.s || ctx->r[6] != 1 || MEM_READ8(opt.s + 20u)) return 0;
+    if (qte_addr_ok(g) && MEM_READ8(g + 0x10000u - 1492u) && ctx->r[4] != chal_call(ctx, 0x8033F8D0u, g, 0, 0)) return 0;   /* (a match: only who paused it) */
+    if (opt.go) { ctx->r[3] = 1; return 1; }
+    const uint32_t c = MEM_READ32(opt.s + 296u);
+    int row = -1;
+    for (int i = 0; i < OPT_N; i++) if (opt.e[i] == c) row = i;
+    if (what == 18 && opt.page != OP_FIRST) {
+        opt_sound(ctx, "Back");
+        opt_page(ctx, OP_FIRST, opt.page - 1);
+    } else if (what == 17 && row >= 0 && row < 3) {
+        opt_sound(ctx, "Confirm");
+        for (int i = 3; i < OPT_N; i++) if (opt_row[i].page == row + 1) { opt_page(ctx, row + 1, i); break; }
+    } else if (what == 17 && row == OPT_RESTART) {
+        if (g_fresh_round < 0) { ctx->r[3] = 1; return 1; }   /* (nobody there to start it again) */
+        opt_sound(ctx, "Confirm");
+        if (!opt.sure) { opt.sure = 1; opt_values(ctx); }
+        else {                                            /* the screen is left the game's own way first: that saves its options */
+            const int make = opt.now[SE_API] == 1 || opt.now[SE_UP];
+            opt.code = make && getenv("NATIVE_LAUNCHER") ? LEARN_CODE : SETTINGS_CODE;   /* (Vulkan and FSR 3 may have to be made ready: the launcher does that before a start) */
+            opt.go = tb_now();
+            ctx->r[5] = 18;
+            return 0;
+        }
+    } else if (row >= 0 && opt_row[row].kind == 3 && (what == 17 || what == OPT_LEFT || what == OPT_RIGHT)) opt_step(ctx, row, what == OPT_LEFT ? -1 : 1);
+    else if (!(what == 17 && row >= 0 && opt_row[row].kind == 1)) return 0;   /* (A does nothing on a slider; passed on, it would find the tick box another page has at the same height) */
+    ctx->r[3] = 1;
+    return 1;
+}
+int rt_opt_slider(CPUContext *ctx)                        /* 8012DEB0 draws a slider (r3) whether it is shown or not (the game never hides one): not those of the pages not seen */
+{
+    if (opt.ok) for (int i = 0; i < OPT_N; i++) if (opt_row[i].kind == 1 && MEM_READ32(opt.e[i] + 88u) == ctx->r[3]) return !MEM_READ8(opt.e[i] + 24u);
+    return 0;
+}
+static void opt_tick(CPUContext *ctx)                     /* once a frame: time to change what draws, to show the last row, to start again? */
+{
+    if (opt.at && tb_now() - opt.at > 60750000u / 2) { opt.at = 0; opt_apply(); }
+    if (opt.ok && opt.page == OP_DISPLAY && !opt.go && opt.row_on != opt_waits() && MEM_READ32(opt.s) == 0x805A1650u && MEM_READ8(opt.e[8] + 24u)) {
+        const int leave = opt.row_on && MEM_READ32(opt.s + 296u) == opt.e[OPT_RESTART];
+        opt_values(ctx);
+        if (leave) opt_choose(ctx, 8);
+    }
+    if (!opt.go || tb_now() - opt.go < 60750000ull * 2) return;
+    opt.go = 0; opt_n.restarts++;
+    printf("\nNew settings: the game starts again.\n"); fflush(stdout);
+    g_exit_code = opt.code;
+    rt_stop("new settings were chosen in the game's options: it starts again");
+}
 static int menu_btn(int k, int down, int play)
 {
     static struct { uint8_t was, mode; uint64_t at; } s[5];
@@ -21222,7 +23851,7 @@ static void ul_ask(int what)
     if (ul_on[what]) MEM_WRITE8(UNLOCK_BYTE, 1);
 }
 void rt_ul_done(CPUContext *ctx) { (void)ctx; if (ul_depth > 0 && !--ul_depth) MEM_WRITE8(UNLOCK_BYTE, ul_was); }
-void rt_ul_costumes(CPUContext *ctx) { (void)ctx; ul_ask(UL_COSTUMES); }
+void rt_ul_costumes(CPUContext *ctx) { cuf_unlock(ctx); ul_ask(UL_COSTUMES); }
 void rt_ul_crystals(CPUContext *ctx) { (void)ctx; ul_ask(UL_CRYSTALS); }
 void rt_ul_powers(CPUContext *ctx) { (void)ctx; ul_ask(UL_POWERS); }
 void rt_ul_levels(CPUContext *ctx) { (void)ctx; ul_ask(UL_LEVELS); }
@@ -22961,6 +25590,15 @@ static void rt_stop(const char *fmt, ...)
         g_fib_n, g_switches, g_irqs, dec_fires, vi_frames, g_fib_reused);
     out("Timer: came at most %.1f ms late; waits of over 20 s that ran to their very end: %llu\n", (double)dec_late_max / 60750.0, dec_long_n);
     { int any = 0; out("Cheats (unlocked without earning):"); for (int i = 0; i < UL_N; i++) if (ul_on[i]) { out(" %s", ul_name[i]); any = 1; } out("%s\n", any ? "" : " none"); }
+    chal_report();
+    if (cuf_list > 0)
+        for (int i = 1; i < CUF_N; i++)                   /* (only who was worn, or didn't come out) */
+            if (npc_n[i].made || npc_n[i].kept || npc_n[i].why[0])
+                out("Costume %s: %s; body put on %u time(s), left out %u, cape bones of its own %d%s%s\n", cuf_ours[i].title, cuf_wear == i + 1 ? "in use" : "not in use", npc_n[i].made, npc_n[i].kept, npc_n[i].cloth, npc_n[i].why[0] ? "; " : "", npc_n[i].why);
+    if (cape_sk_n || cape_jug_n || cape_no_n) out("Costume capes: skeleton given %u time(s), cloth file %u, not possible %u\n", cape_sk_n, cape_jug_n, cape_no_n);
+    if (opt_n.opened) out("Options: opened %u time(s), %s; settings changed there %u\n", opt_n.opened, opt.ok ? "in pages" : "as the game has them", opt_n.changed);
+    if (npc_shown) out("Costume pictures: %ld drawn from the game's own models\n", (long)npc_shown);
+    if (cuf_list) out("Shackled Starkiller: %s, %s; the cuffs put on %u time(s), left out %u, its picture %s%s%s\n", cuf_list > 0 ? "in the costume list" : "the costume list isn't as expected", cuf_wear == 1 ? "in use" : "not in use", cuf_n.made, cuf_n.kept, npc_had[0] ? "drawn" : npc_n[0].why[0] ? npc_n[0].why : "not asked for", cuf_n.why[0] ? ", last: " : "", cuf_n.why);
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
     if (frz_nsig) {
         static char t[4400];
@@ -23055,6 +25693,7 @@ static void rt_stop(const char *fmt, ...)
             }
             out("\n");
         }
+        if (dash_n || cam_kept_n) out("            dashes: %llu, turned to the side the game leaves out: %llu, by the stick and not at the enemy in front: %llu; pictures the camera stayed on in fights and jumps: %llu\n", dash_n, dash_turn_n, dash_side_n, cam_kept_n);
         if (mvy_n) out("            steps taken by the camera you see: %llu; the game's own looked up to %.2f rad another way\n", mvy_n, mvy_max);
         for (int i = 0; i < 2; i++) if (mva[i].asked)
             out("            %s: asked for %llu, taken by the game %llu (after %.3f s on average, %.3f s at most), not possible then %llu\n", i ? "lightsaber special" : "Saber Throw",
@@ -23431,6 +26070,7 @@ static void rt_stop(const char *fmt, ...)
     out("Graphics card: %s%s\n", gpu_note, gpu_have ? gpu_want ? " (it draws the game)" : " (ready, but switched off with F8)" : "");
     if (gpu_pics) out("  %llu pictures at %d x %d, %.1f ms each to hand them over + %.1f ms until they were back; %llu textures made, %llu MB on the card; copies used in an odd way: %llu not known, %llu other size, %llu other format, %llu with colour table, %llu without room\n",
                       gpu_pics, EFB_W * gpu_fine, EFB_H * gpu_fine, (double)gpu_us / 1000.0 / (double)gpu_pics, (double)gpu_wait_us / 1000.0 / (double)gpu_pics, gpu_made, gpu_bytes >> 20, gpu_odd[0], gpu_odd[1], gpu_odd[2], gpu_odd[3], gpu_odd[4]);
+    if (gpu_changes) out("  Its settings were changed while the game ran, %u time(s)%s%s\n", gpu_changes, gpu_change_why[0] ? "; not possible: " : "", gpu_change_why);
     if (gpu_have) { char t[900]; gpu_times(t, sizeof t); out("%s", t); }
     if (mvs_pics) {
         out("  Motion: %llu pictures; of %.1f draws in 3D each %.2f %% were found in the picture before (%.2f %% of their points); %.2f ms a picture to find them; a draw's first point moved %.2f Wii pixels on average\n",
@@ -24180,7 +26820,19 @@ int main(int argc, char **argv)
     gx_show = 1;                /* the picture goes into a window */
     const char *shape = getenv("LSD_SHAPE");              /* the picture shape chosen in the start menu */
     const char *res = getenv("LSD_RES");                  /* and the Render Resolution, "1920x1080" */
-    char menu[400] = "";
+    char menu[400] = "", mine[400] = "";
+    {   /* changed in the game's own options since: that counts (the launcher takes the mark out when it writes the file) */
+        char mp[1200];
+        snprintf(mp, sizeof mp, "%s/native_menu.txt", dir);
+        FILE *mf = fopen(mp, "rb");
+        if (mf) { size_t got = fread(mine, 1, sizeof mine - 1, mf); mine[got] = 0; fclose(mf); }
+        if (!strstr(mine, "ingame=1")) mine[0] = 0;
+    }
+    if (mine[0]) {
+        const char *q;
+        if ((q = strstr(mine, "shape="))) shape = q + 6;
+        if ((q = strstr(mine, "res="))) res = q + 4;
+    }
     if (!shape || !res) {                                 /* not started from the launcher window: its settings file */
         char mp[1200];
         snprintf(mp, sizeof mp, "%s/native_menu.txt", dir);
@@ -24191,6 +26843,7 @@ int main(int argc, char **argv)
         if (!res && (q = strstr(menu, "res="))) res = q + 4;
     }
     const char *fps = getenv("LSD_FPS");                  /* Frame Rate: 30 (default) or 60 */
+    if (mine[0] && strstr(mine, "fps=")) fps = strstr(mine, "fps=") + 4;
     if (!fps) { const char *q = strstr(menu, "fps="); if (q) fps = q + 4; }
     if (!fps && !menu[0]) {                               /* (started from the launcher window: its file was not read above) */
         char mp[1200];
@@ -24210,21 +26863,10 @@ int main(int argc, char **argv)
        about 125 and 250 a second, and the steps are the real time taken.) */
     const int fps_n = fps ? atoi(fps) : 30;
     if (fps_n == 60 || fps_n == 120 || fps_n == 240) {
-        if (MEM_READ32(0x807086A8u) == 0x41F00000u) {
-            const float lim = (float)fps_n;
-            uint32_t lw; memcpy(&lw, &lim, 4);
-            MEM_WRITE32(0x807086A8u, lw);
-            if (fps_n > 60) {
-                if (MEM_READ32(0x80709644u) == 0x3C888889u) {
-                    const float step = 1.f / 300.f;
-                    uint32_t sw; memcpy(&sw, &step, 4);
-                    MEM_WRITE32(0x80709644u, sw);
-                    vi_hz = (unsigned)fps_n;
-                    printf("Frame rate: %d (experimental)\n", fps_n);
-                } else { MEM_WRITE32(0x807086A8u, 0x42700000u); printf("Frame rate: %d asked for, but the game's shortest step isn't as known: 60 instead\n", fps_n); }
-            } else printf("Frame rate: 60\n");
-        }
-        else printf("Frame rate: %d asked for, but this isn't the game's limiter as known: left at 30\n", fps_n);
+        const int got = fps_set(fps_n);
+        if (!got) printf("Frame rate: %d asked for, but this isn't the game's limiter as known: left at 30\n", fps_n);
+        else if (got != fps_n) printf("Frame rate: %d asked for, but the game's shortest step isn't as known: %d instead\n", fps_n, got);
+        else printf("Frame rate: %d%s\n", got, got > 60 ? " (experimental)" : "");
     }
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
     if (res && sscanf(res, "%dx%d", &res_w, &res_h) == 2 && res_w >= 320 && res_h >= 240 && res_w <= 7680 && res_h <= 4320) {

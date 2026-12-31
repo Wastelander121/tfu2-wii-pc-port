@@ -44,7 +44,12 @@ The first start builds the game on your PC. That takes about 10 minutes or more.
 - **Controls.** Keyboard and mouse, or an Xbox, PlayStation or Switch controller, with a button for each Force power.
 - **Several players on one PC.** Join a multiplayer match with a second controller, or with the keyboard and mouse.
 - **Duel bots.** Up to three duel bots join your multiplayer matches and pick their own characters.
+- **Options in the game.** The Options screen has Audio, Display and Controls pages. Display holds the launcher's aspect ratio, resolution, frame rate, filtering, anti-aliasing, upscaler and renderer; Controls has the new or original camera. The launcher shows the same choices. Only changing between Direct3D 11 and Vulkan, or using FSR3 for the first time, needs a restart.
 - **Cheats.** Open costumes, crystals, levels, multiplayer characters and more in the launcher's Settings, Cheats. All off by default.
+- **Shackled Starkiller.** A tenth costume, open from the start: the Kamino uniform with the wrist binders the game has but never uses.
+- **Aberrant Clone.** An eleventh costume, open from the start: one of Vader's failed clones, with Starkiller's moves. Its body and picture are made from your own game files while the game runs.
+- **More characters as costumes.** 23 others from the game's own files, open from the start, among them Darth Vader, Boba Fett, Rahm Kota, Maris Brood, Asajj Ventress, PROXY, Juno Eclipse, Princess Leia, Baron Tarko and several troopers. They keep Starkiller's moves, powers and lightsabers; only the body changes. The bodies and their pictures are made from your own copy while the game runs.
+- **Challenge mode** (rebuilt): the disc still has the names and texts of five challenges, but not their rules or menus. *Challenge* in the main menu opens them, all unlocked. They leave your story progress and saves alone.
 - **Working saves and movies.**
 - **Sharper pictures**, if you like: [make an HD texture pack](#good-to-know) from your own copy.
 
