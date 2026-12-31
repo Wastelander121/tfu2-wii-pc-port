@@ -1129,6 +1129,11 @@ QTE_HOOKS = {0x803571D0: "rt_qte_pre", 0x80357BC0: "rt_qte_top", 0x80357610: "rt
              0x802EE660: "rt_pause_set", 0x8033F860: "rt_pause_set",   # the pause screen (story / multiplayer) pauses (r4 1) or
                                               # resumes (r4 0) the game: meanwhile the controls are the menu's
              0x800FB1B0: "rt_strap_make",     # the Wii strap screen is made (once, at the start): left out when skipped
+             0x802E1F60: "rt_opt_make",       # the options screen is made (r3 it): in pages (see opt_row) ...
+             0x802E28D0: "rt_opt_none",       # ... opened ...
+             0x802E26F0: "rt_opt_lit",        # ... which of its rows is lit ...
+             0x802E2540: "rt_opt_press",      # ... a button
+             0x8012DEB0: "rt_opt_slider",     # a slider is drawn
              0x801F3DC0: "rt_movie_start",    # a video starts (r4 its name, r6 / r7: may be skipped); the company logos made skippable
              0x802D3F00: "rt_xml_begin",      # Costumes in the pause menu: a menu screen reads its XML file (r3 the screen, +0x40 its name) ...
              0x8017A030: "rt_xml_alloc",      # ... the room for it (called from 802D3FA8: room for a longer one) ...
@@ -1197,18 +1202,18 @@ POLL_FIX = {   # function: (exact generated line, replacement) - see where it is
     0x8039ACD0: (("/* 8039AD48 3860007D */ r3 = (uint32_t)125;  /* li */", "/* 8039AD48 3860007D */ r3 = (uint32_t)33;  /* li (PC: was 125) */"),
                  ("/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)125;", "/* 8039AD60 1C85007D */ r4 = r5 * (uint32_t)33;  /* (PC: was 125) */")),
 }
-QTE_SIGN = ((0x8021A300, 0x9421FF50), (0x801B53A0, 0x9421FD80), (0x8007F5A0, 0x9421FEF0), (0x8008BDA0, 0x9421FF30), (0x802DD0F0, 0x9421FFF0), (0x801694F0, 0x9421FFE0), (0x80257300, 0x9421FCF0), (0x8021FD10, 0x9421FFA0), (0x8017B370, 0x80030004), (0x8017B3C0, 0x80030004), (0x8017B230, 0x9421FFF0), (0x8017AFE0, 0x9421FFF0), (0x8017AE60, 0x9421FFF0), (0x80299BE0, 0x9421FFE0), (0x80388E60, 0x9421FFF0), (0x8012FD30, 0x88040000), (0x800FF9C0, 0x9421FFD0), (0x80113EE0, 0x9421FFE0), (0x8010A130, 0x88630111), (0x8010A010, 0x800300B8), (0x801F8F0C, 0x7CA320AE), (0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
+QTE_SIGN = ((0x802E1F60, 0x9421FFF0), (0x802E28D0, 0x9421FFE0), (0x802E26F0, 0x9421FFF0), (0x802E2540, 0x9421FFE0), (0x8012DEB0, 0x9421FFF0), (0x8021A300, 0x9421FF50), (0x801B53A0, 0x9421FD80), (0x8007F5A0, 0x9421FEF0), (0x8008BDA0, 0x9421FF30), (0x802DD0F0, 0x9421FFF0), (0x801694F0, 0x9421FFE0), (0x80257300, 0x9421FCF0), (0x8021FD10, 0x9421FFA0), (0x8017B370, 0x80030004), (0x8017B3C0, 0x80030004), (0x8017B230, 0x9421FFF0), (0x8017AFE0, 0x9421FFF0), (0x8017AE60, 0x9421FFF0), (0x80299BE0, 0x9421FFE0), (0x80388E60, 0x9421FFF0), (0x8012FD30, 0x88040000), (0x800FF9C0, 0x9421FFD0), (0x80113EE0, 0x9421FFE0), (0x8010A130, 0x88630111), (0x8010A010, 0x800300B8), (0x801F8F0C, 0x7CA320AE), (0x800D2FD0, 0x3863151C), (0x80311220, 0x4E800421), (0x802FC8E4, 0x4E800421), (0x800D3EA0, 0x9421FBB0), (0x800D3F98, 0x389F0E68), (0x800D4048, 0x4800000C), (0x8008A210, 0x9421FFC0), (0x8008A41C, 0x801E0004), (0x8008A420, 0x2C000084), (0x8008A42C, 0x388DA590), (0x80098680, 0xC00D81D4), (0x8008ADD8, 0x3863010C), (0x802D3F00, 0x9421FD90), (0x802D3F04, 0x7C0802A6), (0x8017A030, 0x4BFFFC70), (0x8017B320, 0x80030004), (0x8017B324, 0x2C000000),
             (0x801E5500, 0x88030214), (0x8033C51C, 0xC02D953C), (0x80222240, 0x9421FFB0), (0x80223390, 0x9421FE70), (0x802233F0, 0x7CFF3B78), (0x80223440, 0x48301CAD), (0x801B7E08, 0xC0029B84), (0x801B5968, 0xC0390040), (0x801B5A48, 0xC0390048), (0x801B5A8C, 0xC039003C), (0x801B5974, 0xC0390044), (0x801B6C64, 0xC0390054), (0x801BDE0C, 0x48063BE5), (0x801BDE2C, 0x48063CD5), (0x801BDCE0, 0x8017002C), (0x801000E4, 0xD03E01B8), (0x801000E8, 0xD02DAD90), (0x8010014C, 0xD03E01AC), (0x80100158, 0xD00DB178), (0x801F27F0, 0xD01E01B0), (0x801F27C4, 0x90BE01B4), (0x80225C50, 0xC0030020), (0x80225C64, 0xC0030024), (0x80225C98, 0xEC23082A), (0x80225CB4, 0xC002A3FC), (0x80225CC4, 0xD0030020), (0x8021AAE0, 0x9421FEF0), (0x8021ABC4, 0x7C7FD214), (0x80222438, 0x809300B0), (0x8022243C, 0x483032A9), (0x805256E4, 0x9421FFF0), (0x805256E8, 0x7C032040), (0x80525720, 0x8C66FFFF), (0x801600A0, 0x9421FDA0), (0x80160204, 0xC02294F4), (0x80160214, 0xD03E0288), (0x80336870, 0x9421FFF0), (0x80336890, 0x818C0040), (0x803368B4, 0x807F0128), (0x80336630, 0x9421FFE0), (0x80336674, 0x2C050012), (0x802E3570, 0x9421FFF0), (0x802E3584, 0x8803012C), (0x80388CF0, 0x9421FFE0), (0x80388DA8, 0x38000003),
             (0x800FD7C0, 0x9421FFB0), (0x80385080, 0x9421FFE0), (0x80298F80, 0x9421FFE0), (0x802E3440, 0x7FA3EB78), (0x802E3474, 0x4BE1A34D),
             (0x802D3FA8, 0x4BEA6089), (0x802D3FC0, 0x4BEA7361), (0x802E0410, 0x9421FFE0), (0x80336A90, 0x806DB81C), (0x802E0DB8, 0x48055CD9), (0x802DFA10, 0x9421FFE0), (0x801BD810, 0x9421FFE0), (0x801BD814, 0x7C0802A6), (0x801BD990, 0x9421FF30), (0x801BD994, 0x7C0802A6), (0x8021EF30, 0x9421FFA0), (0x8021EF34, 0x7C0802A6), (0x8021F330, 0x7C651B78), (0x8021F334, 0x80630000), (0x8023E980, 0xC0430000), (0x800B1660, 0x9421FF70), (0x800B1674, 0x83E30018), (0x800B16A0, 0xD0410030), (0x800B1C74, 0xC05F0390), (0x8023E98C, 0xD04DB214), (0x80101210, 0x9421FFB0), (0x801AFD10, 0x9421FFE0), (0x801AFD24, 0x83C40B70), (0x80183290, 0x9421FFF0), (0x801832A4, 0x4BFFFB9D), (0x802EE660, 0x2C040000), (0x802EE66C, 0x80046988), (0x8033F860, 0x2C040000), (0x8033F86C, 0x80046988), (0x802E7280, 0x9421FF60), (0x800FB1C0, 0x800DAAC4), (0x800FB1E0, 0x482A1421), (0x803571D0, 0x9421FFC0), (0x803571FC, 0x88030050), (0x80357708, 0x9803004E), (0x803576D4, 0x8803004C),
             (0x80357BC0, 0x9421FF90), (0x80357BE4, 0x88030071), (0x802FB810, 0x9421FFB0), (0x802FBAF8, 0x881D0930), (0x802DDED8, 0x809E0100), (0x802DD360, 0x80034304), (0x800A7E74, 0x809C01BC),
             (0x802E8214, 0x4809766D), (0x802E8224, 0x9864042C), (0x8037F880, 0x80030014), (0x8037F8B4, 0x88660011), (0x8037F994, 0x88660011))
-QTE_MAY_SKIP = (0x8012D2A0, 0x802DCA20, 0x8012FD30, 0x8017B370, 0x8017B3C0, 0x8017B230, 0x8017AFE0, 0x80113EE0, 0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
+QTE_MAY_SKIP = (0x802E2540, 0x8012DEB0, 0x8012D2A0, 0x802DCA20, 0x8012FD30, 0x8017B370, 0x8017B3C0, 0x8017B230, 0x8017AFE0, 0x80113EE0, 0x801F3DC0, 0x8037F880, 0x8037F960, 0x800FB1B0, 0x8017B320, 0x80336630, 0x802E3570, 0x801E5500, 0x805256E4)      # the runtime may answer these itself: 1 = the game's function is left out
 
 
 # called again once the game's function is done (after QTE_HOOKS' own): a character drawn - its bones given back as the game
 # left them, so what the game reads of them next isn't our in-between pose (the Gorog's head shook while it held you)
-QTE_AFTER = {0x8007F5A0: "rt_dash_out", 0x8008BDA0: "rt_stick_out", 0x802DD0F0: "rt_stick_out", 0x802DC480: "rt_chal_button", 0x801E61B0: "rt_chal_script", 0x800FDB30: "rt_chal_back", 0x80257300: "rt_cuf_pic_done", 0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
+QTE_AFTER = {0x802E1F60: "rt_opt_made", 0x802E28D0: "rt_opt_open", 0x802E26F0: "rt_opt_lit_done", 0x8007F5A0: "rt_dash_out", 0x8008BDA0: "rt_stick_out", 0x802DD0F0: "rt_stick_out", 0x802DC480: "rt_chal_button", 0x801E61B0: "rt_chal_script", 0x800FDB30: "rt_chal_back", 0x80257300: "rt_cuf_pic_done", 0x802DFFC0: "rt_ul_done", 0x803309F0: "rt_ul_done", 0x80330C10: "rt_ul_done", 0x80331750: "rt_ul_done", 0x80332000: "rt_ul_done", 0x802FFED0: "rt_ul_done", 0x803003D0: "rt_ul_done", 0x803006A0: "rt_ul_done", 0x803283C0: "rt_ul_done", 0x802E47C0: "rt_ul_done", 0x802E4CE0: "rt_ul_done", 0x802E4FA0: "rt_ul_done", 0x802E5D70: "rt_ul_done", 0x802E61A0: "rt_ul_done", 0x802DF680: "rt_ul_done", 0x803691B0: "rt_ul_done", 0x802AFC50: "rt_push_out", 0x8008A210: "rt_hit_out", 0x801B7DB0: "rt_cape_out", 0x80100050: "rt_step_out", 0x80225C50: "rt_look_out", 0x80222240: "rt_pkt_out"}   # a character's draw packet made: whose it is (pkt_map, for the bone smoothing)
 # (rt_pose_after: off - the game places what a character holds by its bones, so given back the game's own pose,
                  # the held one ran a step ahead of the smoothed hand holding it: Starkiller in the Gorog's grip)
 
@@ -1651,6 +1656,8 @@ void rt_pose_after(void);                                       /* ... and drawn
 void rt_pkt_in(CPUContext *ctx); void rt_pkt_out(CPUContext *ctx);   /* ... whose each draw packet is */
 void rt_cam_eye_back(CPUContext *ctx);
 void rt_move_yaw(CPUContext *ctx);
+void rt_opt_make(CPUContext *ctx); void rt_opt_made(CPUContext *ctx); void rt_opt_none(CPUContext *ctx); void rt_opt_open(CPUContext *ctx);
+void rt_opt_lit(CPUContext *ctx); void rt_opt_lit_done(CPUContext *ctx); int rt_opt_press(CPUContext *ctx); int rt_opt_slider(CPUContext *ctx);
 void rt_cape_skel(CPUContext *ctx); void rt_cape_cloth(CPUContext *ctx);
 void rt_stick_in(CPUContext *ctx); void rt_stick_out(CPUContext *ctx);
 void rt_dash_in(CPUContext *ctx); void rt_dash_out(CPUContext *ctx);
@@ -2690,6 +2697,8 @@ void gpu_scene_begin(void);                               /* after gpu_ready, wh
 void vkr_scene_begin(void);
 int gpu_fsr_shaders(const char *folder);                  /* "TFU2Native.exe --fsr3-shaders": folder's *.hlsl to *.out, 1: all of them */
 int gpu_start(int scale, char *note, size_t n);           /* 1: the card is ready; note: its name, or why not */
+int gpu_remake(int scale, char *note, size_t n);          /* between two pictures: another scale, gpu_aa or gpu_upscale; 0: it can't (gpu_remake again, with what there was) */
+void gpu_resample(void);                                  /* between two pictures: another gpu_aniso */
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index);   /* places for this picture's points and triangles */
 void gpu_ready(void);                                     /* ... they are filled */
 void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const int *box);
@@ -3382,6 +3391,7 @@ typedef void (__stdcall *PFN_vkDestroyBuffer)(VkDevice device, VkBuffer buffer, 
 typedef void (__stdcall *PFN_vkDestroyDescriptorPool)(VkDevice device, VkDescriptorPool descriptorPool, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyDescriptorSetLayout)(VkDevice device, VkDescriptorSetLayout descriptorSetLayout, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyImage)(VkDevice device, VkImage image, const void* pAllocator);
+typedef void (__stdcall *PFN_vkDestroySampler)(VkDevice device, VkSampler sampler, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyImageView)(VkDevice device, VkImageView imageView, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyInstance)(VkInstance instance, const void* pAllocator);
 typedef void (__stdcall *PFN_vkDestroyPipeline)(VkDevice device, VkPipeline pipeline, const void* pAllocator);
@@ -3458,7 +3468,7 @@ typedef struct VkPipelineRenderingCreateInfo { VkStructureType sType; const void
     F(vkEnumerateDeviceExtensionProperties) F(vkCreateDevice) F(vkGetDeviceProcAddr) F(vkDestroyInstance)
 #define VK_DEV(F) F(vkGetDeviceQueue) F(vkCreateImage) F(vkDestroyImage) F(vkGetImageMemoryRequirements) F(vkBindImageMemory) \
     F(vkCreateImageView) F(vkDestroyImageView) F(vkCreateBuffer) F(vkDestroyBuffer) F(vkGetBufferMemoryRequirements) F(vkBindBufferMemory) \
-    F(vkAllocateMemory) F(vkFreeMemory) F(vkMapMemory) F(vkInvalidateMappedMemoryRanges) F(vkCreateSampler) F(vkCreateShaderModule) F(vkDestroyShaderModule) \
+    F(vkAllocateMemory) F(vkFreeMemory) F(vkMapMemory) F(vkInvalidateMappedMemoryRanges) F(vkCreateSampler) F(vkDestroySampler) F(vkCreateShaderModule) F(vkDestroyShaderModule) \
     F(vkCreateDescriptorSetLayout) F(vkCreatePipelineLayout) F(vkCreatePipelineCache) F(vkCreateGraphicsPipelines) F(vkCreateDescriptorPool) \
     F(vkResetDescriptorPool) F(vkAllocateDescriptorSets) F(vkUpdateDescriptorSets) F(vkCreateCommandPool) F(vkResetCommandPool) \
     F(vkAllocateCommandBuffers) F(vkBeginCommandBuffer) F(vkEndCommandBuffer) F(vkCreateFence) F(vkResetFences) F(vkWaitForFences) \
@@ -3772,28 +3782,28 @@ static VkPipeline pipe_make(int vs, int ps, const int32_t *spec, int nspec, VkFo
     VkPipeline p = VK_NULL_HANDLE;
     return vkCreateGraphicsPipelines(D, pcache, 1, &gi, NULL, &p) == VK_SUCCESS ? p : VK_NULL_HANDLE;
 }
-static VkPipeline game_pipe(int ps, const int32_t *spec, int nspec, int blend)
+static VkPipeline game_pipe(int ps, const int32_t *spec, int nspec, int blend, int samples)
 {
     VkPipelineColorBlendAttachmentState mix;
     blend_of(blend, &mix);
-    return pipe_make(VK_CODE_vs_draw, ps, spec, nspec, BGRA, ZF, MS, &mix, 1);
+    return pipe_make(VK_CODE_vs_draw, ps, spec, nspec, BGRA, ZF, samples, &mix, 1);
 }
 static VkPipeline general(int one, int blend)             /* the two programs that can draw every set-up */
 {
-    static VkPipeline had[2][4096];
+    static VkPipeline had[4][2][4096];                    /* (each for its number of samples: that can change while the game runs) */
     blend = eds3 ? 0 : blend & 4095;
-    VkPipeline *p = &had[one][blend];
-    if (!*p && !(*p = game_pipe(one ? VK_CODE_ps_one : VK_CODE_ps_draw, NULL, 0, blend))) lost = 1;
+    VkPipeline *p = &had[MS >= 8 ? 3 : MS >> 1][one][blend];
+    if (!*p && !(*p = game_pipe(one ? VK_CODE_ps_one : VK_CODE_ps_draw, NULL, 0, blend, MS))) lost = 1;
     return *p;
 }
 static VkPipeline quad_pipe(int vs, int ps, VkFormat col, VkFormat dep, int samples, int mask)   /* the programs that cover a whole picture */
 {
-    static struct { int vs, ps, samples, mask; VkFormat col, dep; VkPipeline p; } had[64];
+    static struct { int vs, ps, samples, mask; VkFormat col, dep; VkPipeline p; } had[256];
     static int n;
     for (int i = 0; i < n; i++) if (had[i].vs == vs && had[i].ps == ps && had[i].col == col && had[i].dep == dep && had[i].samples == samples && had[i].mask == mask) return had[i].p;
     VkPipelineColorBlendAttachmentState mix = {.colorWriteMask = (VkColorComponentFlags)mask};
     VkPipeline p = pipe_make(vs, ps, NULL, 0, col, dep, samples, &mix, 0);
-    if (!p || n == 64) { lost = 1; return p; }
+    if (!p || n == 256) { lost = 1; return p; }
     had[n].vs = vs; had[n].ps = ps; had[n].col = col; had[n].dep = dep; had[n].samples = samples; had[n].mask = mask; had[n].p = p; n++;
     return p;
 }
@@ -3817,7 +3827,7 @@ static DWORD WINAPI sp_worker(LPVOID u)
         Spec *e = &sp_tab[sp_q[sp_qr % SP_N]];
         int32_t c[69] = {0};
         memcpy(c, e->k + 1, (size_t)(e->nk - 1) * 4);
-        e->p = e->k[0] == SP_MOVE ? pipe_make(VK_CODE_vs_move, VK_CODE_ps_movs, c, 69, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 2) : game_pipe(VK_CODE_ps_spec, c, 69, e->k[0]);
+        e->p = e->k[0] == SP_MOVE ? pipe_make(VK_CODE_vs_move, VK_CODE_ps_movs, c, 69, VK_FORMAT_R32G32_SFLOAT, ZF, 1, &move_mix, 2) : game_pipe(VK_CODE_ps_spec, c, 69, e->k[0] & 4095, e->k[0] >> 16);
         InterlockedExchange(&e->state, e->p ? 3 : 4);
         InterlockedIncrement(&sp_qr);
     }
@@ -3827,7 +3837,7 @@ static VkPipeline spec_get(const GpuDraw *d, int blend)
 {
     if (sp_off || d->ind[0] || d->m0[0] < 1 || d->m0[0] > 16) return VK_NULL_HANDLE;
     int32_t k[SP_K]; int nk = 0;
-    k[nk++] = blend == SP_MOVE ? blend : eds3 ? 0 : blend & 4095;
+    k[nk++] = blend == SP_MOVE ? blend : (eds3 ? 0 : blend & 4095) | MS << 16;
     k[nk++] = d->m0[0]; k[nk++] = d->m0[1]; k[nk++] = d->m0[2]; k[nk++] = d->m0[3]; k[nk++] = d->ind[2];
     for (int n = 0; n < d->m0[0]; n++) for (int j = 0; j < 4; j++) k[nk++] = d->st[n * 2][j];
     uint32_t h = 2166136261u;
@@ -4414,10 +4424,36 @@ static int code_load(char *note, size_t n)                /* native_vulkan.bin: 
 }
 static int fsr_start(char *why, size_t n);
 static void f_drop(void);
-static int parts(char *note, size_t n, const char *name)
+static int pics(char *note, size_t n, const char *name)   /* what hangs on the settings: the game's picture, its smoothing or upscaling (made again by vkr_remake) */
 {
     char why[200] = "";
     const int W = EW * S, H = EH * S, T = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (lost || !img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ec) ||
+        !img_make(W, H, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ez)) return 0;
+    if (gpu_upscale) { if (fsr_start(why, sizeof why)) { gpu_fsr = 1; gpu_aa = 0; } else { f_drop(); gpu_aa = 6; } }   /* (TAA: the nearest to it) */
+    if (gpu_aa == 6) taa = 1;
+    else if (gpu_aa >= 3) {                               /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
+        int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
+        const uint32_t can = LIM.framebufferColorSampleCounts & LIM.framebufferDepthSampleCounts & LIM.sampledImageDepthSampleCounts;
+        while (want > 1 && !(can & (uint32_t)want)) want >>= 1;
+        if (want > 1) {
+            if (img_make(W, H, 1, want, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ecm) && img_make(W, H, 1, want, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ezm)) MS = want;
+            else { img_free(&ecm); img_free(&ezm); }
+        }
+    } else if (gpu_aa == 1) post = img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &aa_t);
+    else if (gpu_aa == 2 && img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &aa_t) && img_make(W, H, 1, 1, VK_FORMAT_R8G8_UNORM, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &sm_e) &&
+             img_make(W, H, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &sm_b) && img_make(160, 560, 1, 1, VK_FORMAT_R8G8_UNORM, T, &sm_area) &&
+             img_make(64, 16, 1, 1, VK_FORMAT_R8_UNORM, T, &sm_search)) post = 2;
+    if (!general(0, 0x155D) || !general(1, 0x155D)) { f_drop(); return 0; }   /* (built now rather than in the first picture; Direct3D 11 starts without any of it) */
+    if (MS > 1) snprintf(note, n, "%s (Vulkan), MSAA %dx", name, MS);
+    else snprintf(note, n, "%s (Vulkan)%s", name, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : taa ? ", TAA" : gpu_aa ? ", anti-aliasing not available" : "");
+    if (gpu_fsr) fsr_name(note, n, S);
+    if (why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", why); }
+    return 1;
+}
+static int parts(char *note, size_t n, const char *name)
+{
+    const int T = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     snprintf(note, n, "Vulkan on %s: a part could not be set up", name);
     for (int i = 0; i < VK_CODES; i++) {
         VkShaderModuleCreateInfo ci = {.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, .codeSize = code[i].n, .pCode = code[i].p};
@@ -4452,31 +4488,11 @@ static int parts(char *note, size_t n, const char *name)
     s_lin = samp_make(1, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0, 0);
     s_lod = samp_make(1, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 20.f, 0);   /* FSR 3 reads smaller copies too */
     s_pt = samp_make(0, 0, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, 0, 0);
-    if (lost || !img_make(1, 1, 1, 1, BGRA, T, &none) || !img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ec) ||
-        !img_make(W, H, 1, 1, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ez)) return 0;
-    if (gpu_upscale) { if (fsr_start(why, sizeof why)) { gpu_fsr = 1; gpu_aa = 0; } else { f_drop(); gpu_aa = 6; } }   /* (TAA: the nearest to it) */
-    if (gpu_aa == 6) taa = 1;
-    else if (gpu_aa >= 3) {                               /* MSAA: 2, 4 or 8 samples, or fewer if the card can't */
-        int want = gpu_aa == 3 ? 2 : gpu_aa == 4 ? 4 : 8;
-        const uint32_t can = LIM.framebufferColorSampleCounts & LIM.framebufferDepthSampleCounts & LIM.sampledImageDepthSampleCounts;
-        while (want > 1 && !(can & (uint32_t)want)) want >>= 1;
-        if (want > 1) {
-            if (img_make(W, H, 1, want, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &ecm) && img_make(W, H, 1, want, ZF, T | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, &ezm)) MS = want;
-            else { img_free(&ecm); img_free(&ezm); }
-        }
-    } else if (gpu_aa == 1) post = img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &aa_t);
-    else if (gpu_aa == 2 && img_make(W, H, 1, 1, BGRA, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &aa_t) && img_make(W, H, 1, 1, VK_FORMAT_R8G8_UNORM, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &sm_e) &&
-             img_make(W, H, 1, 1, VK_FORMAT_R8G8B8A8_UNORM, T | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT, &sm_b) && img_make(160, 560, 1, 1, VK_FORMAT_R8G8_UNORM, T, &sm_area) &&
-             img_make(64, 16, 1, 1, VK_FORMAT_R8_UNORM, T, &sm_search)) post = 2;
     sp_off = getenv("TFU2_NO_SPEC") != NULL;              /* (to compare: only the general programs) */
-    if (!general(0, 0x155D) || !general(1, 0x155D)) { f_drop(); return 0; }   /* (built now rather than in the first picture; Direct3D 11 starts without any of it) */
-    if (MS > 1) snprintf(note, n, "%s (Vulkan), MSAA %dx", name, MS);
-    else snprintf(note, n, "%s (Vulkan)%s", name, post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : taa ? ", TAA" : gpu_aa ? ", anti-aliasing not available" : "");
-    if (gpu_fsr) fsr_name(note, n, S);
-    if (why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", why); }
-    return 1;
+    return !lost && img_make(1, 1, 1, 1, BGRA, T, &none) && pics(note, n, name);
 }
 static int only_check;                                    /* (see vkr_check) */
+static char nm[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
 int vkr_start(int scale, char *note, size_t n)
 {
     if (!only_check && !code_load(note, n)) return 0;
@@ -4557,7 +4573,6 @@ int vkr_start(int scale, char *note, size_t n)
 #undef F
     vkGetDeviceQueue(D, QF, 0, &Q);
     S = scale; sc = (float)scale;
-    static char nm[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE];
     snprintf(nm, sizeof nm, "%s", name);
     return parts(note, n, nm);
 }
@@ -4565,6 +4580,29 @@ int vkr_start(int scale, char *note, size_t n)
    up to a working device; the program ends right after. */
 int vkr_check(char *note, size_t n) { only_check = 1; return vkr_start(1, note, n); }
 
+/* ---- other settings while the game runs (see gpu_remake in recomp_gpu.c) ---- */
+static int slot_wait(Slot *s);
+static int all_done(void) { if (on || !slot_wait(&slots[0]) || !slot_wait(&slots[1])) return 0; bin_empty(turn); return 1; }   /* the card has nothing left to do */
+void vkr_resample(void)
+{
+    if (!all_done()) return;
+    for (int i = 0; i < 72; i++) if (samp[i]) { vkDestroySampler(D, samp[i], NULL); samp[i] = VK_NULL_HANDLE; }
+    turn++;                                               /* (the kept sets name them) */
+}
+int vkr_remake(int scale, char *note, size_t n)
+{
+    lost = 0;
+    if (!all_done()) return 0;
+    if (f_small) f_swap();
+    vkr_resample();
+    f_drop();
+    Img *all[] = {&ec, &ez, &ecm, &ezm, &vel, &velz, &velo, &seen, &hist[0], &hist[1], &ecn, &aa_t, &sm_e, &sm_b, &sm_area, &sm_search};
+    for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) if (all[i]->i) img_free(all[i]);
+    MS = 1; ms_dirty = post = taa = moving = scene_done = hist_i = hist_ok = 0; fresh_start = 1;
+    S = scale; sc = (float)scale;
+    snprintf(note, n, "Vulkan on %s: a part could not be set up", nm);
+    return pics(note, n, nm) && !lost;
+}
 /* ---- one picture ---- */
 /* Where the time goes, for the report. The card's clock is read at a few places of every picture (mark); pictures with few
    draws - menus, loading - are left out of the sums. */
@@ -4931,6 +4969,8 @@ int gpu_suits(unsigned vendor, unsigned flags, unsigned long long own_mem, int c
 #ifndef GPU_HAVE
 #include <stdio.h>
 int gpu_start(int scale, char *note, size_t n) { snprintf(note, n, "built without the DirectX headers"); return 0; }
+int gpu_remake(int scale, char *note, size_t n) { return 0; }
+void gpu_resample(void) {}
 int gpu_begin(int nv, int ntri, void **verts, uint32_t **index) { return 0; }
 void gpu_ready(void) {}
 void gpu_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const int *box) {}
@@ -4959,7 +4999,7 @@ int gpu_fsr_shaders(const char *folder) { return 0; }
 #include <string.h>
 #include <math.h>
 /* recomp_vk.c: the same calls through Vulkan */
-int vkr_start(int scale, char *note, size_t n);
+int vkr_start(int scale, char *note, size_t n); int vkr_remake(int scale, char *note, size_t n); void vkr_resample(void);
 int vkr_begin(int nv, int ntri, void **verts, uint32_t **index);
 void vkr_ready(void);
 void vkr_state(const GpuDraw *d, const GpuTex *tex, int blend, int depth, const int *box);
@@ -5355,12 +5395,12 @@ static void aa_setup(pD3DCompile comp)                    /* what the launcher's
     memset(&sd, 0, sizeof sd);
     sd.AddressU = sd.AddressV = sd.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP; sd.ComparisonFunc = D3D11_COMPARISON_NEVER; sd.MaxAnisotropy = 1;
     sd.Filter = D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT;
-    if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lin))) return;
+    if (!sm_lin && FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lin))) return;
     sd.MaxLOD = 20.f;                                     /* FSR 3 reads smaller copies too */
-    if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lod))) return;
+    if (!sm_lod && FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_lod))) return;
     sd.MaxLOD = 0.f;
     sd.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
-    if (FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_pt))) return;
+    if (!sm_pt && FAILED(ID3D11Device_CreateSamplerState(D, &sd, &sm_pt))) return;
     if (gpu_upscale) {
         if (fsr_start(comp, fsr_why, sizeof fsr_why)) { gpu_aa = 0; return; }
         f_drop(); gpu_aa = 6;                             /* (TAA: the nearest to it) */
@@ -5411,6 +5451,32 @@ static void aa_setup(pD3DCompile comp)                    /* what the launcher's
             rt_view(W, H, DXGI_FORMAT_B8G8R8A8_UNORM, &aa_t, &aa_r, &aa_v)) post = 2;
     }
 }
+static pD3DCompile comp_kept; static wchar_t *card_name;
+static int main_pics(void)                                /* the game's picture and its depth */
+{
+    if (!make_tex(EW * S, EH * S, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &ec) ||
+        !make_tex(EW * S, EH * S, 1, DXGI_FORMAT_R24G8_TYPELESS, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, &ez)) return 0;
+    D3D11_DEPTH_STENCIL_VIEW_DESC zd;
+    memset(&zd, 0, sizeof zd);
+    zd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; zd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+    D3D11_SHADER_RESOURCE_VIEW_DESC zv;
+    memset(&zv, 0, sizeof zv);
+    zv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; zv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; zv.Texture2D.MipLevels = 1;
+    if (FAILED(ID3D11Device_CreateRenderTargetView(D, RES(ec), NULL, &ec_r)) || FAILED(ID3D11Device_CreateShaderResourceView(D, RES(ec), NULL, &ec_v)) ||
+        FAILED(ID3D11Device_CreateDepthStencilView(D, RES(ez), &zd, &ez_d)) || FAILED(ID3D11Device_CreateShaderResourceView(D, RES(ez), &zv, &ez_v))) return 0;
+    return 1;
+}
+static void pics_ready(char *note, size_t n)              /* ... black, with the smoothing or upscaling asked for; note: what came of it */
+{
+    float black[4] = {0, 0, 0, 0};
+    ID3D11DeviceContext_ClearRenderTargetView(X, ec_r, black);
+    ID3D11DeviceContext_ClearDepthStencilView(X, ez_d, D3D11_CLEAR_DEPTH, 0, 0);
+    aa_setup(comp_kept);
+    if (MS > 1) snprintf(note, n, "%ls, MSAA %dx", card_name ? card_name : L"?", MS);
+    else snprintf(note, n, "%ls%s", card_name ? card_name : L"?", taa ? ", TAA" : post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
+    if (gpu_fsr) fsr_name(note, n, S);
+    if (fsr_why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", fsr_why); }
+}
 static int d3d_start(int scale, char *note, size_t n);
 int gpu_start(int scale, char *note, size_t n)
 {
@@ -5444,7 +5510,7 @@ static int d3d_start(int scale, char *note, size_t n)
     if (!best && !gpu_soft) { snprintf(note, n, gpu_chip ? "no Intel graphics chip found" : "no NVIDIA or AMD graphics card found"); return 0; }
     D3D_FEATURE_LEVEL fl[2] = {D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};   /* (11.1 only for FSR 3, which writes into nine pictures at once) */
     HRESULT h = E_FAIL;
-    for (int i = gpu_upscale ? 0 : 1; i < 2 && FAILED(h); i++)
+    for (int i = 0; i < 2 && FAILED(h); i++)              /* (always asked for: FSR 3 can be chosen while the game runs) */
         h = create((IDXGIAdapter *)best, gpu_soft ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_UNKNOWN, NULL, D3D11_CREATE_DEVICE_SINGLETHREADED, &fl[i], 2 - (UINT)i, D3D11_SDK_VERSION, &D, NULL, &X);
     if (FAILED(h)) { snprintf(note, n, "%ls did not start (%08lX)", bd.Description, (unsigned long)h); return 0; }
     S = scale; sc = (float)scale;
@@ -5477,16 +5543,7 @@ static int d3d_start(int scale, char *note, size_t n)
             free(src);
         }
     }
-    if (!make_tex(EW * S, EH * S, 1, DXGI_FORMAT_B8G8R8A8_UNORM, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, &ec) ||
-        !make_tex(EW * S, EH * S, 1, DXGI_FORMAT_R24G8_TYPELESS, D3D11_USAGE_DEFAULT, D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE, &ez)) return 0;
-    D3D11_DEPTH_STENCIL_VIEW_DESC zd;
-    memset(&zd, 0, sizeof zd);
-    zd.Format = DXGI_FORMAT_D24_UNORM_S8_UINT; zd.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
-    D3D11_SHADER_RESOURCE_VIEW_DESC zv;
-    memset(&zv, 0, sizeof zv);
-    zv.Format = DXGI_FORMAT_R24_UNORM_X8_TYPELESS; zv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D; zv.Texture2D.MipLevels = 1;
-    if (FAILED(ID3D11Device_CreateRenderTargetView(D, RES(ec), NULL, &ec_r)) || FAILED(ID3D11Device_CreateShaderResourceView(D, RES(ec), NULL, &ec_v)) ||
-        FAILED(ID3D11Device_CreateDepthStencilView(D, RES(ez), &zd, &ez_d)) || FAILED(ID3D11Device_CreateShaderResourceView(D, RES(ez), &zv, &ez_v))) return 0;
+    if (!main_pics()) return 0;
     if (!make_buf(sizeof(GpuDraw), D3D11_BIND_CONSTANT_BUFFER, &cb_draw) || !make_buf(64, D3D11_BIND_CONSTANT_BUFFER, &cb_rest)) return 0;
     D3D11_RASTERIZER_DESC rd;
     memset(&rd, 0, sizeof rd);
@@ -5500,14 +5557,8 @@ static int d3d_start(int scale, char *note, size_t n)
     if (FAILED(ID3D11Device_CreateRasterizerState(D, &rd, &rast_cull[0]))) return 0;
     rd.CullMode = D3D11_CULL_FRONT;
     if (FAILED(ID3D11Device_CreateRasterizerState(D, &rd, &rast_cull[1]))) return 0;
-    float black[4] = {0, 0, 0, 0};
-    ID3D11DeviceContext_ClearRenderTargetView(X, ec_r, black);
-    ID3D11DeviceContext_ClearDepthStencilView(X, ez_d, D3D11_CLEAR_DEPTH, 0, 0);
-    aa_setup(comp);
-    if (MS > 1) snprintf(note, n, "%ls, MSAA %dx", bd.Description, MS);
-    else snprintf(note, n, "%ls%s", bd.Description, taa ? ", TAA" : post == 1 ? ", FXAA" : post == 2 ? ", SMAA" : gpu_aa ? ", anti-aliasing not available" : "");
-    if (gpu_fsr) fsr_name(note, n, S);
-    if (fsr_why[0]) { const size_t k = strlen(note); snprintf(note + k, n - k, " (no FSR 3: %s)", fsr_why); }
+    comp_kept = comp; card_name = wcsdup(bd.Description);
+    pics_ready(note, n);
     return 1;
 }
 static ID3D11BlendState *blend_of(int b)                  /* 1 on, 2 subtract, 4 colour, 8 alpha, 16 has see-through, 32 fixed alpha, 64.. source factor, 512.. target factor */
@@ -5898,7 +5949,9 @@ int fsr_load(const Fsr3Host *h, int scale, char *why, size_t n)
     if (k >= 48 && (k & 1)) k--;
     if (k < 4) k = 4;
     snprintf(why, n, "%s", "");
-    HMODULE m = LoadLibraryA(gpu_fsr_files[0]);
+    static HMODULE m;
+    if (m) FreeLibrary(m);                                /* (opened before: it starts anew, nothing in it is in use) */
+    m = LoadLibraryA(gpu_fsr_files[0]);
     if (!m) { snprintf(why, n, "native_fsr3.dll is not there; starting the game from the launcher makes it"); return 0; }
     int (*open)(const Fsr3Host *, const char *, int, int, int, int, char *, int) = (int (*)(const Fsr3Host *, const char *, int, int, int, int, char *, int))(void *)GetProcAddress(m, "fsr3_open");
     fsr.frame = (int (*)(const Fsr3Frame *))(void *)GetProcAddress(m, "fsr3_frame");
@@ -6036,6 +6089,35 @@ static void f_drop(void)                                  /* it did not start: a
     DROP(vel.v); DROP(vel.r); DROP(vel.t); DROP(velz_v); DROP(velz_d); DROP(velz);
     ID3D11DeviceContext_Flush(X);                         /* (only then is the memory free again) */
     gpu_fsr = 0; lost = 0;                                /* (make_buf may have said so; a card that is really gone says it again) */
+}
+static void f_swap(void);
+void gpu_resample(void)
+{
+    if (gpu_vk) { vkr_resample(); return; }
+    ID3D11DeviceContext_ClearState(X); quad_on = quad_was = 1;
+    for (int i = 0; i < 72; i++) DROP(samplers[i]);
+}
+int gpu_remake(int scale, char *note, size_t n)           /* everything whose size or kind hangs on the settings goes and is made again; textures, copies and programs stay */
+{
+    if (gpu_vk) return vkr_remake(scale, note, n);
+    if (f_small) f_swap();
+    motion_drop();
+    gpu_resample();                                       /* (nothing is in use after it) */
+    f_drop();
+    DROP(ps_taa); DROP(velo.v); DROP(velo.r); DROP(velo.t); DROP(ecn.v); DROP(ecn.r); DROP(ecn.t);
+    for (int i = 0; i < 2; i++) { DROP(hist[i].v); DROP(hist[i].r); DROP(hist[i].t); }
+    DROP(ecm_r); DROP(ecm); DROP(ezm_v); DROP(ezm_d); DROP(ezm); DROP(ps_zres);
+    DROP(aa_v); DROP(aa_r); DROP(aa_t); DROP(ps_fxaa);
+    DROP(vs_se); DROP(ps_se); DROP(vs_sb); DROP(ps_sb); DROP(vs_sn); DROP(ps_sn); DROP(sm_av); DROP(sm_sv);
+    DROP(sm_ev); DROP(sm_er); DROP(sm_e); DROP(sm_bv); DROP(sm_br); DROP(sm_b);
+    DROP(ec_v); DROP(ec_r); DROP(ec); DROP(ez_v); DROP(ez_d); DROP(ez);
+    ID3D11DeviceContext_Flush(X);
+    MS = 1; ms_dirty = post = taa = moving = scene_done = hist_i = hist_ok = lost = 0; fsr_why[0] = 0;
+    S = scale; sc = (float)scale;
+    snprintf(note, n, "%ls: a part could not be set up", card_name ? card_name : L"?");
+    if (!main_pics()) return 0;
+    pics_ready(note, n);
+    return !lost;
 }
 static int fsr_start(pD3DCompile comp, char *why, size_t n)
 {
@@ -6548,6 +6630,7 @@ static time_t g_started;
    a second one and starts it again when that ends with the number below. */
 #define FRESH_CODE 75
 #define FRESH_MAX 60
+#define SETTINGS_CODE 77                                 /* closed because new settings were chosen in its options: start again */
 #define LEARN_CODE 76                                    /* closed because it learned new code */
 static int g_exit_code = 1;
 static uint32_t g_exe_size;
@@ -6660,6 +6743,7 @@ static int fresh_watch(int *code)                         /* 1: the game ran in 
                 }
             }
         }
+        if (done == SETTINGS_CODE) { round = -1; continue; }
         if (done != FRESH_CODE) { fresh_note(exe, done, from); *code = (int)done; return 1; }
         printf("\n=== Stuck with nobody playing: fresh start %d ===\n\n", round + 1);
         fflush(stdout);
@@ -9510,6 +9594,53 @@ static void gpu_ended_well(void)                          /* the game stopped in
     gpu_switch_file(0, NULL, got, sizeof got);
     if (!strncmp(got, "drawing", 7)) gpu_switch_file(1, gpu_after == 2 ? "intel" : gpu_after ? "on" : "off", NULL, 0);
 }
+static int gpu_fine_for(int h)                            /* Render Resolution: steps of the Wii's 480 lines, at least that tall */
+{
+    if (!h) return gpu_chip ? 2 : 4;
+    int k = (h + 479) / 480;
+    if (k < 1) k = 1;
+    if (k > 8) k = 8;
+    if (gpu_chip && k > 2) k = 2;                         /* (the Intel chip: twice at most) */
+    return k;
+}
+/* The settings of the card's drawing, changed while the game runs (the game's options): asked for by the game's thread, done
+   by the one that draws, between two pictures. */
+static struct { int fine, aa, aniso, up, quality; } gpu_ran;   /* what was asked for last (gpu_aa and gpu_upscale say what came of it) */
+static uint32_t gpu_asked;                                /* the next: all five in one number; 0 none */
+static int gpu_fsr_no, gpu_starting;                      /* FSR 3 was asked for and isn't ready to run; the card is being started */
+static unsigned gpu_changes; static char gpu_change_why[400];
+static void gpu_ask(int fine, int aa, int aniso, int up, int quality)
+{
+    if (fine == gpu_ran.fine && aa == gpu_ran.aa && aniso == gpu_ran.aniso && up == gpu_ran.up && quality == gpu_ran.quality && !__atomic_load_n(&gpu_asked, __ATOMIC_ACQUIRE)) return;
+    __atomic_store_n(&gpu_asked, 1u << 31 | (uint32_t)(fine | aa << 4 | aniso << 8 | up << 16 | quality << 20), __ATOMIC_RELEASE);
+}
+static int gpu_as_ran(void)
+{
+    gpu_aa = gpu_ran.aa; gpu_aniso = gpu_ran.aniso; gpu_upscale = gpu_ran.up; gpu_quality = gpu_ran.quality;
+    if (!gpu_remake(gpu_ran.fine, gpu_note, sizeof gpu_note)) return 0;
+    gpu_fine = gpu_ran.fine;
+    return 1;
+}
+static int gpu_change(void)                               /* 0: the card is gone */
+{
+    const uint32_t k = __atomic_exchange_n(&gpu_asked, 0, __ATOMIC_ACQ_REL);
+    if (!k) return 1;
+    const __typeof__(gpu_ran) was = gpu_ran;
+    gpu_ran.fine = k & 15; gpu_ran.aa = k >> 4 & 15; gpu_ran.aniso = k >> 8 & 255; gpu_ran.up = k >> 16 & 15; gpu_ran.quality = k >> 20 & 15;
+    if (!memcmp(&was, &gpu_ran, sizeof was)) return 1;
+    gpu_changes++;
+    if (was.fine == gpu_ran.fine && was.aa == gpu_ran.aa && was.up == gpu_ran.up && (was.quality == gpu_ran.quality || !gpu_ran.up)) { gpu_aniso = gpu_ran.aniso; gpu_quality = gpu_ran.quality; gpu_resample(); return 1; }
+    int ok = gpu_as_ran(), no = ok && gpu_ran.up && !gpu_fsr;
+    if (no) {                                             /* FSR 3's files aren't there (the launcher makes them), or this card can't: the smoothing chosen beside it, until then */
+        snprintf(gpu_change_why, sizeof gpu_change_why, "%s", gpu_note);
+        gpu_ran.up = 0; ok = gpu_as_ran(); gpu_ran.up = 1;
+    }
+    __atomic_store_n(&gpu_fsr_no, no, __ATOMIC_RELEASE);
+    if (ok) return 1;
+    snprintf(gpu_change_why, sizeof gpu_change_why, "%s", gpu_note);
+    gpu_ran = was;                                        /* (no room on the card for that: as it was) */
+    return gpu_as_ran();
+}
 static unsigned long __stdcall gpu_init_thread(void *arg)
 {
     char got[64], say[64];
@@ -9530,14 +9661,7 @@ static unsigned long __stdcall gpu_init_thread(void *arg)
     (void)say;
     gpu_after = intel ? 2 : !strncmp(got, "on", 2);
     gpu_chip = gpu_after != 1;                            /* F8 on its own only ever starts the Intel chip */
-    gpu_fine = gpu_chip ? 2 : 4;
-    if (res_h) {                                          /* Render Resolution: steps of the Wii's 480 lines, at least that tall */
-        int k = (res_h + 479) / 480;
-        if (k < 1) k = 1;
-        if (k > 8) k = 8;
-        if (gpu_chip && k > 2) k = 2;                     /* (the Intel chip: twice at most) */
-        gpu_fine = k;
-    }
+    gpu_fine = gpu_fine_for(res_h);
     {                                                     /* the launcher's Anti-Aliasing and Anisotropic filtering */
         char path[1100], w[400] = {0};
         cfg_path(path, sizeof path, "native_graphics.txt");
@@ -9561,16 +9685,18 @@ static unsigned long __stdcall gpu_init_thread(void *arg)
         gpu_aniso = b ? atoi(b + 6) : 16;
         if (gpu_aniso != 4 && gpu_aniso != 8) gpu_aniso = 16;
     }
+    gpu_ran.fine = gpu_fine; gpu_ran.aa = gpu_aa; gpu_ran.aniso = gpu_aniso; gpu_ran.up = gpu_upscale; gpu_ran.quality = gpu_quality;
     gpu_switch_file(1, "drawing", NULL, 0);               /* stays in the file if this run ends badly */
     int ok = gpu_start(gpu_fine, gpu_note, sizeof gpu_note);
     if (!ok) gpu_ended_well();
     __atomic_store_n(&gpu_have, ok, __ATOMIC_RELEASE);
+    __atomic_store_n(&gpu_starting, 0, __ATOMIC_RELEASE);
     return 0;
 }
 __declspec(dllimport) void *__stdcall CreateThread(void *sa, size_t stack, unsigned long (__stdcall *fn)(void *), void *arg, unsigned long flags, unsigned long *id);
 static void gpu_key(void)                                 /* F8 */
 {
-    if (gpu_left_out) { gpu_left_out = 0; gpu_want = 1; CreateThread(NULL, 0, gpu_init_thread, (void *)1, 0, NULL); }
+    if (gpu_left_out) { gpu_left_out = 0; gpu_want = 1; gpu_starting = 1; CreateThread(NULL, 0, gpu_init_thread, (void *)1, 0, NULL); }
     else gpu_want = !gpu_want;
 }
 static uint32_t gpu_tex_size(const GxTex *t) { return (uint32_t)t->bpr * (uint32_t)((t->h + t->bh - 1) / t->bh) * (uint32_t)t->bb; }
@@ -9928,7 +10054,7 @@ static int gpu_jobs(const GxFrame *f)                     /* 0: the card is gone
 static void gpu_frame(const GxFrame *f)                   /* one whole picture, into gx_shown and the window's buffer */
 {
     uint64_t t0 = host_us();
-    int bw = 0, bh = 0, ok = gpu_jobs(f);
+    int bw = 0, bh = 0, ok = gpu_change() && gpu_jobs(f);
     uint64_t t1 = host_us();
     uint32_t *big = gx_show && gx_hwnd ? pic_big(&bw, &bh) : NULL;
     if (gpu_vk) { vkr_place = pic_place(); vkr_lent = NULL; }
@@ -17403,6 +17529,7 @@ void rt_xml_begin(CPUContext *ctx)
     if (!_stricmp(n, "UI\\CustomizeScreen.xml") && cos_on()) xml_kind = 1;
     if (!_stricmp(n, "UI\\ChooseCostumeScreen.xml") && cuf_list >= 0) xml_kind = 2;
     if (!_stricmp(n, "UI\\MainMenuScreen.xml")) xml_kind = 3;
+    if (!_stricmp(n, "UI\\OptionsScreen.xml")) xml_kind = 4;
 }
 void rt_xml_alloc(CPUContext *ctx)
 {
@@ -17500,11 +17627,13 @@ static const struct { const char *name, *title, *text, *model, *folder; struct {
      "neimoidian_03_cine", "art\\char\\Neimoidians", {{"Neimoidian03_Cine", "neimoidian03_d.tex"}}},
     {"FeeorinCostume", "Feeorin", "A fighter from the arena on Cato Neimoidia.",
      "barbaric_alien01", "art\\char\\BarbaricAlien", {{"barbaric_alien01_low", "barbaric_alien01_d.tex"}}}};
+static size_t opt_xml(char *t, char *out, size_t room);
 static size_t xml_change(int kind, const char *in, size_t n, char *out, size_t room)   /* 0: leave it */
 {
     char *t = malloc(n + 1);
     if (!t) return 0;
     memcpy(t, in, n); t[n] = 0;
+    if (kind == 4) { const size_t k = opt_xml(t, out, room); free(t); return k; }
     size_t len = 0;
     #define XML_PUT(p, k) do { if (len + (size_t)(k) > room) { free(t); return 0; } memcpy(out + len, (p), (size_t)(k)); len += (size_t)(k); } while (0)
     if (kind == 1) {
@@ -18826,7 +18955,7 @@ int rt_xml_read(CPUContext *ctx)
     if (len) { memcpy(m, o, len); memset(m + len, 0, want - len); }
     else memset(m + got, 0, want - got);                  /* (unchanged: the rest of the room empty) */
     free(o);
-    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : "has our costumes too") : "left as it is (not as expected)");
+    printf("Menus: %s %s\n", kind == 1 ? "Customize screen" : kind == 3 ? "main menu" : kind == 4 ? "options" : "costume screen", len ? (kind == 1 ? "has a Costumes button" : kind == 3 ? "has CHALLENGE" : kind == 4 ? "in pages" : "has our costumes too") : "left as it is (not as expected)");
     fflush(stdout);
     ctx->r[3] = want;                                     /* all of it, as LoadXml expects */
     return 1;
@@ -20929,9 +21058,11 @@ static void chal_panel(CPUContext *ctx)
     if (press & 16) { chal.press = 1; chal_sound(ctx, "Confirm"); }
     else if (press & 32) chal.press = 2;                  /* (at the result: back to the list) */
 }
+static void opt_tick(CPUContext *ctx);
 void rt_chal(CPUContext *ctx)                             /* once a frame, in the menus and in the game */
 {
     static int in;
+    opt_tick(ctx);
     if (in) return;
     const uint64_t now = tb_now();
     double dt = chal.tick ? (double)(now - chal.tick) / 60750000.0 : 0;
@@ -21000,6 +21131,407 @@ static uint16_t input_read(void)
    in it they go back out (B). What a press means is settled as it starts, so the one that opened the menu doesn't close it again
    while it is still held. k: player 1's controller 0, players 2-4 1-3, player 1's Esc 4.
    1: the Wii's 2; 2: back; 3: + (any other menu); -1: still held from opening the menu; 0: nothing. */
+/* Frame Rate: the game's own frame limiter (801F2710) is asked for 30 pictures a second (the float at 807086A8, chosen at 80100068
+   while the "lock" byte is set). At the start, or from the game's options. (See main for what 120 and 240 need.) */
+static int fps_set(int n)                                 /* what it is now; 0: this isn't the game's limiter as known */
+{
+    static int known;
+    if (!known) known = MEM_READ32(0x807086A8u) != 0x41F00000u ? -1 : MEM_READ32(0x80709644u) == 0x3C888889u ? 2 : 1;
+    if (known < 0) return 0;
+    if (n != 60 && n != 120 && n != 240) n = 30;
+    if (n > 60 && known < 2) n = 60;
+    cam_w(0x807086A8u, (float)n);
+    if (known == 2) cam_w(0x80709644u, n > 60 ? 1.f / 300.f : 1.f / 60.f);
+    vi_hz = n > 60 ? (unsigned)n : 60;
+    return n;
+}
+/* ---- The options, in pages ----
+   The game's Options screen (UI\OptionsScreen.xml; its code: 802E1E70 on) is one list. Here its file, as it is read, gets three more
+   rows (AUDIO, DISPLAY, CONTROLS) for a first page, and the settings of the launcher's Graphics page as rows of their own; each row
+   belongs to a page, and only one page's rows are seen (a row's +60). The game's own rows stay the game's: it reads and keeps what
+   they say. Ours write the launcher's files (native_menu.txt, native_graphics.txt, native_gpu.txt), so the launcher shows the same.
+   All of it changes while the game runs (opt_apply), half a second after the last press. Only Direct3D 11 to Vulkan or back, and FSR 3
+   the first time (the launcher makes its files), need a new start: a last row then offers that. */
+enum { OP_FIRST, OP_AUDIO, OP_DISPLAY, OP_CONTROLS };
+enum { SE_RES, SE_FPS, SE_ANISO, SE_AA, SE_UP, SE_API, SE_KBCAM, SE_PADCAM, SE_SHAPE, SE_N };
+static const struct { const char *name, *label; signed char page, line, kind, set; } opt_row[] = {   /* kind: 0 a button, 1 the game's slider, 2 its tick box, 3 one of ours */
+    {"AudioPageButton", "AUDIO", 0, 0, 0, -1}, {"DisplayPageButton", "DISPLAY", 0, 1, 0, -1}, {"ControlsPageButton", "CONTROLS", 0, 2, 0, -1},
+    {"MasterVolumeButton", NULL, 1, 0, 1, -1}, {"DialogVolumeButton", NULL, 1, 1, 1, -1}, {"EffectsVolumeButton", NULL, 1, 2, 1, -1},
+    {"MusicVolumeButton", NULL, 1, 3, 1, -1}, {"SubtitlesButton", NULL, 1, 4, 2, -1},
+    {"BrightnessButton", NULL, 2, 0, 1, -1}, {"AspectButton", "ASPECT RATIO", 2, 1, 3, SE_SHAPE}, {"ResolutionButton", "RESOLUTION", 2, 2, 3, SE_RES}, {"FrameRateButton", "FRAME RATE", 2, 3, 3, SE_FPS},
+    {"AnisoButton", "ANISOTROPIC FILTERING", 2, 4, 3, SE_ANISO}, {"AntiAliasButton", "ANTI-ALIASING", 2, 5, 3, SE_AA}, {"UpscalerButton", "UPSCALER", 2, 6, 3, SE_UP},
+    {"RendererButton", "RENDERER", 2, 7, 3, SE_API}, {"RestartButton", "RESTART TO APPLY", 2, 8, 0, -1},
+    {"RumbleButton", NULL, 3, 0, 2, -1}, {"MouseCameraButton", "KEYBOARD AND MOUSE CAMERA", 3, 1, 3, SE_KBCAM}, {"PadCameraButton", "GAMEPAD CAMERA", 3, 2, 3, SE_PADCAM},
+    {"AlternateControlsButton", NULL, 3, 3, 2, -1}};
+#define OPT_N ((int)(sizeof opt_row / sizeof opt_row[0]))
+#define OPT_RESTART 16
+#define OPT_SWAP 20
+static const char *const opt_title[4] = {"", "AUDIO", "DISPLAY", "CONTROLS"};
+static const struct { short w, h; } opt_res[] = {         /* (the launcher's list: 16:9, then 4:3) */
+    {854, 480}, {1024, 576}, {1280, 720}, {1366, 768}, {1600, 900}, {1920, 1080}, {2560, 1440}, {3200, 1800}, {3840, 2160},
+    {640, 480}, {800, 600}, {1024, 768}, {1152, 864}, {1280, 960}, {1400, 1050}, {1600, 1200}, {1920, 1440}, {2048, 1536}, {2560, 1920}, {2880, 2160}};
+#define OPT_RES_N ((int)(sizeof opt_res / sizeof opt_res[0]))
+#define OPT_RES_W 9                                       /* (so many are 16:9) */
+static const int opt_count[SE_N] = {OPT_RES_N, 4, 3, 7, 7, 3, 2, 2, 2}, opt_fps[4] = {30, 60, 120, 240}, opt_aniso[3] = {4, 8, 16};
+static const char *const opt_aa[7] = {"NONE", "FXAA", "SMAA", "MSAA 2X", "MSAA 4X", "MSAA 8X", "TAA"},
+                  *const opt_aaw[7] = {"none", "fxaa", "smaa", "msaa2", "msaa4", "msaa8", "taa"},
+                  *const opt_up[7] = {"NONE", "FSR3 NATIVE", "FSR3 ULTRA QUALITY", "FSR3 QUALITY", "FSR3 BALANCED", "FSR3 PERFORMANCE", "FSR3 ULTRA PERF."},
+                  *const opt_upw[7] = {"native", "native", "ultraquality", "quality", "balanced", "performance", "ultraperformance"},
+                  *const opt_api[3] = {"DIRECT3D 11", "VULKAN", "SOFTWARE (CPU)"};
+static struct { uint32_t s, e[21], v[21], title; int ok, page, sure, row_on, now[SE_N], card; uint32_t past; uint64_t at, go; int code; } opt;   /* s the screen, e its rows, v our values' texts */
+static struct { unsigned opened, changed, restarts; } opt_n;
+static size_t opt_xml(char *t, char *out, size_t room)    /* the screen's file; 0: leave it */
+{
+    size_t len = 0;
+#define OPT_PUT(p, k) do { const size_t k_ = (size_t)(k); if (len + k_ > room) return 0; memcpy(out + len, (p), k_); len += k_; } while (0)
+#define OPT_ADD(...) do { char w_[1400]; const int n_ = snprintf(w_, sizeof w_, __VA_ARGS__); if (n_ < 0 || n_ >= (int)sizeof w_) return 0; OPT_PUT(w_, n_); } while (0)
+    char *g0 = strstr(t, "<ControlGrid"), *g1 = g0 ? strstr(g0, "</ControlGrid>") : NULL, *p = g1, *end = g1 ? strstr(g1, "</Screen>") : NULL;
+    if (!end || strstr(t, "AudioPageButton")) return 0;
+    OPT_PUT(t, g0 - t);
+    OPT_ADD("<ControlGrid Enabled=\"true\" StartControl=\"AudioPageButton\">\n");
+    for (int i = 0; i < OPT_N; i++) {                     /* up and down: round the rows of its own page */
+        int a = i, b = i;
+        do a = (a + OPT_N - 1) % OPT_N; while (opt_row[a].page != opt_row[i].page);
+        do b = (b + 1) % OPT_N; while (opt_row[b].page != opt_row[i].page);
+        OPT_ADD("<Control Name=\"%s\">\n<Event Direction=\"Up\" Type=\"ChangeControl\" IDName=\"%s\" SoundID=\"Scroll\"/>\n"
+                "<Event Direction=\"Down\" Type=\"ChangeControl\" IDName=\"%s\" SoundID=\"Scroll\"/>\n", opt_row[i].name, opt_row[a].name, opt_row[b].name);
+        if (opt_row[i].kind == 1) OPT_ADD("<Event Direction=\"Left\" Type=\"SliderStep\" IDName=\"StepLeft\" SoundID=\"Tick\"/>\n"
+                                         "<Event Direction=\"Right\" Type=\"SliderStep\" IDName=\"StepRight\" SoundID=\"Tick\"/>\n");
+        OPT_ADD("</Control>\n");
+    }
+    int own = 0, done = 0;
+    for (int i = 0; i < OPT_N; i++) own += !opt_row[i].label;
+    while (done < own) {                                  /* the game's rows: to their page's lines, in the order they stand in */
+        char *best = NULL; int at = -1;
+        for (int i = 0; i < OPT_N; i++) if (!opt_row[i].label) {
+            char w[80]; snprintf(w, sizeof w, "<ScreenElement Name=\"%s\"", opt_row[i].name);
+            char *q = strstr(p, w);
+            if (q && (!best || q < best)) { best = q; at = i; }
+        }
+        char *y = best ? strstr(best, "YPos=\"") : NULL, *z = y ? strchr(y + 6, '"') : NULL, *in = best ? strstr(best + 1, "<ScreenElement") : NULL;
+        if (!z || !in || z > in || z > end) return 0;     /* (its own place comes before what is in it) */
+        OPT_PUT(p, y + 6 - p); OPT_ADD("%d", 99 + 27 * opt_row[at].line);
+        p = z; done++;
+    }
+    OPT_PUT(p, end - p);
+    for (int i = 0; i < OPT_N; i++) if (opt_row[i].label) {
+        const int y = 99 + 27 * opt_row[i].line, mid = opt_row[i].kind == 0;
+        OPT_ADD("<ScreenElement Name=\"%s\" Type=\"OptionCheckbox\" Active=\"true\">\n<Position XPos=\"26\" YPos=\"%d\"/><Alignment Horz=\"Left\" Vert=\"Top\"/><Size XSize=\"586\" YSize=\"51\"/>\n", opt_row[i].name, y);
+        for (int k = 0; k < 2; k++)
+            OPT_ADD("<ScreenElement Name=\"%s\" Type=\"Box\" Active=\"true\"><TileSet SetID=\"%d\"/><CornerSize XSize=\"8\" YSize=\"8\"/><ScalingType Type=\"CenterXY\"/>"
+                    "<StartSize XSize=\"586\" YSize=\"25\"/><Position XPos=\"0\" YPos=\"12\"/><Alignment Horz=\"Left\" Vert=\"Top\"/></ScreenElement>\n", k ? "highlight" : "normal", 8 + k);
+        OPT_ADD("<ScreenElement Name=\"text\" Type=\"Text\" Active=\"true\"><InitialText Text=\"%s\"/><Font FontName=\"RFBodyMediumFont\"/><Position XPos=\"%d\" YPos=\"25\"/>"
+                "<TextJustification X=\"Center\" Y=\"Center\"/><TextColor A=\"255\" R=\"158\" G=\"180\" B=\"182\"/><ShadowColor A=\"0\" R=\"0\" G=\"0\" B=\"0\"/></ScreenElement>\n", opt_row[i].label, mid ? 293 : 200);
+        OPT_ADD("<ScreenElement Name=\"checkbox\" Type=\"Checkbox\"><Texture CheckedName=\"checkbox_check\" UncheckedName=\"checkbox_uncheck\"/>"   /* (a row must have one: out of sight) */
+                "<Position XPos=\"2000\" YPos=\"9\"/><Size XSize=\"32\" YSize=\"32\"/></ScreenElement>\n</ScreenElement>\n");
+    }
+    for (int i = 0; i <= OPT_N; i++) if (i == OPT_N || opt_row[i].kind == 3)   /* the values, and the page's name */
+        OPT_ADD("<ScreenElement Name=\"%s%s\" Type=\"Text\" Active=\"true\"><InitialText Text=\"-\"/><Font FontName=\"%s\"/><Position XPos=\"%d\" YPos=\"%d\"/>"
+                "<TextJustification X=\"Center\" Y=\"Center\"/><TextColor A=\"255\" R=\"158\" G=\"180\" B=\"182\"/><ShadowColor A=\"0\" R=\"0\" G=\"0\" B=\"0\"/></ScreenElement>\n",
+                i == OPT_N ? "Page" : opt_row[i].name, i == OPT_N ? "Title" : "Value", i == OPT_N ? "RFTitleMediumFont" : "RFBodyMediumFont", i == OPT_N ? 320 : 451, i == OPT_N ? 84 : 124 + 27 * opt_row[i].line);
+    OPT_PUT(end, strlen(end));
+#undef OPT_ADD
+#undef OPT_PUT
+    return len;
+}
+#define OPT_LEFT 1
+#define OPT_RIGHT 3
+/* ---- the launcher's files ---- */
+static size_t opt_file(const char *name, char *b, size_t n, char *path, size_t pn)
+{
+    cfg_path(path, pn, name);
+    FILE *f = fopen(path, "rb");
+    const size_t k = f ? fread(b, 1, n - 1, f) : 0;
+    if (f) fclose(f);
+    b[k] = 0;
+    return k;
+}
+static char *opt_find(char *b, const char *key)           /* "key=" at the start of a line */
+{
+    const size_t k = strlen(key);
+    for (char *p = b; (p = strstr(p, key)); p++) if (p[k] == '=' && (p == b || p[-1] == '\n')) return p + k + 1;
+    return NULL;
+}
+static void opt_put(char *b, size_t n, const char *key, const char *val)   /* its value changed, or a line more */
+{
+    char *p = opt_find(b, key), *z; const size_t have = strlen(b), v = strlen(val);
+    if (p) {
+        z = p + strcspn(p, "\r\n");
+        if (have - (size_t)(z - p) + v + 1 > n) return;
+        memmove(p + v, z, strlen(z) + 1); memcpy(p, val, v);
+    } else {                                              /* (at the top: what follows an empty line is only an explanation) */
+        char w[80]; const int k = snprintf(w, sizeof w, "%s=%s\n", key, val);
+        if (have + (size_t)k + 1 > n) return;
+        memmove(b + k, b, have + 1); memcpy(b, w, (size_t)k);
+    }
+}
+static int opt_store(const char *path, const char *b)     /* whole or not at all */
+{
+    char tmp[1200]; snprintf(tmp, sizeof tmp, "%s.new", path);
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return 0;
+    const int ok = fwrite(b, 1, strlen(b), f) == strlen(b);
+    if (fclose(f) || !ok || !MoveFileExA(tmp, path, 1 | 8)) { remove(tmp); return 0; }
+    return 1;
+}
+static int opt_fps_now(void) { const float f = cam_f(0x807086A8u); for (int i = 3; i > 0; i--) if (f > (float)opt_fps[i] - 1.f) return i; return 0; }
+static void opt_read(void)                                /* what is chosen (the files) */
+{
+    char b[4096], path[1100]; const char *p; int w = 0, h = 0;
+    int *v = opt.now;
+    v[SE_RES] = -1;                                       /* (no file, or nothing in it: what this run does) */
+    for (int i = 0; i < OPT_RES_N; i++) if (opt_res[i].w == res_w && opt_res[i].h == res_h) v[SE_RES] = i;
+    v[SE_ANISO] = gpu_ran.aniso == 4 ? 0 : gpu_ran.aniso == 8 ? 1 : 2; v[SE_AA] = gpu_ran.aa; v[SE_UP] = gpu_ran.up ? 1 + gpu_ran.quality : 0;
+    opt.card = !gpu_want || gpu_left_out ? 0 : gpu_after;
+    v[SE_API] = !opt.card ? 2 : gpu_vk;
+    if (cam_kb_off < 0) cam_cfg_load();
+    v[SE_KBCAM] = cam_kb_off == 1; v[SE_PADCAM] = cam_pad_off;
+    v[SE_FPS] = opt_fps_now();
+    if (opt_file("native_menu.txt", b, sizeof b, path, sizeof path) && (p = opt_find(b, "res")) && sscanf(p, "%dx%d", &w, &h) == 2)
+        for (int i = 0; i < OPT_RES_N; i++) if (opt_res[i].w == w && opt_res[i].h == h) v[SE_RES] = i;
+    v[SE_SHAPE] = v[SE_RES] >= 0 ? v[SE_RES] >= OPT_RES_W : !(shape_mode ? shape_mode == 2 : shape_wide);
+    if (opt_file("native_graphics.txt", b, sizeof b, path, sizeof path)) {
+        if ((p = opt_find(b, "aniso"))) v[SE_ANISO] = atoi(p) == 4 ? 0 : atoi(p) == 8 ? 1 : 2;
+        if ((p = opt_find(b, "aa"))) for (int i = 0; i < 7; i++) if (!strncmp(p, opt_aaw[i], strlen(opt_aaw[i]))) v[SE_AA] = i;
+        p = opt_find(b, "upscale");
+        v[SE_UP] = p && !strncmp(p, "fsr3", 4);
+        if (v[SE_UP] && (p = opt_find(b, "quality"))) for (int i = 1; i < 7; i++) if (!strncmp(p, opt_upw[i], strlen(opt_upw[i]))) v[SE_UP] = i;
+        if (opt.card) v[SE_API] = (p = opt_find(b, "api")) && !strncmp(p, "vulkan", 6);
+    }
+    if (!opt.card) v[SE_API] = 2;
+}
+static void opt_write(int set)
+{
+    char b[4096], path[1100], w[40];
+    const int *v = opt.now;
+    if (set == SE_RES || set == SE_FPS) {
+        opt_file("native_menu.txt", b, sizeof b, path, sizeof path);
+        if (set == SE_FPS) { snprintf(w, sizeof w, "%d", opt_fps[v[SE_FPS]]); opt_put(b, sizeof b, "fps", w); }
+        else {
+            snprintf(w, sizeof w, "%dx%d", opt_res[v[SE_RES]].w, opt_res[v[SE_RES]].h); opt_put(b, sizeof b, "res", w);
+            opt_put(b, sizeof b, "shape", opt_res[v[SE_RES]].w * 3 > opt_res[v[SE_RES]].h * 4 + opt_res[v[SE_RES]].h / 3 ? "2" : "1");
+        }
+        opt_put(b, sizeof b, "ingame", "1");              /* (changed here: the file counts when the game starts again, not what the launcher said when it started it) */
+        opt_store(path, b);
+        return;
+    }
+    if (set == SE_KBCAM || set == SE_PADCAM) {            /* (at once: see cam_cfg_load) */
+        if (!opt_file("native_camera.txt", b, sizeof b, path, sizeof path)) strcpy(b, "\nThis file belongs to TFU2 PC: the story camera. kbcam / padcam: on = the port's own camera with the\nkeyboard and mouse / a controller; off = the game's original camera.\n");
+        opt_put(b, sizeof b, set == SE_KBCAM ? "kbcam" : "padcam", v[set] ? "off" : "on");
+        opt_store(path, b);
+        cam_kb_off = v[SE_KBCAM]; cam_pad_off = v[SE_PADCAM];
+        return;
+    }
+    if (set == SE_API) {
+        const int was = opt.card;
+        if (v[SE_API] == 2) opt.card = 0;
+        else if (!opt.card) {                             /* a card draws again: the one the launcher last had */
+            const char *p;
+            opt_file("native_menu.txt", b, sizeof b, path, sizeof path);
+            opt.card = (p = opt_find(b, "card")) && *p == '1' ? 2 : 1;
+        }
+        if (opt.card != was) {
+            char got[64];
+            gpu_switch_file(0, NULL, got, sizeof got);
+            if (!strncmp(got, "drawing", 7)) gpu_after = opt.card;   /* (the card draws now: the file says so until the game ends) */
+            else gpu_switch_file(1, opt.card == 2 ? "intel" : opt.card ? "on" : "off", NULL, 0);
+        }
+        if (v[SE_API] == 2) return;
+    }
+    if (!opt_file("native_graphics.txt", b, sizeof b, path, sizeof path)) strcpy(b, "\nThis file belongs to TFU2 PC (only with the graphics card drawing, not the CPU).\n");
+    if (set == SE_AA) opt_put(b, sizeof b, "aa", opt_aaw[v[SE_AA]]);
+    if (set == SE_ANISO) { snprintf(w, sizeof w, "%d", opt_aniso[v[SE_ANISO]]); opt_put(b, sizeof b, "aniso", w); }
+    if (set == SE_API) opt_put(b, sizeof b, "api", v[SE_API] ? "vulkan" : "d3d11");
+    if (set == SE_UP) { opt_put(b, sizeof b, "quality", opt_upw[v[SE_UP]]); opt_put(b, sizeof b, "upscale", v[SE_UP] ? "fsr3" : "none"); }
+    opt_store(path, b);
+}
+static int opt_locked(int set) { return set >= SE_ANISO && set <= SE_UP && opt.now[SE_API] == 2 ? 1 : set == SE_AA && opt.now[SE_UP] ? 2 : 0; }   /* no say: 1 the processor draws, 2 the upscaler smooths */
+static int gpu_runs(void) { return gpu_want && __atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE) ? gpu_vk : 2; }   /* what draws now, as SE_API counts */
+static int opt_waits(void)                                /* something chosen that takes a new start */
+{
+    if (opt.at || gpu_starting) return 0;                 /* (not yet known) */
+    return (opt.now[SE_API] != 2 && gpu_runs() != opt.now[SE_API]) || (opt.now[SE_UP] && opt.now[SE_API] != 2 && gpu_fsr_no);
+}
+static void opt_apply(void)                               /* what is chosen, to what draws */
+{
+    const int *v = opt.now, api = v[SE_API];
+    if (v[SE_RES] >= 0 && (opt_res[v[SE_RES]].w != res_w || opt_res[v[SE_RES]].h != res_h)) {
+        res_w = opt_res[v[SE_RES]].w; res_h = opt_res[v[SE_RES]].h;
+        shape_mode = res_w * 3 >= res_h * 4 + res_h / 2 ? 2 : 1; gx_dirty = 1;   /* (as at the start) */
+    }
+    if (__atomic_load_n(&gpu_have, __ATOMIC_ACQUIRE)) {
+        const int up = v[SE_UP] > 0;
+        gpu_want = api != 2;                              /* (Direct3D 11 for Vulkan or back: what draws now goes on until the new start) */
+        gpu_ask(gpu_fine_for(res_h), v[SE_AA], opt_aniso[v[SE_ANISO]], up, up ? v[SE_UP] - 1 : gpu_ran.quality);
+    } else if (api != 2 && gpu_left_out) gpu_key();       /* (the processor drew from the start: the card starts now, from the files) */
+}
+/* ---- the screen ---- */
+static void opt_say(CPUContext *ctx, uint32_t text, const char *s) { if (qte_addr_ok(text)) chal_call(ctx, 0x8012FD60u, text, chal_put(ctx, s), 0); }
+static void opt_sound(CPUContext *ctx, const char *name)
+{
+    const uint32_t s = chal_call(ctx, 0x802D68A0u, opt.s, chal_put(ctx, name), 0);
+    if (s) chal_call(ctx, 0x802D6910u, opt.s, s, 0);
+}
+static void opt_values(CPUContext *ctx)                   /* our rows' values, and the last row */
+{
+    for (int i = 0; i < OPT_N; i++) if (opt_row[i].kind == 3) {
+        const int k = opt_row[i].set, v = opt.now[k]; char w[60], o[70];
+        if (opt_locked(k)) snprintf(o, sizeof o, "%s", opt_locked(k) == 2 ? "BY THE UPSCALER" : "NOT WITH THE CPU");
+        else {
+            if (k == SE_RES) { if (v < 0 && !res_h) snprintf(w, sizeof w, "AUTOMATIC"); else if (v < 0) snprintf(w, sizeof w, "%d X %d", res_w, res_h); else snprintf(w, sizeof w, "%d X %d", opt_res[v].w, opt_res[v].h); }
+            else if (k == SE_FPS) snprintf(w, sizeof w, "%d FPS", opt_fps[v]);
+            else if (k == SE_ANISO) snprintf(w, sizeof w, "%dX", opt_aniso[v]);
+            else if (k == SE_SHAPE) snprintf(w, sizeof w, "%s", v ? "4:3" : "16:9");
+            else if (k >= SE_KBCAM) snprintf(w, sizeof w, "%s", v ? "ORIGINAL" : "NEW");
+            else snprintf(w, sizeof w, "%s", (k == SE_AA ? opt_aa : k == SE_UP ? opt_up : opt_api)[v]);
+            snprintf(o, sizeof o, "<  %s  >", w);
+        }
+        opt_say(ctx, opt.v[i], o);
+    }
+    const uint32_t e = opt.e[OPT_RESTART]; const int on = opt.page == OP_DISPLAY && opt_waits();
+    opt.row_on = on;
+    dbg_method(ctx, e, 60, (uint32_t)on);
+    if (!on) MEM_WRITE32(e + 4u, 2);                      /* (up and down pass it) */
+    else {
+        opt_say(ctx, MEM_READ32(e + 84u), opt.sure ? "UNSAVED PROGRESS IS LOST - PRESS AGAIN" : g_fresh_round >= 0 ? "RESTART THE GAME TO APPLY" : "APPLIES WHEN THE GAME IS STARTED AGAIN");
+        dbg_method(ctx, e, 64, MEM_READ32(opt.s + 296u) == e);
+    }
+}
+static void opt_choose(CPUContext *ctx, int row) { chal_call(ctx, 0x802D5DE0u, opt.s, opt.e[row] + 16u, 0); }   /* (by its name's number, at +16) */
+static void opt_page(CPUContext *ctx, int page, int row)
+{
+    const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u); const int mp = qte_addr_ok(g) && MEM_READ8(g + 0x10000u - 1492u);
+    opt.page = page; opt.sure = 0;
+    for (int i = 0; i < OPT_N; i++) if (i != OPT_RESTART) {
+        const int on = opt_row[i].page == page && !(i == OPT_SWAP && mp);   /* (in a match the game leaves "swap" out) */
+        dbg_method(ctx, opt.e[i], 60, (uint32_t)on);
+        MEM_WRITE32(opt.e[i] + 4u, on ? 0 : 2);
+        if (on) dbg_method(ctx, opt.e[i], 64, 0);
+        if (opt.v[i]) dbg_method(ctx, opt.v[i], 60, (uint32_t)on);
+    }
+    dbg_method(ctx, opt.title, 60, page != OP_FIRST);
+    opt_say(ctx, opt.title, opt_title[page]);
+    opt_values(ctx);
+    opt_choose(ctx, row);
+}
+void rt_opt_make(CPUContext *ctx) { opt.s = ctx->r[3]; opt.ok = 0; }
+void rt_opt_made(CPUContext *ctx)                         /* 802E1F60 has found the game's rows (when the screen is made, or its file read again) */
+{
+    if (!qte_addr_ok(opt.s)) return;
+    memset(opt.v, 0, sizeof opt.v);
+    for (int i = 0; i < OPT_N; i++) {
+        char w[60];
+        opt.e[i] = chal_call(ctx, 0x802D8B00u, opt.s, chal_put(ctx, opt_row[i].name), 0);
+        if (!qte_addr_ok(opt.e[i])) return;               /* (the file is as it was: the game's one list) */
+        if (opt_row[i].kind != 3) continue;
+        snprintf(w, sizeof w, "%sValue", opt_row[i].name);
+        opt.v[i] = chal_call(ctx, 0x802D8B00u, opt.s, chal_put(ctx, w), 0);
+        if (!qte_addr_ok(opt.v[i])) return;
+    }
+    opt.title = chal_call(ctx, 0x802D8B00u, opt.s, chal_put(ctx, "PageTitle"), 0);
+    if (!qte_addr_ok(opt.title)) return;
+    for (int i = 0; i < OPT_N; i++) if (opt_row[i].label) opt_say(ctx, MEM_READ32(opt.e[i] + 84u), opt_row[i].label);
+    opt.ok = 1;
+    opt_read();
+    opt_page(ctx, OP_FIRST, 0);
+}
+void rt_opt_none(CPUContext *ctx) { (void)ctx; }
+void rt_opt_open(CPUContext *ctx)                         /* 802E28D0 is done: Options is opened */
+{
+    if (!opt.ok) return;
+    opt_read();
+    opt_n.opened++;
+    opt.at = tb_now();                                    /* (the launcher may have changed something meanwhile) */
+    opt_page(ctx, OP_FIRST, 0);
+}
+void rt_opt_lit(CPUContext *ctx)                          /* 802E26F0: the game darkens its own eight rows and lights the chosen one */
+{
+    if (!opt.ok || ctx->r[3] != opt.s) return;
+    const uint32_t c = MEM_READ32(opt.s + 296u);
+    opt.past = qte_addr_ok(c) && MEM_READ32(c + 4u) == 2 ? c : 0;   /* (a row to pass: lighting it would take that mark away) */
+    for (int i = 0; i < OPT_N; i++) {
+        if (opt_row[i].label && opt_row[i].page == opt.page && MEM_READ32(opt.e[i] + 4u) != 2) dbg_method(ctx, opt.e[i], 64, 0);
+        if (opt.v[i]) MEM_WRITE32(opt.v[i] + 180u, opt.e[i] == c && !opt_locked(opt_row[i].set) ? 0xFFFFFFFFu : 0xFF96AAAFu);
+    }
+    if (opt.sure && c != opt.e[OPT_RESTART]) { opt.sure = 0; opt_values(ctx); }
+}
+void rt_opt_lit_done(CPUContext *ctx)                     /* ... and so also those of the other pages: passed again */
+{
+    if (!opt.ok) return;
+    for (int i = 0; i < OPT_N; i++) if (opt_row[i].page != opt.page || opt.e[i] == opt.past) MEM_WRITE32(opt.e[i] + 4u, 2);
+    (void)ctx;
+}
+static void opt_step(CPUContext *ctx, int row, int by)
+{
+    const int k = opt_row[row].set, n = opt_count[k];
+    if (opt_locked(k)) return;
+    int v = opt.now[k];
+    if (k == SE_RES) {                                    /* (only the sizes of the chosen shape) */
+        const int lo = opt.now[SE_SHAPE] ? OPT_RES_W : 0, m = opt.now[SE_SHAPE] ? OPT_RES_N - OPT_RES_W : OPT_RES_W;
+        v = v < lo || v >= lo + m ? (by > 0 ? lo : lo + m - 1) : lo + (v - lo + by + m) % m;
+    } else v = v < 0 ? (by > 0 ? 0 : n - 1) : (v + by + n) % n;
+    opt.now[k] = v; opt.sure = 0; opt_n.changed++;
+    if (k == SE_SHAPE) {                                  /* the size of that shape nearest in height */
+        const int h = opt.now[SE_RES] >= 0 ? opt_res[opt.now[SE_RES]].h : res_h ? res_h : 1080; int best = v ? OPT_RES_W : 0;
+        for (int i = v ? OPT_RES_W : 0; i < (v ? OPT_RES_N : OPT_RES_W); i++) if (abs(opt_res[i].h - h) < abs(opt_res[best].h - h)) best = i;
+        opt.now[SE_RES] = best;
+    }
+    opt_write(k == SE_SHAPE ? SE_RES : k);
+    if (k == SE_FPS) fps_set(opt_fps[v]);
+    else if (k < SE_KBCAM || k == SE_SHAPE) opt.at = tb_now();
+    opt_sound(ctx, "Tick");
+    opt_values(ctx);
+}
+int rt_opt_press(CPUContext *ctx)                         /* 802E2540, a button (r3 the screen, r4 whose, r5 what: 1 to 4 the directions, 17 A, 18 B; r6 1: down) */
+{
+    const uint32_t g = MEM_READ32(0x8070AEE0u - 18404u), what = ctx->r[5];
+    if (!opt.ok || ctx->r[3] != opt.s || ctx->r[6] != 1 || MEM_READ8(opt.s + 20u)) return 0;
+    if (qte_addr_ok(g) && MEM_READ8(g + 0x10000u - 1492u) && ctx->r[4] != chal_call(ctx, 0x8033F8D0u, g, 0, 0)) return 0;   /* (a match: only who paused it) */
+    if (opt.go) { ctx->r[3] = 1; return 1; }
+    const uint32_t c = MEM_READ32(opt.s + 296u);
+    int row = -1;
+    for (int i = 0; i < OPT_N; i++) if (opt.e[i] == c) row = i;
+    if (what == 18 && opt.page != OP_FIRST) {
+        opt_sound(ctx, "Back");
+        opt_page(ctx, OP_FIRST, opt.page - 1);
+    } else if (what == 17 && row >= 0 && row < 3) {
+        opt_sound(ctx, "Confirm");
+        for (int i = 3; i < OPT_N; i++) if (opt_row[i].page == row + 1) { opt_page(ctx, row + 1, i); break; }
+    } else if (what == 17 && row == OPT_RESTART) {
+        if (g_fresh_round < 0) { ctx->r[3] = 1; return 1; }   /* (nobody there to start it again) */
+        opt_sound(ctx, "Confirm");
+        if (!opt.sure) { opt.sure = 1; opt_values(ctx); }
+        else {                                            /* the screen is left the game's own way first: that saves its options */
+            const int make = opt.now[SE_API] == 1 || opt.now[SE_UP];
+            opt.code = make && getenv("NATIVE_LAUNCHER") ? LEARN_CODE : SETTINGS_CODE;   /* (Vulkan and FSR 3 may have to be made ready: the launcher does that before a start) */
+            opt.go = tb_now();
+            ctx->r[5] = 18;
+            return 0;
+        }
+    } else if (row >= 0 && opt_row[row].kind == 3 && (what == 17 || what == OPT_LEFT || what == OPT_RIGHT)) opt_step(ctx, row, what == OPT_LEFT ? -1 : 1);
+    else if (!(what == 17 && row >= 0 && opt_row[row].kind == 1)) return 0;   /* (A does nothing on a slider; passed on, it would find the tick box another page has at the same height) */
+    ctx->r[3] = 1;
+    return 1;
+}
+int rt_opt_slider(CPUContext *ctx)                        /* 8012DEB0 draws a slider (r3) whether it is shown or not (the game never hides one): not those of the pages not seen */
+{
+    if (opt.ok) for (int i = 0; i < OPT_N; i++) if (opt_row[i].kind == 1 && MEM_READ32(opt.e[i] + 88u) == ctx->r[3]) return !MEM_READ8(opt.e[i] + 24u);
+    return 0;
+}
+static void opt_tick(CPUContext *ctx)                     /* once a frame: time to change what draws, to show the last row, to start again? */
+{
+    if (opt.at && tb_now() - opt.at > 60750000u / 2) { opt.at = 0; opt_apply(); }
+    if (opt.ok && opt.page == OP_DISPLAY && !opt.go && opt.row_on != opt_waits() && MEM_READ32(opt.s) == 0x805A1650u && MEM_READ8(opt.e[8] + 24u)) {
+        const int leave = opt.row_on && MEM_READ32(opt.s + 296u) == opt.e[OPT_RESTART];
+        opt_values(ctx);
+        if (leave) opt_choose(ctx, 8);
+    }
+    if (!opt.go || tb_now() - opt.go < 60750000ull * 2) return;
+    opt.go = 0; opt_n.restarts++;
+    printf("\nNew settings: the game starts again.\n"); fflush(stdout);
+    g_exit_code = opt.code;
+    rt_stop("new settings were chosen in the game's options: it starts again");
+}
 static int menu_btn(int k, int down, int play)
 {
     static struct { uint8_t was, mode; uint64_t at; } s[5];
@@ -25064,6 +25596,7 @@ static void rt_stop(const char *fmt, ...)
             if (npc_n[i].made || npc_n[i].kept || npc_n[i].why[0])
                 out("Costume %s: %s; body put on %u time(s), left out %u, cape bones of its own %d%s%s\n", cuf_ours[i].title, cuf_wear == i + 1 ? "in use" : "not in use", npc_n[i].made, npc_n[i].kept, npc_n[i].cloth, npc_n[i].why[0] ? "; " : "", npc_n[i].why);
     if (cape_sk_n || cape_jug_n || cape_no_n) out("Costume capes: skeleton given %u time(s), cloth file %u, not possible %u\n", cape_sk_n, cape_jug_n, cape_no_n);
+    if (opt_n.opened) out("Options: opened %u time(s), %s; settings changed there %u\n", opt_n.opened, opt.ok ? "in pages" : "as the game has them", opt_n.changed);
     if (npc_shown) out("Costume pictures: %ld drawn from the game's own models\n", (long)npc_shown);
     if (cuf_list) out("Shackled Starkiller: %s, %s; the cuffs put on %u time(s), left out %u, its picture %s%s%s\n", cuf_list > 0 ? "in the costume list" : "the costume list isn't as expected", cuf_wear == 1 ? "in use" : "not in use", cuf_n.made, cuf_n.kept, npc_had[0] ? "drawn" : npc_n[0].why[0] ? npc_n[0].why : "not asked for", cuf_n.why[0] ? ", last: " : "", cuf_n.why);
     out("Disc: %llu reads, %llu bytes, %u reads outside the game's files, %llu MB of the disc seen\n", disc_reads, disc_bytes, disc_misses, disc_new_bytes >> 20);
@@ -25537,6 +26070,7 @@ static void rt_stop(const char *fmt, ...)
     out("Graphics card: %s%s\n", gpu_note, gpu_have ? gpu_want ? " (it draws the game)" : " (ready, but switched off with F8)" : "");
     if (gpu_pics) out("  %llu pictures at %d x %d, %.1f ms each to hand them over + %.1f ms until they were back; %llu textures made, %llu MB on the card; copies used in an odd way: %llu not known, %llu other size, %llu other format, %llu with colour table, %llu without room\n",
                       gpu_pics, EFB_W * gpu_fine, EFB_H * gpu_fine, (double)gpu_us / 1000.0 / (double)gpu_pics, (double)gpu_wait_us / 1000.0 / (double)gpu_pics, gpu_made, gpu_bytes >> 20, gpu_odd[0], gpu_odd[1], gpu_odd[2], gpu_odd[3], gpu_odd[4]);
+    if (gpu_changes) out("  Its settings were changed while the game ran, %u time(s)%s%s\n", gpu_changes, gpu_change_why[0] ? "; not possible: " : "", gpu_change_why);
     if (gpu_have) { char t[900]; gpu_times(t, sizeof t); out("%s", t); }
     if (mvs_pics) {
         out("  Motion: %llu pictures; of %.1f draws in 3D each %.2f %% were found in the picture before (%.2f %% of their points); %.2f ms a picture to find them; a draw's first point moved %.2f Wii pixels on average\n",
@@ -26286,7 +26820,19 @@ int main(int argc, char **argv)
     gx_show = 1;                /* the picture goes into a window */
     const char *shape = getenv("LSD_SHAPE");              /* the picture shape chosen in the start menu */
     const char *res = getenv("LSD_RES");                  /* and the Render Resolution, "1920x1080" */
-    char menu[400] = "";
+    char menu[400] = "", mine[400] = "";
+    {   /* changed in the game's own options since: that counts (the launcher takes the mark out when it writes the file) */
+        char mp[1200];
+        snprintf(mp, sizeof mp, "%s/native_menu.txt", dir);
+        FILE *mf = fopen(mp, "rb");
+        if (mf) { size_t got = fread(mine, 1, sizeof mine - 1, mf); mine[got] = 0; fclose(mf); }
+        if (!strstr(mine, "ingame=1")) mine[0] = 0;
+    }
+    if (mine[0]) {
+        const char *q;
+        if ((q = strstr(mine, "shape="))) shape = q + 6;
+        if ((q = strstr(mine, "res="))) res = q + 4;
+    }
     if (!shape || !res) {                                 /* not started from the launcher window: its settings file */
         char mp[1200];
         snprintf(mp, sizeof mp, "%s/native_menu.txt", dir);
@@ -26297,6 +26843,7 @@ int main(int argc, char **argv)
         if (!res && (q = strstr(menu, "res="))) res = q + 4;
     }
     const char *fps = getenv("LSD_FPS");                  /* Frame Rate: 30 (default) or 60 */
+    if (mine[0] && strstr(mine, "fps=")) fps = strstr(mine, "fps=") + 4;
     if (!fps) { const char *q = strstr(menu, "fps="); if (q) fps = q + 4; }
     if (!fps && !menu[0]) {                               /* (started from the launcher window: its file was not read above) */
         char mp[1200];
@@ -26316,21 +26863,10 @@ int main(int argc, char **argv)
        about 125 and 250 a second, and the steps are the real time taken.) */
     const int fps_n = fps ? atoi(fps) : 30;
     if (fps_n == 60 || fps_n == 120 || fps_n == 240) {
-        if (MEM_READ32(0x807086A8u) == 0x41F00000u) {
-            const float lim = (float)fps_n;
-            uint32_t lw; memcpy(&lw, &lim, 4);
-            MEM_WRITE32(0x807086A8u, lw);
-            if (fps_n > 60) {
-                if (MEM_READ32(0x80709644u) == 0x3C888889u) {
-                    const float step = 1.f / 300.f;
-                    uint32_t sw; memcpy(&sw, &step, 4);
-                    MEM_WRITE32(0x80709644u, sw);
-                    vi_hz = (unsigned)fps_n;
-                    printf("Frame rate: %d (experimental)\n", fps_n);
-                } else { MEM_WRITE32(0x807086A8u, 0x42700000u); printf("Frame rate: %d asked for, but the game's shortest step isn't as known: 60 instead\n", fps_n); }
-            } else printf("Frame rate: 60\n");
-        }
-        else printf("Frame rate: %d asked for, but this isn't the game's limiter as known: left at 30\n", fps_n);
+        const int got = fps_set(fps_n);
+        if (!got) printf("Frame rate: %d asked for, but this isn't the game's limiter as known: left at 30\n", fps_n);
+        else if (got != fps_n) printf("Frame rate: %d asked for, but the game's shortest step isn't as known: %d instead\n", fps_n, got);
+        else printf("Frame rate: %d%s\n", got, got > 60 ? " (experimental)" : "");
     }
     if (shape && shape[0] >= '0' && shape[0] <= '2') shape_mode = shape[0] - '0';
     if (res && sscanf(res, "%dx%d", &res_w, &res_h) == 2 && res_w >= 320 && res_h >= 240 && res_w <= 7680 && res_h <= 4320) {
